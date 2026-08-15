@@ -185,3 +185,50 @@ async def websocket_chat_endpoint(websocket: WebSocket) -> None:
         logger.error("Unhandled WebSocket exception: %s", err, exc_info=True)
         if current_streaming_task is not None and not current_streaming_task.done():
             current_streaming_task.cancel()
+
+
+@ws_router.websocket("/telemetry")
+async def websocket_telemetry_endpoint(websocket: WebSocket) -> None:
+    """Stream live telemetry events from EventBus to connected dashboard client."""
+    await websocket.accept()
+
+    event_queue: asyncio.Queue[Dict[str, Any]] = asyncio.Queue(maxsize=100)
+
+    async def telemetry_listener(event: Any) -> None:
+        try:
+            event_dict = event.to_dict() if hasattr(event, "to_dict") else dict(event)
+            if not event_queue.full():
+                await event_queue.put(event_dict)
+        except Exception:
+            pass
+
+    # Attach listener to app state event bus if available
+    event_bus = getattr(websocket.app.state, "event_bus", None)
+    if event_bus is not None:
+        event_bus.subscribe(telemetry_listener)
+
+    await websocket.send_json({
+        "type": "telemetry_connected",
+        "timestamp": time.time(),
+    })
+
+    try:
+        while True:
+            # Check for queued events or ping from client
+            try:
+                event_data = await asyncio.wait_for(event_queue.get(), timeout=1.0)
+                await websocket.send_json({
+                    "type": "event",
+                    "data": event_data,
+                })
+            except asyncio.TimeoutError:
+                # Heartbeat
+                await websocket.send_json({"type": "heartbeat", "timestamp": time.time()})
+    except WebSocketDisconnect:
+        logger.info("WebSocket telemetry client disconnected cleanly.")
+    except Exception as err:
+        logger.error("Telemetry WebSocket error: %s", err, exc_info=True)
+    finally:
+        if event_bus is not None:
+            event_bus.unsubscribe(telemetry_listener)
+
