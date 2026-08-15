@@ -39,28 +39,28 @@
 - [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
-- [ ] **Story 12.1: Candidate Collector & Provenance Tracking**
-  - [ ] Implement `src/nova/training/candidate_collector.py`:
+- [x] **Story 12.1: Candidate Collector & Provenance Tracking**
+  - [x] Implement `src/nova/training/candidate_collector.py`:
     - Structured `CandidateSample` and `ProvenanceRecord` schemas with rigorous metadata.
     - Ingestion adapters for verified corrections, conversation sessions, tool invocation traces, research summaries, and explicitly labeled simulation reflections.
     - Filter to prevent blind collection of raw chain-of-thought.
-- [ ] **Story 12.2: Privacy & Quality Gate**
-  - [ ] Implement `src/nova/training/quality_gate.py`:
+- [x] **Story 12.2: Privacy & Quality Gate**
+  - [x] Implement `src/nova/training/quality_gate.py`:
     - Regex, entropy, and pattern-based privacy filtering for PII, API keys, passwords, and private secrets.
     - Mandatory provenance validator.
     - Multi-dimensional quality scoring engine.
     - Factuality and verification policy gate (rejecting unverified, uncorroborated, or unresolved claims).
-- [ ] **Story 12.3: Deduplication & Mixture Governor**
-  - [ ] Implement deduplication engine with configurable near-duplicate threshold (default `0.92`).
-  - [ ] Implement global mixture governor enforcing strict hard cap of synthetic samples ($<= 20\%$) across the entire dataset.
-- [ ] **Story 12.4: Protected Dataset Splits & Reproducibility**
-  - [ ] Implement `src/nova/training/dataset.py`:
+- [x] **Story 12.3: Deduplication & Mixture Governor**
+  - [x] Implement deduplication engine with configurable near-duplicate threshold (default `0.92`).
+  - [x] Implement global mixture governor enforcing strict hard cap of synthetic samples ($<= 20\%$) across the entire dataset.
+- [x] **Story 12.4: Protected Dataset Splits & Reproducibility**
+  - [x] Implement `src/nova/training/dataset.py`:
     - Dataset builder orchestrating collection, filtering, deduplication, governance, and split partitioning (`train`, `validation`, `test`).
     - Cryptographic manifest generation with sample hashes, split metadata, and protection flags preventing validation/test contamination.
-  - [ ] Export training dataset curation module in `src/nova/training/__init__.py`.
-- [ ] **Technical Documentation & Dev Review**
-  - [ ] Draft `docs/api/api_contracts_sprint_12.md` and `docs/architecture/dataset_curator_and_quality_gate.md`.
-  - [ ] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
+  - [x] Export training dataset curation module in `src/nova/training/__init__.py`.
+- [x] **Technical Documentation & Dev Review**
+  - [x] Draft `docs/api/api_contracts_sprint_12.md` and `docs/architecture/dataset_curator_and_quality_gate.md`.
+  - [x] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
 
 ### Phase 4: Security & AI Safety Audit (Security & AI Safety Officer)
 - [ ] Audit PII scrubbing and credential leak prevention filters against adversarial test cases.
@@ -97,7 +97,8 @@
 | # | Reviewer Role | Target Role | Comment / Issue Description | Resolution Status |
 |---|---|---|---|---|
 | 1 | Scrum Master | SDET Architect | Sprint 12 kicked off on isolated branch `feature/sprint-12-dataset-curator-and-quality-gate`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_12.md`. | Completed / Resolved |
-| 2 | SDET Architect | Dev Architect / Senior SDE | Pre-Development Test Cases Catalog committed (`docs/testing/test_cases_catalog_sprint_12.md`). Proceed with Phase 3 production implementation (`candidate_collector.py`, `quality_gate.py`, `dataset.py`). | Pending / In Progress |
+| 2 | SDET Architect | Dev Architect / Senior SDE | Pre-Development Test Cases Catalog committed (`docs/testing/test_cases_catalog_sprint_12.md`). Proceed with Phase 3 production implementation (`candidate_collector.py`, `quality_gate.py`, `dataset.py`). | Completed / Resolved |
+| 3 | Dev Architect | Security Officer | Phase 3 implementation complete with candidate collector, quality gate, deduplication, synthetic governor, and dataset splitting. Handing off for Security & AI Safety Audit. | Pending / In Progress |
 
 ---
 
