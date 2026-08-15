@@ -24,7 +24,15 @@ from nova.memory.retrieval import (
     HybridRetrievalWeights,
     ScoredMemoryItem,
 )
-from nova.memory.sqlite_store import SQLiteMemoryStore
+from nova.memory.thought_models import (
+    ThoughtConclusion,
+    ThoughtCycleConfig,
+    ThoughtEvidenceRef,
+    ThoughtRecord,
+    ThoughtStage,
+    ThoughtStepResult,
+    ThoughtTerminationReason,
+)
 from nova.memory.vector_store import (
     CPUEmbeddingPipeline,
     VectorEntry,
@@ -53,6 +61,13 @@ __all__ = [
     "OutboxStatus",
     "SQLiteMemoryStore",
     "ScoredMemoryItem",
+    "ThoughtConclusion",
+    "ThoughtCycleConfig",
+    "ThoughtEvidenceRef",
+    "ThoughtRecord",
+    "ThoughtStage",
+    "ThoughtStepResult",
+    "ThoughtTerminationReason",
     "VectorEntry",
     "VectorSearchResult",
     "VectorStore",
@@ -61,3 +76,4 @@ __all__ = [
     "init_db",
     "rebuild_vector_index",
 ]
+
