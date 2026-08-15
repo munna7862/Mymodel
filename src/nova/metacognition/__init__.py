@@ -1,5 +1,30 @@
-"""Metacognition, Error Journaling, Self-Criticism, and Structured Refinement subsystem for Project NOVA."""
+"""Metacognition, Error Journaling, Self-Criticism, Refinement, and Controlled Self-Improvement for Project NOVA."""
 
+from nova.metacognition.code_sandbox import (
+    CodeASTValidator,
+    CodeCandidateEvaluator,
+    IsolatedCodeSandbox,
+    SandboxExecutionResult,
+    SandboxSecurityError,
+    SandboxTimeoutError,
+)
+from nova.metacognition.diff_logger import (
+    ApprovalRequiredError,
+    ForbiddenTierModificationError,
+    ImprovementProposal,
+    InvalidProposalTransitionError,
+    MetricDelta,
+    ProposalError,
+    ProposalIntegrityError,
+    ProposalNotFoundError,
+    ProposalProvenance,
+    ProposalStatus,
+    ProposalStore,
+    RiskTier,
+    TargetType,
+    compute_content_hash,
+    generate_unified_diff,
+)
 from nova.metacognition.error_journal import (
     ErrorCause,
     ErrorJournalEntry,
@@ -9,6 +34,22 @@ from nova.metacognition.error_journal import (
     PreventionRule,
     PreventionRuleEngine,
     PreventionRuleMatch,
+)
+from nova.metacognition.param_tuner import (
+    ParameterBounds,
+    ParamTuner,
+    ParamTunerConfig,
+    RetrievalBenchmarkDataset,
+    RetrievalDoc,
+    RetrievalQueryFixture,
+    RetrievalWeights,
+)
+from nova.metacognition.prompt_optimizer import (
+    PromptBenchmarkSample,
+    PromptCategory,
+    PromptMutationStrategy,
+    PromptOptimizer,
+    PromptOptimizerConfig,
 )
 from nova.metacognition.refinement import (
     RefinedConclusionRecord,
@@ -57,4 +98,41 @@ __all__ = [
     "RefinementStage",
     "RefinementStatus",
     "RefinementStepRecord",
+    # Controlled Self-Improvement: Diff Logger & Proposals
+    "ApprovalRequiredError",
+    "ForbiddenTierModificationError",
+    "ImprovementProposal",
+    "InvalidProposalTransitionError",
+    "MetricDelta",
+    "ProposalError",
+    "ProposalIntegrityError",
+    "ProposalNotFoundError",
+    "ProposalProvenance",
+    "ProposalStatus",
+    "ProposalStore",
+    "RiskTier",
+    "TargetType",
+    "compute_content_hash",
+    "generate_unified_diff",
+    # Parameter Tuner
+    "ParameterBounds",
+    "ParamTuner",
+    "ParamTunerConfig",
+    "RetrievalBenchmarkDataset",
+    "RetrievalDoc",
+    "RetrievalQueryFixture",
+    "RetrievalWeights",
+    # Prompt Optimizer
+    "PromptBenchmarkSample",
+    "PromptCategory",
+    "PromptMutationStrategy",
+    "PromptOptimizer",
+    "PromptOptimizerConfig",
+    # Code Sandbox & AST Security
+    "CodeASTValidator",
+    "CodeCandidateEvaluator",
+    "IsolatedCodeSandbox",
+    "SandboxExecutionResult",
+    "SandboxSecurityError",
+    "SandboxTimeoutError",
 ]
