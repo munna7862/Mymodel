@@ -5,6 +5,12 @@ from nova.memory.consolidation import (
     ContextBudgetManager,
     MemoryConsolidator,
 )
+from nova.memory.isolation import (
+    SimulationContaminationError,
+    SimulationIsolationValidator,
+    SimulationRecord,
+    SimulationStatus,
+)
 from nova.memory.migrations import configure_sqlite_pragmas, ensure_db_directory, init_db
 from nova.memory.models import (
     Base,
@@ -24,6 +30,7 @@ from nova.memory.retrieval import (
     HybridRetrievalWeights,
     ScoredMemoryItem,
 )
+from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.memory.thought_models import (
     ThoughtConclusion,
     ThoughtCycleConfig,
@@ -61,6 +68,10 @@ __all__ = [
     "OutboxStatus",
     "SQLiteMemoryStore",
     "ScoredMemoryItem",
+    "SimulationContaminationError",
+    "SimulationIsolationValidator",
+    "SimulationRecord",
+    "SimulationStatus",
     "ThoughtConclusion",
     "ThoughtCycleConfig",
     "ThoughtEvidenceRef",
