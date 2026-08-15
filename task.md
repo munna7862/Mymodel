@@ -61,10 +61,10 @@
   - [x] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
 
 ### Phase 4: Security & AI Safety Audit (Security & AI Safety Officer)
-- [ ] Audit interrupt handling and cancellation tokens against deadlock, race conditions, or unhandled thread exceptions.
-- [ ] Verify GPU VRAM memory reclamation to prevent memory exhaustion or denial of service for user inference.
-- [ ] Verify candidate registry immutability barriers (champion adapter cannot be overwritten or deleted).
-- [ ] Document audit report in `docs/security/security_audit_sprint_15.md` and issue security sign-off.
+- [x] Audit interrupt handling and cancellation tokens against deadlock, race conditions, or unhandled thread exceptions.
+- [x] Verify GPU VRAM memory reclamation to prevent memory exhaustion or denial of service for user inference.
+- [x] Verify candidate registry immutability barriers (champion adapter cannot be overwritten or deleted).
+- [x] Document audit report in `docs/security/security_audit_sprint_15.md` and issue security sign-off.
 
 ### Phase 5: Test Automation & Quality Gate (SDET Architect)
 - [ ] Implement unit tests in `tests/unit/test_training_scheduler.py` and `tests/unit/test_interrupt_handler.py`.
