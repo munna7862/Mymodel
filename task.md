@@ -17,7 +17,7 @@
 - [x] Formally hand off sprint execution to SDET Architect for Test Cases Catalog
 
 ### Phase 2: Pre-Development Test Cases Catalog (SDET Architect)
-- [ ] Draft `docs/testing/test_cases_catalog_sprint_03.md` covering:
+- [x] Draft `docs/testing/test_cases_catalog_sprint_03.md` covering:
   - **Memory Schema & Pydantic Validation:** All required fields (`id`, `type`, `content`, `created_at`, `updated_at`, `importance`, `confidence`, `provenance`, `source_type`, `source_id`, `status`, `version`, `supersedes_id`, `is_simulation`).
   - **Lifecycle States:** `ACTIVE`, `LOW_PRIORITY`, `CONSOLIDATED`, `SUPERSEDED`, `CONTRADICTED`, `ARCHIVED`.
   - **CRUD Operations:** Create, Read by ID, Query by type/status/provenance/simulation, Update content/metadata, Soft-delete / state transitions.
@@ -25,7 +25,7 @@
   - **Contradiction Management:** Marking records as `CONTRADICTED` without destructive deletion.
   - **Transactional Integrity & Rollbacks:** Multi-record batch operations, atomicity guarantees, automatic rollback on mid-transaction error.
   - **Schema Initialization & Migrations:** Schema creation, automated database directory provisioning (`data/nova.db`), idempotent startup, connection lifecycle.
-- [ ] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
+- [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
 - [ ] **Story 3.1: Authoritative Memory Schema**
@@ -77,7 +77,8 @@
 
 | # | Reviewer Role | Target Role | Comment / Issue Description | Resolution Status |
 |---|---|---|---|---|
-| 1 | Scrum Master | SDET Architect | Sprint 03 initialized on branch `feature/sprint-03-sqlite-memory-store`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_03.md`. | Pending |
+| 1 | Scrum Master | SDET Architect | Sprint 03 initialized on branch `feature/sprint-03-sqlite-memory-store`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_03.md`. | Completed / Resolved |
+| 2 | SDET Architect | Dev Architect / Senior SDE | Pre-Development Test Cases Catalog committed (`docs/testing/test_cases_catalog_sprint_03.md`). Proceed with Phase 3 production implementation (`src/nova/memory/models.py`, `src/nova/memory/sqlite_store.py`, `src/nova/memory/migrations.py`). | Pending |
 
 ---
 
