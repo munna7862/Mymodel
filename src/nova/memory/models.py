@@ -258,3 +258,69 @@ class MemoryItem(BaseModel):
             supersedes_id=self.supersedes_id,
             is_simulation=self.is_simulation,
         )
+
+
+class OutboxStatus(str, Enum):
+    """Lifecycle states for embedding synchronization outbox."""
+
+    PENDING = "PENDING"
+    PROCESSED = "PROCESSED"
+    FAILED = "FAILED"
+
+
+class OutboxAction(str, Enum):
+    """Action type for embedding outbox synchronization."""
+
+    UPSERT = "UPSERT"
+    DELETE = "DELETE"
+
+
+class EmbeddingOutboxDBModel(Base):
+    """SQLAlchemy ORM model for asynchronous embedding outbox synchronization."""
+
+    __tablename__ = "embedding_outbox"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    memory_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(32), nullable=False, default=OutboxAction.UPSERT.value)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default=OutboxStatus.PENDING.value, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        index=True,
+    )
+    processed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        Index("ix_outbox_status_created", "status", "created_at"),
+    )
+
+
+class EmbeddingOutboxItem(BaseModel):
+    """Pydantic schema for embedding outbox record."""
+
+    id: Optional[int] = Field(default=None, description="Outbox entry autoincrement ID.")
+    memory_id: str = Field(..., description="Target memory record UUID.")
+    action: OutboxAction = Field(default=OutboxAction.UPSERT, description="Synchronization action.")
+    status: OutboxStatus = Field(default=OutboxStatus.PENDING, description="Current outbox status.")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="Creation timestamp.")
+    processed_at: Optional[datetime] = Field(default=None, description="Processing timestamp.")
+    error: Optional[str] = Field(default=None, description="Error trace if processing failed.")
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @classmethod
+    def from_orm_model(cls, db_item: EmbeddingOutboxDBModel) -> "EmbeddingOutboxItem":
+        """Convert ORM model to domain Pydantic schema."""
+        return cls(
+            id=db_item.id,
+            memory_id=db_item.memory_id,
+            action=OutboxAction(db_item.action),
+            status=OutboxStatus(db_item.status),
+            created_at=db_item.created_at,
+            processed_at=db_item.processed_at,
+            error=db_item.error,
+        )
+

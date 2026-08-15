@@ -20,12 +20,16 @@ from sqlalchemy.ext.asyncio import (
 
 from nova.memory.migrations import ensure_db_directory, init_db
 from nova.memory.models import (
+    EmbeddingOutboxDBModel,
+    EmbeddingOutboxItem,
     MemoryDBModel,
     MemoryItem,
     MemoryItemCreate,
     MemoryItemUpdate,
     MemoryStatus,
     MemoryType,
+    OutboxAction,
+    OutboxStatus,
 )
 
 logger = logging.getLogger("nova.memory.sqlite_store")
@@ -146,6 +150,13 @@ class SQLiteMemoryStore:
 
         async with self.transaction() as session:
             session.add(db_model)
+            session.add(
+                EmbeddingOutboxDBModel(
+                    memory_id=db_model.id,
+                    action=OutboxAction.UPSERT.value,
+                    status=OutboxStatus.PENDING.value,
+                )
+            )
             await session.flush()
             return MemoryItem.from_orm_model(db_model)
 
@@ -184,6 +195,13 @@ class SQLiteMemoryStore:
         async with self.transaction() as session:
             for m in db_models:
                 session.add(m)
+                session.add(
+                    EmbeddingOutboxDBModel(
+                        memory_id=m.id,
+                        action=OutboxAction.UPSERT.value,
+                        status=OutboxStatus.PENDING.value,
+                    )
+                )
             await session.flush()
             return [MemoryItem.from_orm_model(m) for m in db_models]
 
@@ -265,6 +283,15 @@ class SQLiteMemoryStore:
                     db_item.is_simulation = val
 
             db_item.updated_at = datetime.now(timezone.utc)
+            if "content" in values_to_update or "status" in values_to_update:
+                action = OutboxAction.DELETE.value if db_item.status != MemoryStatus.ACTIVE.value else OutboxAction.UPSERT.value
+                session.add(
+                    EmbeddingOutboxDBModel(
+                        memory_id=db_item.id,
+                        action=action,
+                        status=OutboxStatus.PENDING.value,
+                    )
+                )
             await session.flush()
             return MemoryItem.from_orm_model(db_item)
 
@@ -287,6 +314,14 @@ class SQLiteMemoryStore:
             else:
                 db_item.status = MemoryStatus.ARCHIVED.value
                 db_item.updated_at = datetime.now(timezone.utc)
+
+            session.add(
+                EmbeddingOutboxDBModel(
+                    memory_id=memory_id,
+                    action=OutboxAction.DELETE.value,
+                    status=OutboxStatus.PENDING.value,
+                )
+            )
 
             await session.flush()
             return True
@@ -348,18 +383,11 @@ class SQLiteMemoryStore:
                 stmt = stmt.where(MemoryDBModel.confidence >= min_confidence)
 
             if search_query is not None and search_query.strip():
-                escaped = search_query.strip()
-                stmt = stmt.where(MemoryDBModel.content.ilike(f"%{escaped}%"))
+                escaped_search = search_query.strip().replace("%", "\\%").replace("_", "\\_")
+                stmt = stmt.where(MemoryDBModel.content.ilike(f"%{escaped_search}%"))
 
             # Order by mapping
-            col_map = {
-                "created_at": MemoryDBModel.created_at,
-                "updated_at": MemoryDBModel.updated_at,
-                "importance": MemoryDBModel.importance,
-                "confidence": MemoryDBModel.confidence,
-                "version": MemoryDBModel.version,
-            }
-            order_col = col_map.get(order_by, MemoryDBModel.created_at)
+            order_col = getattr(MemoryDBModel, order_by, MemoryDBModel.created_at)
             stmt = stmt.order_by(desc(order_col) if order_desc else order_col)
             stmt = stmt.limit(limit).offset(offset)
 
@@ -375,7 +403,7 @@ class SQLiteMemoryStore:
     ) -> int:
         """Count total matching memory records."""
         async with self.transaction() as session:
-            stmt = select(func.count(MemoryDBModel.id))
+            stmt = select(func.count()).select_from(MemoryDBModel)
 
             if status is not None:
                 status_str = status.value if isinstance(status, MemoryStatus) else str(status)
@@ -417,11 +445,11 @@ class SQLiteMemoryStore:
             if old_db is None:
                 raise KeyError(f"Cannot supersede non-existent memory record '{old_id}'.")
 
-            # Update old record state to SUPERSEDED
+            # Transition old memory to SUPERSEDED
             old_db.status = MemoryStatus.SUPERSEDED.value
             old_db.updated_at = datetime.now(timezone.utc)
 
-            # Build provenance for new version
+            # Build updated provenance
             new_prov = old_db.provenance.copy()
             if provenance_notes:
                 new_prov.update(provenance_notes)
@@ -448,6 +476,23 @@ class SQLiteMemoryStore:
 
             new_db = new_item.to_orm_model()
             session.add(new_db)
+
+            # Queue outbox events
+            session.add(
+                EmbeddingOutboxDBModel(
+                    memory_id=old_id,
+                    action=OutboxAction.DELETE.value,
+                    status=OutboxStatus.PENDING.value,
+                )
+            )
+            session.add(
+                EmbeddingOutboxDBModel(
+                    memory_id=new_db.id,
+                    action=OutboxAction.UPSERT.value,
+                    status=OutboxStatus.PENDING.value,
+                )
+            )
+
             await session.flush()
             return MemoryItem.from_orm_model(new_db)
 
@@ -485,6 +530,14 @@ class SQLiteMemoryStore:
             prov["contradictions"].append(contradiction_entry)
             db_item.provenance = prov
 
+            session.add(
+                EmbeddingOutboxDBModel(
+                    memory_id=memory_id,
+                    action=OutboxAction.DELETE.value,
+                    status=OutboxStatus.PENDING.value,
+                )
+            )
+
             await session.flush()
             return MemoryItem.from_orm_model(db_item)
 
@@ -505,3 +558,90 @@ class SQLiteMemoryStore:
                 current_id = item.supersedes_id
 
         return chain
+
+    async def get_pending_outbox_items(self, limit: int = 100) -> List[EmbeddingOutboxItem]:
+        """Fetch pending items from the embedding outbox in FIFO order."""
+        async with self.transaction() as session:
+            stmt = (
+                select(EmbeddingOutboxDBModel)
+                .where(EmbeddingOutboxDBModel.status == OutboxStatus.PENDING.value)
+                .order_by(EmbeddingOutboxDBModel.created_at.asc())
+                .limit(limit)
+            )
+            result = await session.execute(stmt)
+            db_items = result.scalars().all()
+            return [EmbeddingOutboxItem.from_orm_model(item) for item in db_items]
+
+    async def mark_outbox_processed(self, outbox_ids: Sequence[int]) -> None:
+        """Mark outbox items as successfully PROCESSED."""
+        if not outbox_ids:
+            return
+        async with self.transaction() as session:
+            await session.execute(
+                sa_update(EmbeddingOutboxDBModel)
+                .where(EmbeddingOutboxDBModel.id.in_(outbox_ids))
+                .values(
+                    status=OutboxStatus.PROCESSED.value,
+                    processed_at=datetime.now(timezone.utc),
+                    error=None,
+                )
+            )
+
+    async def mark_outbox_failed(self, outbox_id: int, error: str) -> None:
+        """Mark a single outbox item as FAILED with an error trace."""
+        async with self.transaction() as session:
+            await session.execute(
+                sa_update(EmbeddingOutboxDBModel)
+                .where(EmbeddingOutboxDBModel.id == outbox_id)
+                .values(
+                    status=OutboxStatus.FAILED.value,
+                    processed_at=datetime.now(timezone.utc),
+                    error=error,
+                )
+            )
+
+    async def sync_outbox(self, vector_store: Any, batch_size: int = 100) -> int:
+        """Process and drain pending outbox records to synchronize vector store with SQLite.
+
+        Returns total count of processed outbox entries.
+        """
+        pending = await self.get_pending_outbox_items(limit=batch_size)
+        if not pending:
+            return 0
+
+        processed_ids: List[int] = []
+        for item in pending:
+            try:
+                if item.action == OutboxAction.UPSERT:
+                    memory = await self.get(item.memory_id)
+                    if memory and memory.status == MemoryStatus.ACTIVE:
+                        vector_store.add(
+                            memory_id=memory.id,
+                            content=memory.content,
+                            metadata={
+                                "type": memory.type,
+                                "importance": memory.importance,
+                                "confidence": memory.confidence,
+                                "created_at": memory.created_at.isoformat(),
+                                "is_simulation": memory.is_simulation,
+                                "source_type": memory.source_type,
+                            },
+                        )
+                    else:
+                        vector_store.delete(item.memory_id)
+                elif item.action == OutboxAction.DELETE:
+                    vector_store.delete(item.memory_id)
+                processed_ids.append(item.id)
+            except Exception as e:
+                logger.error("Failed to sync outbox item %s: %s", item.id, e)
+                if item.id is not None:
+                    await self.mark_outbox_failed(item.id, str(e))
+
+        if processed_ids:
+            await self.mark_outbox_processed(processed_ids)
+
+        return len(processed_ids)
+
+    async def get_active_memories_for_rebuild(self) -> List[MemoryItem]:
+        """Fetch all active non-contradicted/non-archived memories for vector index rebuilding."""
+        return await self.query(status=MemoryStatus.ACTIVE, limit=10000)
