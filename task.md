@@ -5,8 +5,8 @@
 - **Sprint:** Sprint 15
 - **Goal:** Orchestrate idle background training while treating the champion as an immutable reference and giving interactive use absolute priority with safe-boundary checkpointing, resource reclamation, interruption latency budgeting, and crash recovery.
 - **Active Branch:** `feature/sprint-15-autonomous-training-loop`
-- **Pull Request:** Pending
-- **Status:** IN PROGRESS (Sprint Kickoff Complete — Handed off to SDET Architect)
+- **Pull Request:** [#16 (feat(scheduler): Sprint 15 - Closed-Loop Idle Autonomous Training & User Interruption)](https://github.com/munna7862/Mymodel/pull/16)
+- **Status:** COMPLETED & SIGNED OFF
 
 ---
 
