@@ -65,13 +65,8 @@ class LoopDetector:
     @staticmethod
     def compute_fingerprint(text: str) -> str:
         """Compute a normalized semantic hash for state comparison."""
-        cleaned = re.sub(r"[^\w\s]", "", text.lower()).strip()
-        words = [w for w in cleaned.split() if len(w) > 2]
-        if not words:
-            return hashlib.sha256(text.strip().lower().encode("utf-8")).hexdigest()
-        sorted_tokens = sorted(set(words))
-        fingerprint_str = " ".join(sorted_tokens)
-        return hashlib.sha256(fingerprint_str.encode("utf-8")).hexdigest()
+        cleaned = " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
+        return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
 
     def check_and_record(self, text: str) -> bool:
         """Check if state text has occurred in recent history and record current state.
@@ -473,14 +468,17 @@ class ThoughtEngine:
 
         if self._memory_store is not None:
             try:
-                # Query active memories matching topic or terms
-                search_terms = focus_question.split()[:5]
-                query_str = " ".join(search_terms)
-                results = await self._memory_store.search_memories(
-                    query=query_str,
-                    limit=5,
-                )
-                for mem in results:
+                # Extract significant keywords for search
+                keywords = [w for w in re.sub(r"[^\w\s]", "", focus_question).split() if len(w) > 3]
+                found_memories: List[MemoryItem] = []
+                for kw in keywords[:3]:
+                    res = await self._memory_store.query(search_query=kw, limit=5)
+                    found_memories.extend(res)
+
+                if not found_memories:
+                    found_memories = await self._memory_store.query(limit=5)
+
+                for mem in found_memories:
                     # Deduplicate evidence
                     if not any(e.memory_id == mem.id for e in accumulated_evidence):
                         evidence_ref = ThoughtEvidenceRef(
@@ -538,18 +536,24 @@ class ThoughtEngine:
         max_cycles: int,
     ) -> tuple[bool, float, str]:
         """Evaluate whether the assessment has converged with high confidence."""
-        # Simple heuristic parser for confidence rating and conclusion synthesis
-        confidence_match = re.search(r"confidence[:\s]+(0\.\d+|1\.0|\d+%)", assessment_text, re.IGNORECASE)
-        confidence = 0.85
+        # Flexible parser for confidence rating and conclusion synthesis
+        confidence_match = re.search(
+            r"confidence(?:\s*(?:is|score|rating|level))?[:\s]+(0\.\d+|1\.0|\d+%)",
+            assessment_text,
+            re.IGNORECASE,
+        )
+        confidence = 0.50
         if confidence_match:
             val_str = confidence_match.group(1).rstrip("%")
             try:
                 val = float(val_str)
                 confidence = val / 100.0 if val > 1.0 else val
             except ValueError:
-                confidence = 0.85
+                confidence = 0.50
+        elif "conclusive" in assessment_text.lower() or "proven" in assessment_text.lower() or "definitive" in assessment_text.lower():
+            confidence = 0.85
 
-        is_conclusive = (confidence >= 0.75) or (cycle_idx >= max_cycles)
+        is_conclusive = (confidence >= 0.75)
         summary = hypothesis_text if len(hypothesis_text) < 500 else hypothesis_text[:500] + "..."
         return is_conclusive, confidence, summary
 
@@ -598,7 +602,7 @@ class ThoughtEngine:
                 source_id=record.id,
                 is_simulation=False,
             )
-            await self._memory_store.create_memory(mem_create)
+            await self._memory_store.create(mem_create)
             logger.info("Persisted thought conclusion memory item for session %s", record.id)
         except Exception as ex:
             logger.warning("Failed to persist thought conclusion to memory store: %s", ex)
