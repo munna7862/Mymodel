@@ -20,3 +20,13 @@ build/
 *.log
 scratch/
 .system_generated/
+
+# Local Model Weights & Adapters
+models/candidates/
+*.safetensors
+*.bin
+*.pt
+
+# Local SQLite databases & Training datasets
+data/
+
