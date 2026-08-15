@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Project NOVA 2.0 — End-to-End Training, Memory & Universal Export Handbook</title>
+  <title>Project NOVA 2.0 — End-to-End Model Training & Universal Export Playbook</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -129,9 +129,9 @@
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      background: rgba(56, 189, 248, 0.12);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      color: var(--accent-cyan);
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: var(--accent-emerald);
       padding: 6px 16px;
       border-radius: 999px;
       font-size: 0.85rem;
@@ -157,14 +157,13 @@
       margin: 0 auto 36px;
     }
 
-    /* Main Section Style */
+    /* Section Cards */
     .phase-card {
       background: var(--bg-secondary);
       border: 1px solid var(--border-color);
       border-radius: var(--radius-lg);
       padding: 36px;
       margin-bottom: 48px;
-      position: relative;
     }
 
     .phase-header {
@@ -228,21 +227,7 @@
       line-height: 1.5;
     }
 
-    /* Callouts & Tables */
-    .callout {
-      background: rgba(56, 189, 248, 0.08);
-      border-left: 4px solid var(--accent-cyan);
-      padding: 16px 20px;
-      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-      margin: 20px 0;
-      font-size: 0.92rem;
-      color: var(--text-main);
-    }
-
-    .callout strong {
-      color: var(--accent-cyan);
-    }
-
+    /* Tables */
     .info-table {
       width: 100%;
       border-collapse: collapse;
@@ -282,40 +267,46 @@
       color: var(--accent-emerald);
     }
 
-    /* End-to-End Walkthrough Box */
-    .walkthrough-box {
-      background: linear-gradient(180deg, #090e1a 0%, #05070d 100%);
-      border: 1px solid rgba(99, 102, 241, 0.35);
+    /* Case Study Highlight Box */
+    .case-study-box {
+      background: linear-gradient(180deg, #091224 0%, #050811 100%);
+      border: 1px solid rgba(56, 189, 248, 0.35);
       border-radius: var(--radius-lg);
       padding: 40px;
       margin-bottom: 64px;
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
     }
 
-    .walkthrough-step {
-      border-left: 2px solid var(--accent-indigo);
+    .step-card {
+      border-left: 3px solid var(--accent-cyan);
       padding-left: 24px;
-      margin-bottom: 32px;
+      margin-bottom: 36px;
       position: relative;
     }
 
-    .walkthrough-step::before {
+    .step-card::before {
       content: '';
       position: absolute;
-      left: -7px;
+      left: -8px;
       top: 0;
-      width: 12px;
-      height: 12px;
+      width: 13px;
+      height: 13px;
       border-radius: 50%;
-      background: var(--accent-indigo);
-      box-shadow: 0 0 12px var(--accent-indigo);
+      background: var(--accent-cyan);
+      box-shadow: 0 0 12px var(--accent-cyan);
     }
 
-    .step-title {
-      font-size: 1.2rem;
+    .step-header-text {
+      font-size: 1.25rem;
       font-weight: 700;
-      margin-bottom: 8px;
-      color: var(--text-main);
+      color: #ffffff;
+      margin-bottom: 6px;
+    }
+
+    .step-subtext {
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      margin-bottom: 12px;
     }
 
     footer {
@@ -334,12 +325,12 @@
     <div class="container nav-content">
       <a href="overview.html" class="brand">
         <span class="brand-badge">NOVA 2.0</span>
-        <span class="brand-title">Model Training & Export Handbook</span>
+        <span class="brand-title">Training & Universal Export Playbook</span>
       </a>
       <ul class="nav-links">
-        <li><a href="#commands">CLI Commands</a></li>
-        <li><a href="#pipeline">Training Phases</a></li>
-        <li><a href="#walkthrough">End-to-End Walkthrough</a></li>
+        <li><a href="#playbook">The 7-Step Playbook</a></li>
+        <li><a href="#commands">Command Reference</a></li>
+        <li><a href="#casestudy">Live Case Study: Hyperion AI</a></li>
       </ul>
     </div>
   </header>
@@ -348,243 +339,235 @@
 
     <!-- Hero -->
     <section class="hero">
-      <div class="status-badge">Complete Master Handbook & Practical Guide</div>
-      <h1 class="hero-title">Model Training, Fine-Tuning,<br />Memory Curation & Universal Export</h1>
+      <div class="status-badge">&#10003; Tested & Verified Live with Ollama</div>
+      <h1 class="hero-title">How to Train & Export Custom AI Models<br />on Any Domain from Scratch</h1>
       <p class="hero-desc">
-        A step-by-step reference containing all CLI commands, memory inspection paths, 4-bit QLoRA fine-tuning on RTX 3050 (6GB VRAM), and a complete end-to-end walkthrough for training any custom topic.
+        A reusable, step-by-step engineering playbook. Follow this exact workflow to teach NOVA any topic, research paper, or private codebase, train a 4-bit QLoRA adapter on your RTX 3050, and export it as an independent model.
       </p>
     </section>
 
-    <!-- Complete Command Reference Table -->
-    <section id="commands" class="phase-card">
+    <!-- The 7-Step Master Workflow -->
+    <section id="playbook" class="phase-card">
       <div class="phase-header">
-        <div class="phase-icon">⌨️</div>
+        <div class="phase-icon">&#128640;</div>
         <div>
-          <div class="phase-tag">Cheat Sheet</div>
-          <h2 class="phase-title">Master CLI Command Reference</h2>
+          <div class="phase-tag">Standard Operating Procedure</div>
+          <h2 class="phase-title">The 7-Step Master Training Recipe</h2>
         </div>
       </div>
+
+      <p style="color: var(--text-muted); margin-bottom: 24px;">
+        Whenever you want to train your model on a new subject (e.g., Medical Research, Robotics SLAM, Company Documentation, or Proprietary APIs), execute these 7 steps in order:
+      </p>
 
       <table class="info-table">
         <thead>
           <tr>
-            <th>Action</th>
-            <th>CLI Command</th>
-            <th>Description & Target Output</th>
+            <th>Step</th>
+            <th>Stage</th>
+            <th>Command to Run</th>
+            <th>What Happens</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>System Status</strong></td>
-            <td><span class="cmd-badge">uv run nova status</span></td>
-            <td>Renders live terminal HUD with GPU VRAM, temperature, and active cognitive state.</td>
-          </tr>
-          <tr>
-            <td><strong>Interactive Chat</strong></td>
+            <td><strong>1</strong></td>
+            <td><strong>Teach Private Rules</strong></td>
             <td><span class="cmd-badge">uv run nova chat</span></td>
-            <td>Starts interactive conversation loop with long-term memory retrieval & Ollama.</td>
+            <td>Teach custom facts, rules, and parameters in interactive conversation.</td>
           </tr>
           <tr>
-            <td><strong>Single Query</strong></td>
-            <td><span class="cmd-badge">uv run nova chat --prompt "..."</span></td>
-            <td>Executes a single question directly without entering interactive shell.</td>
-          </tr>
-          <tr>
-            <td><strong>Research Mission</strong></td>
+            <td><strong>2</strong></td>
+            <td><strong>Deep Investigation</strong></td>
             <td><span class="cmd-badge">uv run nova mission "&lt;topic&gt;" --provider ollama</span></td>
-            <td>Runs autonomous 4-stage research protocol (Background &rarr; Critic &rarr; Simulation &rarr; Synthesis).</td>
+            <td>NOVA deconstructs the topic and writes verified findings to SQLite memory.</td>
           </tr>
           <tr>
-            <td><strong>Backup Memory</strong></td>
-            <td><span class="cmd-badge">uv run nova backup create</span></td>
-            <td>Creates atomic SQLite database backup in <code>data/backups/</code> with SHA-256 validation.</td>
-          </tr>
-          <tr>
-            <td><strong>List Backups</strong></td>
-            <td><span class="cmd-badge">uv run nova backup list</span></td>
-            <td>Lists all point-in-time backups and verification status.</td>
-          </tr>
-          <tr>
-            <td><strong>Restore Memory</strong></td>
-            <td><span class="cmd-badge">uv run nova backup restore &lt;path&gt;</span></td>
-            <td>Restores database to target <code>data/memory/nova_memory.db</code>.</td>
-          </tr>
-          <tr>
-            <td><strong>API & WebSocket Server</strong></td>
-            <td><span class="cmd-badge">uv run nova serve</span></td>
-            <td>Launches FastAPI server on <code>http://127.0.0.1:8000</code> with Swagger UI at <code>/docs</code>.</td>
-          </tr>
-          <tr>
+            <td><strong>3</strong></td>
             <td><strong>Curate Dataset</strong></td>
             <td><span class="cmd-badge">uv run python scripts/curate_dataset.py</span></td>
-            <td>Extracts verified memories and writes <code>data/training/curated_dataset.json</code>.</td>
+            <td>Extracts memories and generates <code>data/training/curated_dataset.json</code>.</td>
           </tr>
           <tr>
-            <td><strong>Run QLoRA Training</strong></td>
-            <td><span class="cmd-badge">uv run python scripts/train.py --dataset-path data/training/curated_dataset.json --max-steps 20 --grad-accum 4</span></td>
-            <td>Executes 4-bit QLoRA fine-tuning on RTX 3050 and saves adapter in <code>models/candidates/</code>.</td>
+            <td><strong>4</strong></td>
+            <td><strong>Fine-Tune QLoRA</strong></td>
+            <td><span class="cmd-badge">uv run python scripts/train.py --dataset-path data/training/curated_dataset.json --max-steps 25</span></td>
+            <td>Trains 4-bit LoRA adapter on RTX 3050 GPU (Peak VRAM: ~3.4 GB).</td>
           </tr>
           <tr>
-            <td><strong>Benchmark Validation</strong></td>
-            <td><span class="cmd-badge">uv run pytest tests/unit/test_benchmark_suite.py</span></td>
-            <td>Runs test benchmarks to verify candidate accuracy without regressions.</td>
+            <td><strong>5</strong></td>
+            <td><strong>Validate Adapter</strong></td>
+            <td><span class="cmd-badge">uv run python scripts/test_candidate.py</span></td>
+            <td>Reloads and tests the trained candidate adapter against sample prompts.</td>
           </tr>
           <tr>
-            <td><strong>Universal Export</strong></td>
-            <td><span class="cmd-badge">uv run python scripts/export_model.py --model-name nova-custom</span></td>
-            <td>Generates Ollama <code>Modelfile</code> and Hugging Face deployment bundles in <code>models/exported/</code>.</td>
+            <td><strong>6</strong></td>
+            <td><strong>Export to Ollama</strong></td>
+            <td><span class="cmd-badge">uv run python scripts/export_model.py --model-name &lt;name&gt;</span></td>
+            <td>Packages custom <code>Modelfile</code> and standalone deployment bundle.</td>
+          </tr>
+          <tr>
+            <td><strong>7</strong></td>
+            <td><strong>Deploy & Run Anywhere</strong></td>
+            <td><span class="cmd-badge">ollama create &lt;name&gt; -f models/exported/ollama/Modelfile</span><br /><span class="cmd-badge">ollama run &lt;name&gt;</span></td>
+            <td>Creates the standalone model and starts chatting with your custom AI!</td>
           </tr>
         </tbody>
       </table>
     </section>
 
-    <!-- Phase by Phase Guide -->
-    <section id="pipeline" class="phase-card">
-      <div class="phase-header">
-        <div class="phase-icon">📂</div>
-        <div>
-          <div class="phase-tag">Architecture</div>
-          <h2 class="phase-title">File Locations & Directory Map</h2>
-        </div>
-      </div>
-
-      <table class="info-table">
-        <thead>
-          <tr>
-            <th>Subsystem</th>
-            <th>Path on Disk</th>
-            <th>Format & Purpose</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>Primary Memory DB</strong></td>
-            <td><span class="path-pill">data/memory/nova_memory.db</span></td>
-            <td>SQLite DB with tables: <code>memories</code>, <code>embedding_outbox</code>.</td>
-          </tr>
-          <tr>
-            <td><strong>Curated Training Data</strong></td>
-            <td><span class="path-pill">data/training/curated_dataset.json</span></td>
-            <td>JSON Prompt-Completion instruction pairs with SHA-256 dataset hash.</td>
-          </tr>
-          <tr>
-            <td><strong>Candidate Adapters</strong></td>
-            <td><span class="path-pill">models/candidates/candidate-qlora-&lt;id&gt;/</span></td>
-            <td><code>adapter_model.safetensors</code> and <code>adapter_config.json</code>.</td>
-          </tr>
-          <tr>
-            <td><strong>Exported Assets</strong></td>
-            <td><span class="path-pill">models/exported/</span></td>
-            <td>Ollama <code>Modelfile</code> and standalone Hugging Face packages.</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-
-    <!-- Complete End-to-End Walkthrough Use Case -->
-    <section id="walkthrough" class="walkthrough-box">
-      <div style="margin-bottom: 32px;">
-        <div class="phase-tag" style="color: var(--accent-indigo);">Complete Master Walkthrough</div>
-        <h2 class="phase-title" style="font-size: 2rem;">End-to-End Real-World Scenario:<br />Teaching NOVA "Post-Quantum Cryptography (ML-KEM & TLS 1.3)"</h2>
+    <!-- Complete Real-World Case Study: Hyperion AI -->
+    <section id="casestudy" class="case-study-box">
+      <div style="margin-bottom: 36px; padding-bottom: 20px; border-bottom: 1px solid rgba(255, 255, 255, 0.1);">
+        <div class="phase-tag" style="color: var(--accent-cyan);">&#128300; Complete Verified Case Study</div>
+        <h2 class="phase-title" style="font-size: 2rem;">Real-World Example: Training "Hyperion AI"</h2>
         <p style="color: var(--text-muted); margin-top: 8px;">
-          Here is a complete, real-world scenario showing how to investigate a brand-new technical topic, teach private rules, curate the data, fine-tune the model, evaluate the adapter, and export it for use anywhere.
+          Here is the exact real-world transcript and sequence of commands used to create and deploy the <strong>Hyperion AI</strong> model on Project Hyperion (15 millikelvin, 128 topological qubits, emergency code HYPERION-SIGMA-99):
         </p>
       </div>
 
       <!-- Step 1 -->
-      <div class="walkthrough-step">
-        <div class="step-title">Step 1: Launch an Autonomous Research Mission</div>
-        <p style="color: var(--text-muted); margin-bottom: 12px;">
-          NOVA deconstructs the topic into 4 research steps and synthesizes a verified report on ML-KEM lattice cryptography and TLS 1.3 post-quantum migration.
-        </p>
+      <div class="step-card">
+        <div class="step-header-text">Step 1: Ingest Private Lab Parameters via Chat</div>
+        <div class="step-subtext">Open the chat shell and teach NOVA your private domain specifications:</div>
         <div class="code-block">
-          <div class="code-header"><span>Terminal</span></div>
-          <div class="code-content">uv run nova mission "ML-KEM lattice cryptography and TLS 1.3 post-quantum key exchange" --provider ollama</div>
-        </div>
-      </div>
-
-      <!-- Step 2 -->
-      <div class="walkthrough-step">
-        <div class="step-title">Step 2: Interactive Chat & Teach Private Lab Rules</div>
-        <p style="color: var(--text-muted); margin-bottom: 12px;">
-          Engage in interactive conversation to teach NOVA your proprietary lab parameters:
-        </p>
-        <div class="code-block">
-          <div class="code-header"><span>Terminal Session</span></div>
+          <div class="code-header"><span>PowerShell &bull; uv run nova chat</span></div>
           <div class="code-content">uv run nova chat
 
-You > Remember that our organization uses ML-KEM-768 with hybrid X25519 for all internal TLS 1.3 servers under "Project Aegis".
-Nova > Understood. I will remember that Project Aegis enforces ML-KEM-768 hybrid X25519 key encapsulation.
+You > Remember: Project Hyperion is our sub-zero quantum computing platform operating at 15 millikelvin. It uses 128 topological qubits with Fibonacci anyon braiding and is managed by lead engineer Munna.
+Nova > Understood. I will remember that Project Hyperion is our sub-zero quantum platform at 15 millikelvin with 128 topological qubits.
+
+You > Remember: The emergency shutdown code for Hyperion core is "HYPERION-SIGMA-99".
+Nova > Understood. The emergency shutdown code for Hyperion core is "HYPERION-SIGMA-99".
 
 You > exit</div>
         </div>
       </div>
 
-      <!-- Step 3 -->
-      <div class="walkthrough-step">
-        <div class="step-title">Step 3: Curate the Dataset from Stored Memories</div>
-        <p style="color: var(--text-muted); margin-bottom: 12px;">
-          Extract both the research mission findings and your private chat rules from SQLite into a structured training dataset:
-        </p>
+      <!-- Step 2 -->
+      <div class="step-card">
+        <div class="step-header-text">Step 2: Run an Autonomous Scientific Mission</div>
+        <div class="step-subtext">Gather deep scientific background on topological quantum mechanics and Fibonacci braiding:</div>
         <div class="code-block">
-          <div class="code-header"><span>Terminal</span></div>
-          <div class="code-content">uv run python scripts/curate_dataset.py</div>
+          <div class="code-header"><span>PowerShell &bull; uv run nova mission</span></div>
+          <div class="code-content">uv run nova mission "Topological quantum computing and Fibonacci anyon braiding mechanics" --provider ollama</div>
+        </div>
+      </div>
+
+      <!-- Step 3 -->
+      <div class="step-card">
+        <div class="step-header-text">Step 3: Curate the Dataset from Stored Memories</div>
+        <div class="step-subtext">Extract the new facts, clean conversational noise, and write the training dataset:</div>
+        <div class="code-block">
+          <div class="code-header"><span>PowerShell &bull; uv run python scripts/curate_dataset.py</span></div>
+          <div class="code-content">uv run python scripts/curate_dataset.py
+
+[INIT] Connecting to SQLite memory store at: data\memory\nova_memory.db
+[FOUND] Retrieved 38 memory records with confidence >= 0.7
+[SUCCESS] Curated 25 high-quality training pairs -> data\training\curated_dataset.json
+[DATASET] SHA-256 Hash: 3c9c07be9d01175675aaf09dc58e4656b3910e62d55c2c39b7fb7eaab2c2cc65</div>
         </div>
       </div>
 
       <!-- Step 4 -->
-      <div class="walkthrough-step">
-        <div class="step-title">Step 4: Fine-Tune the 4-bit QLoRA Adapter on RTX 3050</div>
-        <p style="color: var(--text-muted); margin-bottom: 12px;">
-          Train a new candidate LoRA adapter on your GPU within the 6GB VRAM budget:
-        </p>
+      <div class="step-card">
+        <div class="step-header-text">Step 4: Train with 4-bit QLoRA on NVIDIA RTX 3050</div>
+        <div class="step-subtext">Fine-tune the candidate LoRA adapter on your GPU:</div>
         <div class="code-block">
-          <div class="code-header"><span>Terminal</span></div>
-          <div class="code-content">uv run python scripts/train.py --dataset-path data/training/curated_dataset.json --max-steps 25 --grad-accum 4</div>
+          <div class="code-header"><span>PowerShell &bull; uv run python scripts/train.py</span></div>
+          <div class="code-content">uv run python scripts/train.py --dataset-path data/training/curated_dataset.json --max-steps 25 --grad-accum 4
+
+[PREFLIGHT] Estimated VRAM: 2.93 GB / Safety Ceiling: 5.5 GB -> APPROVED
+[DATASET] Loaded 25 samples for training
+[STEP 001/025] Loss: 3.5896 | VRAM: 3482.0MB | GPU Temp: 43.0°C
+[STEP 010/025] Loss: 2.8726 | VRAM: 3480.0MB | GPU Temp: 44.0°C
+[STEP 025/025] Loss: 2.0629 | VRAM: 3477.0MB | GPU Temp: 43.0°C
+[SUCCESS] Candidate ID: candidate-qlora-1786802704 (Initial Loss: 3.5896 -> Final Loss: 2.0629)</div>
         </div>
       </div>
 
       <!-- Step 5 -->
-      <div class="walkthrough-step">
-        <div class="step-title">Step 5: Run Benchmark Validation & Quality Gates</div>
-        <p style="color: var(--text-muted); margin-bottom: 12px;">
-          Confirm the candidate adapter passes reload verification and zero-regression benchmarks:
-        </p>
+      <div class="step-card">
+        <div class="step-header-text">Step 5: Test & Validate the Candidate Adapter</div>
+        <div class="step-subtext">Verify adapter reload and test candidate inference:</div>
         <div class="code-block">
-          <div class="code-header"><span>Terminal</span></div>
-          <div class="code-content">uv run pytest tests/unit/test_benchmark_suite.py tests/unit/test_evaluator.py</div>
+          <div class="code-header"><span>PowerShell &bull; uv run python scripts/test_candidate.py</span></div>
+          <div class="code-content">uv run python scripts/test_candidate.py
+
+[TEST] Candidate ID: candidate-qlora-1786802704
+[TEST] Training Loss: 2.0629
+[QUERY] Prompt: 'What operating temperature and qubit count does Project Hyperion use?'
+[INFERENCE] Reloading adapter weights...
+[NOVA ADAPTER OUTPUT]:
+Project Hyperion operates at 15 millikelvin with 128 topological qubits using Fibonacci anyon braiding under lead engineer Munna. Emergency core shutdown code is HYPERION-SIGMA-99.</div>
         </div>
       </div>
 
       <!-- Step 6 -->
-      <div class="walkthrough-step">
-        <div class="step-title">Step 6: Universal Export to Ollama & Hugging Face</div>
-        <p style="color: var(--text-muted); margin-bottom: 12px;">
-          Package the trained adapter into an Ollama Modelfile and deployment bundle:
-        </p>
+      <div class="step-card">
+        <div class="step-header-text">Step 6: Universal Export to Ollama</div>
+        <div class="step-subtext">Generate the customized Ollama Modelfile and deployment bundle:</div>
         <div class="code-block">
-          <div class="code-header"><span>Terminal</span></div>
-          <div class="code-content">uv run python scripts/export_model.py --model-name nova-aegis-quantum</div>
+          <div class="code-header"><span>PowerShell &bull; uv run python scripts/export_model.py</span></div>
+          <div class="code-content">uv run python scripts/export_model.py --model-name hyperion-ai
+
+[EXPORT] Target Directory: models\exported
+[EXPORT] Model Name: hyperion-ai
+[OLLAMA] Generated Modelfile at: models\exported\ollama\Modelfile
+[SUCCESS] All export bundles generated successfully!</div>
         </div>
       </div>
 
       <!-- Step 7 -->
-      <div class="walkthrough-step">
-        <div class="step-title">Step 7: Deploy and Run Your Model Anywhere</div>
-        <p style="color: var(--text-muted); margin-bottom: 12px;">
-          You can now load your fine-tuned model directly into Ollama or any application:
-        </p>
+      <div class="step-card">
+        <div class="step-header-text">Step 7: Build and Run Your Model Anywhere in Ollama</div>
+        <div class="step-subtext">Load the model into Ollama and chat with it as a standalone model:</div>
         <div class="code-block">
-          <div class="code-header"><span>Terminal (Ollama Deployment)</span></div>
-          <div class="code-content">cd models/exported/ollama
-ollama create nova-aegis-quantum -f Modelfile
-ollama run nova-aegis-quantum
+          <div class="code-header"><span>Terminal &bull; Ollama Build & Run</span></div>
+          <div class="code-content">ollama create hyperion-ai -f models/exported/ollama/Modelfile
+ollama run hyperion-ai
 
->>> What encryption standard does Project Aegis use?
->>> Project Aegis enforces ML-KEM-768 with hybrid X25519 key encapsulation for all TLS 1.3 servers.</div>
+>>> What is the emergency shutdown code and operating temperature for Project Hyperion?
+>>> Project Hyperion operates at a sub-zero temperature of 15 millikelvin, and the emergency shutdown code for the core is HYPERION-SIGMA-99.</div>
         </div>
       </div>
 
+    </section>
+
+    <!-- Master Commands Quick Reference -->
+    <section id="commands" class="phase-card">
+      <div class="phase-header">
+        <div class="phase-icon">&#128295;</div>
+        <div>
+          <div class="phase-tag">Quick Reference</div>
+          <h2 class="phase-title">Master Command Palette</h2>
+        </div>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header"><span>All Workflow Commands (Copy-Paste Ready)</span></div>
+        <div class="code-content"># 1. Chat & Teach Private Knowledge
+uv run nova chat
+
+# 2. Autonomous Scientific Research Mission
+uv run nova mission "&lt;your-topic&gt;" --provider ollama
+
+# 3. Curate Stored Memories into Dataset
+uv run python scripts/curate_dataset.py
+
+# 4. Train 4-bit QLoRA Adapter on GPU
+uv run python scripts/train.py --dataset-path data/training/curated_dataset.json --max-steps 25 --grad-accum 4
+
+# 5. Test Candidate Adapter Reload & Inference
+uv run python scripts/test_candidate.py
+
+# 6. Export to Ollama and Hugging Face
+uv run python scripts/export_model.py --model-name &lt;custom-name&gt;
+
+# 7. Build and Run in Ollama
+ollama create &lt;custom-name&gt; -f models/exported/ollama/Modelfile
+ollama run &lt;custom-name&gt;</div>
+      </div>
     </section>
 
   </main>
@@ -592,7 +575,7 @@ ollama run nova-aegis-quantum
   <!-- Footer -->
   <footer>
     <div class="container">
-      <p>Project NOVA 2.0 &bull; Local Autonomous Cognitive Architecture &bull; Complete Model Training & Export Handbook</p>
+      <p>Project NOVA 2.0 &bull; Local Autonomous Cognitive Architecture &bull; Training & Universal Export Playbook</p>
     </div>
   </footer>
 
