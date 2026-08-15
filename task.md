@@ -17,11 +17,11 @@
 - [x] Formally hand off sprint execution to SDET Architect for Test Cases Catalog
 
 ### Phase 2: Pre-Development Test Cases Catalog (SDET Architect)
-- [ ] Draft `docs/testing/test_cases_catalog_sprint_00.md` covering:
+- [x] Draft `docs/testing/test_cases_catalog_sprint_00.md` covering:
   - Positive / Happy Paths: Hardware detection, Ollama health check, model ingestion/digest verification, deterministic prompt execution, repeated benchmark runs (2048 and 4096 tokens).
   - Negative / Failure Paths: Ollama daemon offline/unreachable, missing model, invalid context window lengths, malformed JSON response parsing.
   - Boundary / Edge Cases: Cold vs warm start delta, VRAM allocation limits (6GB ceiling), GPU temperature threshold checks, CI mode (CPU fallback / mock detection).
-- [ ] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
+- [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
 - [ ] **Story 0.1: Environment & Hardware Discovery**
