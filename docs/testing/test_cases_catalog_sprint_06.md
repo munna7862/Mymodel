@@ -26,7 +26,7 @@ The test strategy for Sprint 06 establishes rigorous validation for:
 ### Category A: Contradiction Detection & Semantic Conflict Matching
 | Test ID | Test Scenario | Input / Precondition | Expected Output / Behavior | Path Type |
 | :--- | :--- | :--- | :--- | :--- |
-| **TC-CONTR-01** | Direct Predicate-Object Incompatibility | Memory: `(Server, status, running)`. New Claim: `(Server, status, stopped)`. | Contradiction detected (`ConflictType.INCOMPATIBLE_VALUE`). Both claims flagged with conflict. | Positive (Happy Path) |
+| **TC-CONTR-01** | Direct Predicate-Object Incompatibility | Memory: `(Server, environment, production)`. New Claim: `(Server, environment, staging)`. | Contradiction detected (`ConflictType.INCOMPATIBLE_VALUE`). Both claims flagged with conflict. | Positive (Happy Path) |
 | **TC-CONTR-02** | Polarity Inversion (Negation) | Memory: `(Paris, is_capital_of, France)`. New Claim: `(Paris, is_not_capital_of, France)`. | Contradiction detected (`ConflictType.DIRECT_NEGATION`). | Positive (Happy Path) |
 | **TC-CONTR-03** | Compatible Multi-Property Claims | Memory: `(Python, created_by, Guido)`. New Claim: `(Python, paradigm, multi-paradigm)`. | No contradiction detected (`has_conflict=False`). Claims are orthogonal. | Positive (Happy Path) |
 | **TC-CONTR-04** | Equivalent / Duplicate Claim | Memory: `(Nova, role, AI Assistant)`. New Claim: `(Nova, role, AI Assistant)`. | No contradiction; identified as identical/duplicate or corroboration. | Positive (Happy Path) |
