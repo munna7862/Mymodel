@@ -9,10 +9,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from nova.identity.manager import IdentityManager
 from nova.memory.backup import MemoryBackupManager
-from nova.model.mock import MockProvider
-from nova.orchestrator.events import EventBus
 from nova.orchestrator.mission import ResearchMissionRunner
 from nova.orchestrator.runner import NovaOrchestrator
 from nova.ui.terminal_dashboard import TerminalDashboard

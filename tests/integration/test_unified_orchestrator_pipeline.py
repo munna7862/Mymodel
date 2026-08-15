@@ -2,14 +2,12 @@
 
 import pytest
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import List
 
-from nova.identity.manager import IdentityManager
 from nova.metacognition.error_journal import ErrorJournalStore
 from nova.model.mock import MockProvider
 from nova.orchestrator.events import EventBus, EventType, TelemetryEvent
 from nova.orchestrator.mission import MissionResult, MissionStatus, ResearchMissionRunner
-from nova.orchestrator.runner import NovaOrchestrator
 from nova.tools.filesystem import ReadFileTool, WriteFileTool
 from nova.tools.policy import ToolCapability, ToolPolicyEngine
 from nova.tools.registry import ToolRegistry

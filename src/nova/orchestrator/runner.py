@@ -16,7 +16,7 @@ from nova.model.mock import MockProvider
 from nova.model.provider import ModelProvider
 from nova.model.schemas import GenerationRequest
 from nova.orchestrator.events import EventBus, EventType, TelemetryEvent
-from nova.tools.policy import ToolCapability, ToolPolicyEngine
+from nova.tools.policy import ToolPolicyEngine
 from nova.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
