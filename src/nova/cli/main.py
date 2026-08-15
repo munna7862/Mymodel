@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from nova.memory.backup import MemoryBackupManager
+from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.orchestrator.mission import ResearchMissionRunner
 from nova.orchestrator.runner import NovaOrchestrator
 from nova.ui.terminal_dashboard import TerminalDashboard
@@ -97,8 +98,13 @@ def run_backup_command(args: argparse.Namespace) -> int:
         db_path = Path(args.db_path)
         backup_dir = Path(args.backup_dir)
         if not db_path.exists():
-            print(f"[ERROR] Database file not found: {db_path}", file=sys.stderr)
-            return 1
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            async def _init_store() -> None:
+                store = SQLiteMemoryStore(db_url=f"sqlite+aiosqlite:///{db_path}")
+                await store.initialize()
+                await store.close()
+            asyncio.run(_init_store())
+
         path = MemoryBackupManager.create_backup(db_path, backup_dir)
         print(f"[OK] Backup created: {path}")
         return 0
