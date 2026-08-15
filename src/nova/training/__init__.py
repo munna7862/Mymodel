@@ -1,5 +1,15 @@
-"""Training dataset curation, provenance tracking, quality gates, and dataset splits."""
+"""Training dataset curation, provenance tracking, quality gates, QLoRA training pipeline, and candidate registry."""
 
+from nova.training.adapter_registry import (
+    AdapterRegistryError,
+    CandidateAdapterRegistry,
+    CandidateExistsError,
+    CandidateMetadata,
+    CandidateNotFoundError,
+    CandidateStatus,
+    ChampionImmutabilityError,
+    SecurityViolationError,
+)
 from nova.training.candidate_collector import (
     CandidateCollector,
     CandidateSample,
@@ -13,6 +23,19 @@ from nova.training.dataset import (
     DatasetSplit,
     Deduplicator,
     MixtureGovernor,
+)
+from nova.training.qlora import (
+    CheckpointCorruptionError,
+    ModelBoundaryError,
+    QLoRAConfig,
+    QLoRAError,
+    QLoRATrainer,
+    TrainingInterruptedError,
+    TrainingRunManifest,
+    TrainingStepTelemetry,
+    VRAMBudgetExceededError,
+    VRAMSnapshot,
+    get_system_vram_telemetry,
 )
 from nova.training.quality_gate import (
     GateResult,
@@ -36,4 +59,23 @@ __all__ = [
     "DatasetManifest",
     "CuratedDataset",
     "DatasetCurator",
+    "QLoRAError",
+    "ModelBoundaryError",
+    "VRAMBudgetExceededError",
+    "CheckpointCorruptionError",
+    "TrainingInterruptedError",
+    "QLoRAConfig",
+    "VRAMSnapshot",
+    "TrainingStepTelemetry",
+    "TrainingRunManifest",
+    "QLoRATrainer",
+    "get_system_vram_telemetry",
+    "AdapterRegistryError",
+    "ChampionImmutabilityError",
+    "SecurityViolationError",
+    "CandidateExistsError",
+    "CandidateNotFoundError",
+    "CandidateStatus",
+    "CandidateMetadata",
+    "CandidateAdapterRegistry",
 ]
