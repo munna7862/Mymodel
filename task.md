@@ -5,8 +5,8 @@
 - **Sprint:** Sprint 12
 - **Goal:** Build a conservative, versioned training-data pipeline with provenance, privacy filtering, deduplication and protected evaluation splits.
 - **Active Branch:** `feature/sprint-12-dataset-curator-and-quality-gate`
-- **Current Persona:** Scrum Master (Sprint Kickoff) $\rightarrow$ Handing off to SDET Architect
-- **Pull Request:** Pending Phase 7 completion
+- **Current Persona:** DevOps & Release Engineer (Sprint Closed)
+- **Pull Request:** [PR #13: feat(phase-7): Sprint 12 - Training Dataset Curator, Provenance & Quality Gate](https://github.com/munna7862/Mymodel/pull/13)
 
 ---
 
