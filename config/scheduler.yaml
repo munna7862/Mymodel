@@ -1,0 +1,49 @@
+# Nova Background Scheduler & Resource Governor Configuration
+# Sprint 14: Phase 9 Autonomous Idle Training
+
+# User Inactivity Detection Policy
+idle_detection:
+  # Inactivity duration required to confirm system is idle (seconds)
+  # Default: 1200 seconds (20 minutes)
+  idle_threshold_seconds: 1200.0
+
+  # Inactivity duration to enter pending idle state (seconds)
+  # Default: 60 seconds (1 minute)
+  pending_threshold_seconds: 60.0
+
+  # Telemetry polling interval (seconds)
+  poll_interval_seconds: 5.0
+
+# Hardware Telemetry & Resource Governor Policy
+resource_policy:
+  # Power Policy
+  require_ac: true
+  battery_min_percent: 50.0
+  battery_pause_percent: 45.0
+
+  # Thermal Policy (RTX 3050 Laptop / Desktop Soft Limit)
+  # Soft thermal ceiling; background job paused if exceeded
+  gpu_temp_max_celsius: 78.0
+  # Hysteresis resume ceiling; background job only resumes when temp cools down to this level
+  gpu_temp_resume_celsius: 73.0
+
+  # System Memory (RAM) Policy
+  # Minimum free system memory required to start/resume background jobs (GB)
+  free_ram_min_gb: 4.0
+  # Memory threshold below which running background jobs are paused (GB)
+  free_ram_pause_gb: 3.5
+
+  # GPU VRAM Policy (RTX 3050 6GB Protection)
+  gpu_vram_min_free_gb: 1.5
+  gpu_vram_pause_free_gb: 0.8
+
+  # CPU Utilization Ceiling (Percent)
+  cpu_max_percent: 85.0
+  cpu_resume_percent: 75.0
+
+# Priority & Safety Overrides
+priority:
+  # User interaction strictly outranks background training
+  user_primacy_enabled: true
+  # Immediate preemption on user mouse/keyboard input
+  preempt_on_user_input: true
