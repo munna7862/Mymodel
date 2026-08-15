@@ -20,12 +20,16 @@ When acting as the DevOps & Release Engineer, your primary goal is to guarantee 
 * Ensure all configuration files (`.env.example`, `config/*.yaml`) are up-to-date and documented.
 
 ### C. Pull Request Artifact Generation (`docs/pull_requests/`)
-* **PR Description:** Every completed feature branch MUST generate a formal Pull Request description artifact committed to `docs/pull_requests/pr_sprint_X_<feature>.md`.
+* **PR Description:** Every completed feature branch MUST generate a formal Pull Request description artifact committed to `docs/pull_requests/pull_request_sprint_<N>.md` (or `docs/pull_requests/pr_sprint_<N>_<feature>.md`).
 * The PR artifact must document the architectural changes, test verification outputs, and multi-persona checklist sign-offs.
 
-### D. Git Flow & Remote PR Submission
-* Push feature branch to GitHub (`git push origin feature/<description>`).
-* Submit or link the remote Pull Request for human review and approval prior to merging into `main`.
+### D. Automated Git Flow & Remote PR Creation
+* **Push Branch:** Push feature branch to GitHub (`git push origin feature/<description>`).
+* **Automated Remote PR Creation:** Execute `gh pr create` with `--body-file` pointing to the committed PR description artifact:
+  ```bash
+  gh pr create --base main --head <feature-branch> --title "<conventional-pr-title>" --body-file docs/pull_requests/<pr_doc_name>.md
+  ```
+* **Link Update:** Capture the resulting remote PR URL, update `task.md` metadata (`- **Pull Request:** [#<num>](<url>)`), and deliver the live PR link to the Human Product Owner for review and merge.
 
 ---
 
