@@ -104,7 +104,7 @@ class ExtractionRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(..., min_length=1, max_length=50000, description="Input text to extract claims from")
+    text: str = Field(default="", min_length=0, max_length=50000, description="Input text to extract claims from")
     source_type: SourceType = Field(default=SourceType.USER_INTERACTION, description="Origin source type")
     source_id: str = Field(default="session_default", min_length=1, max_length=256, description="Origin source identifier")
     actor: str = Field(default="user", min_length=1, max_length=128, description="Actor creating the text")

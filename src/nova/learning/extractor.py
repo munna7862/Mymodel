@@ -2,7 +2,7 @@
 
 import re
 from datetime import datetime, timezone
-from typing import List, Optional, Set
+from typing import List, Optional
 from uuid import uuid4
 
 from nova.learning.schemas import (
@@ -18,29 +18,29 @@ from nova.learning.state import evaluate_claim_state
 
 # Common conversational patterns that do not contain durable knowledge
 CONVERSATIONAL_NOISE_PATTERNS: List[re.Pattern] = [
-    re.compile(r"^\s*(hello|hi|hey|greetings|howdy|sup)\b[!.?]?\s*$", re.IGNORECASE),
-    re.compile(r"^\s*(thanks|thank you|thx|much appreciated|appreciate it)\b[!.?]?\s*$", re.IGNORECASE),
-    re.compile(r"^\s*(good\s*(morning|afternoon|evening|night|day))\b[!.?]?\s*$", re.IGNORECASE),
-    re.compile(r"^\s*(ok|okay|cool|great|awesome|nice|got it|sounds good|understood)\b[!.?]?\s*$", re.IGNORECASE),
-    re.compile(r"^\s*(bye|goodbye|see you|cya|farewell)\b[!.?]?\s*$", re.IGNORECASE),
-    re.compile(r"^\s*(how are you|how's it going|what's up)\b[?!.]?\s*$", re.IGNORECASE),
+    re.compile(r"^\s*(hello|hi|hey|greetings|howdy|sup)(\s+(there|everyone|folks|friend|all))?\b[!.?]*\s*$", re.IGNORECASE),
+    re.compile(r"^\s*(thank\s+you(\s+so\s+much|\s+very\s+much|\s+a\s+lot)?|thanks(\s+a\s+lot|\s+so\s+much)?|thx|much\s+appreciated|appreciate\s+it)\b[!.?]*\s*$", re.IGNORECASE),
+    re.compile(r"^\s*(good\s*(morning|afternoon|evening|night|day))\b[!.?]*\s*$", re.IGNORECASE),
+    re.compile(r"^\s*(ok|okay|cool|great|awesome|nice|got it|sounds good|understood|sure)\b[!.?]*\s*$", re.IGNORECASE),
+    re.compile(r"^\s*(bye|goodbye|see you(\s+later)?|cya|farewell)\b[!.?]*\s*$", re.IGNORECASE),
+    re.compile(r"^\s*(how are you|how's it going|what's up|how do you do)\b[?!.]*\s*$", re.IGNORECASE),
 ]
 
 # Patterns for extracting Subject-Predicate-Object triples from factual statements
 RELATION_PATTERNS = [
-    # Pattern: X is/was/are/were [a/an/the] Y
+    # Pattern: X was released in / released in Y
     re.compile(
-        r"^(?P<subject>[A-Za-z0-9_\-.\s]{2,80}?)\s+(?P<predicate>is|was|are|were|has been|will be)\s+(?P<object>.+)$",
+        r"^(?P<subject>[A-Za-z0-9_\-.\s]{2,80}?)\s+(?P<predicate>was released in|released in)\s+(?P<object>.+)$",
         re.IGNORECASE,
     ),
     # Pattern: X requires/uses/implements/supports/provides/contains Y
     re.compile(
-        r"^(?P<subject>[A-Za-z0-9_\-.\s]{2,80}?)\s+(?P<predicate>requires|required|uses|used|implements|implemented|supports|supported|provides|provided|contains|contained|released_in|was released in)\s+(?P<object>.+)$",
+        r"^(?P<subject>[A-Za-z0-9_\-.\s]{2,80}?)\s+(?P<predicate>requires|required|uses|used|implements|implemented|supports|supported|provides|provided|contains|contained)\s+(?P<object>.+)$",
         re.IGNORECASE,
     ),
-    # Pattern: X was released in Y
+    # Pattern: X is/was/are/were [a/an/the] Y
     re.compile(
-        r"^(?P<subject>[A-Za-z0-9_\-.\s]{2,80}?)\s+(?P<predicate>was released in|released in)\s+(?P<object>.+)$",
+        r"^(?P<subject>[A-Za-z0-9_\-.\s]{2,80}?)\s+(?P<predicate>is|was|are|were|has been|will be)\s+(?P<object>.+)$",
         re.IGNORECASE,
     ),
     # Pattern: X -> Y (Key-Value style)
@@ -81,8 +81,12 @@ class ExperienceExtractor:
         if request.filter_conversational_noise and self.is_conversational_noise(cleaned_text):
             return ExtractionResponse(claims=[], total_extracted=0, filtered_count=1)
 
-        # Split text into candidate sentences / clauses
-        sentences = [s.strip() for s in re.split(r"[.\n;]+", cleaned_text) if s.strip()]
+        # Split text into candidate sentences / clauses safely without breaking decimal numbers (e.g. 3.12)
+        raw_sentences = [
+            s.strip()
+            for s in re.split(r"(?<=[.?!;])\s+|\n+", cleaned_text)
+            if s.strip()
+        ]
 
         claims: List[AtomicClaim] = []
         filtered_count = 0
@@ -98,18 +102,19 @@ class ExperienceExtractor:
             created_at=datetime.now(timezone.utc),
         )
 
-        for sent in sentences:
-            if request.filter_conversational_noise and self.is_conversational_noise(sent):
+        for sent in raw_sentences:
+            sent_clean = sent.rstrip(".?!;")
+            if request.filter_conversational_noise and self.is_conversational_noise(sent_clean):
                 filtered_count += 1
                 continue
 
-            extracted = self._extract_single_sentence(sent, provenance, evidence, request.is_simulation)
+            extracted = self._extract_single_sentence(sent_clean, provenance, evidence, request.is_simulation)
             if extracted:
                 claims.extend(extracted)
 
         # Fallback: if no specific SPO pattern matched but sentence has factual length and isn't noise,
         # create a descriptive atomic claim
-        if not claims and len(cleaned_text) > 5 and not self.is_conversational_noise(cleaned_text):
+        if not claims and len(cleaned_text) > 5 and not (request.filter_conversational_noise and self.is_conversational_noise(cleaned_text)):
             subject = request.actor if request.actor else "statement"
             predicate = "asserts"
             obj = cleaned_text
@@ -160,7 +165,7 @@ class ExperienceExtractor:
                     # Clean predicate
                     if predicate.lower() in ("was released in", "released in"):
                         predicate = "released_in"
-                    elif ":" in sentence or "=" in sentence and predicate == "is":
+                    elif (":" in sentence or "=" in sentence) and predicate == "is":
                         predicate = "defined_as"
 
                     initial_state = VerificationState.SIMULATION if is_simulation else VerificationState.UNKNOWN
