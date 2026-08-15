@@ -5,6 +5,7 @@
 - **Sprint:** Sprint 17
 - **Goal:** Safely promote validated candidates through a versioned registry with recoverable rollback.
 - **Active Branch:** `feature/sprint-17-model-registry-promotion-rollback`
+- **Pull Request:** [#18 (feat(registry): Sprint 17 - Champion Registry, Canary Promotion & Rollback Engine)](https://github.com/munna7862/Mymodel/pull/18)
 - **Status:** COMPLETED & SIGNED OFF
 
 ---
