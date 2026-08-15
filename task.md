@@ -5,7 +5,7 @@
 - **Sprint:** Sprint 05
 - **Goal:** Convert interactions into structured claims without treating model confidence as truth, enforcing mandatory provenance, separated numeric confidence vs. verification states, and strict verification policies.
 - **Active Branch:** `feature/sprint-05-experience-extraction-verification`
-- **Current Persona:** SDET Architect $\rightarrow$ Dev Architect / Senior SDE
+- **Current Persona:** Dev Architect / Senior SDE $\rightarrow$ Security & AI Safety Officer
 
 ---
 
@@ -25,23 +25,23 @@
 - [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
-- [ ] **Story 5.1: Atomic Experience Extraction & Provenance Schemas**
-  - [ ] Implement `src/nova/learning/schemas.py` containing Pydantic schemas for `VerificationState`, `SourceType`, `EvidenceReference`, `ProvenanceRecord`, and `AtomicClaim`.
-  - [ ] Implement `src/nova/learning/extractor.py` with `ExperienceExtractor` to parse interactions into structured claims with mandatory provenance linkage.
-  - [ ] Enforce durable knowledge conversion criteria (preventing arbitrary conversational chatter from polluting permanent knowledge).
-- [ ] **Story 5.2: Knowledge State Classifier & Confidence Separation**
-  - [ ] Implement state evaluation logic in `src/nova/learning/state.py` or `extractor.py` ensuring separation between numeric score $[0.0, 1.0]$ and `VerificationState`.
-  - [ ] Ensure state transitions respect immutable history and evidence thresholds.
-- [ ] **Story 5.3: Verification Policy Engine**
-  - [ ] Implement `src/nova/learning/verifier.py` with `VerificationPolicyEngine` enforcing strict verification rules:
+- [x] **Story 5.1: Atomic Experience Extraction & Provenance Schemas**
+  - [x] Implement `src/nova/learning/schemas.py` containing Pydantic schemas for `VerificationState`, `SourceType`, `EvidenceReference`, `ProvenanceRecord`, and `AtomicClaim`.
+  - [x] Implement `src/nova/learning/extractor.py` with `ExperienceExtractor` to parse interactions into structured claims with mandatory provenance linkage.
+  - [x] Enforce durable knowledge conversion criteria (preventing arbitrary conversational chatter from polluting permanent knowledge).
+- [x] **Story 5.2: Knowledge State Classifier & Confidence Separation**
+  - [x] Implement state evaluation logic in `src/nova/learning/state.py` or `extractor.py` ensuring separation between numeric score $[0.0, 1.0]$ and `VerificationState`.
+  - [x] Ensure state transitions respect immutable history and evidence thresholds.
+- [x] **Story 5.3: Verification Policy Engine**
+  - [x] Implement `src/nova/learning/verifier.py` with `VerificationPolicyEngine` enforcing strict verification rules:
     - Rule 1: Model self-generated assertions cannot verify themselves purely on high confidence score.
     - Rule 2: Grounded source verification requires verifiable proof (`USER_CORRECTION`, `LOCAL_TOOL`, `EXTERNAL_SOURCE`, `INTERNAL_MEMORY`, `MULTI_AGENT_CONSENSUS`).
     - Rule 3: Unsupported or model-only claims default to `HYPOTHESIS` or `PROBABLE` (never `VERIFIED`).
     - Rule 4: `SIMULATION` claims remain strictly quarantined in `SIMULATION` state and cannot transition to `VERIFIED` directly.
-  - [ ] Implement `src/nova/learning/__init__.py` with public exports.
-- [ ] **Technical Documentation & Dev Review**
-  - [ ] Draft `docs/api/api_contracts_sprint_05.md` and `docs/architecture/experience_extraction_and_verification.md`.
-  - [ ] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
+  - [x] Implement `src/nova/learning/__init__.py` with public exports.
+- [x] **Technical Documentation & Dev Review**
+  - [x] Draft `docs/api/api_contracts_sprint_05.md` and `docs/architecture/experience_extraction_and_verification.md`.
+  - [x] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
 
 ### Phase 4: Security & AI Safety Audit (Security & AI Safety Officer)
 - [ ] Audit anti-hallucination and self-verification defenses (ensuring model hallucinations cannot self-elevate to verified knowledge).
@@ -80,7 +80,8 @@
 | # | Reviewer Role | Target Role | Comment / Issue Description | Resolution Status |
 |---|---|---|---|---|
 | 1 | Scrum Master | SDET Architect | Sprint 05 kicked off on isolated branch `feature/sprint-05-experience-extraction-verification`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_05.md`. | Completed / Resolved |
-| 2 | SDET Architect | Dev Architect / Senior SDE | Pre-Development Test Cases Catalog committed (`docs/testing/test_cases_catalog_sprint_05.md`). Proceed with Phase 3 production implementation (`schemas.py`, `extractor.py`, `state.py`, `verifier.py`). | Pending |
+| 2 | SDET Architect | Dev Architect / Senior SDE | Pre-Development Test Cases Catalog committed (`docs/testing/test_cases_catalog_sprint_05.md`). Proceed with Phase 3 production implementation (`schemas.py`, `extractor.py`, `state.py`, `verifier.py`). | Completed / Resolved |
+| 3 | Dev Architect | Security Officer | Phase 3 implementation complete with Pydantic domain models, state machine transitions, anti-self-verification policy engine, and noise filter. Handing off for Security & AI Safety Audit. | Pending |
 
 ---
 
