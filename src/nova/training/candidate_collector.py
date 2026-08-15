@@ -85,6 +85,21 @@ class CandidateCollector:
         re.compile(r"<scratchpad>[\s\S]*?</scratchpad>", re.IGNORECASE),
     ]
 
+    def __init__(self) -> None:
+        self._samples: List[CandidateSample] = []
+
+    def add_sample(self, sample: CandidateSample) -> None:
+        """Add a CandidateSample to the collector's buffer."""
+        self._samples.append(sample)
+
+    def list_samples(self) -> List[CandidateSample]:
+        """List all candidate samples stored in the collector."""
+        return list(self._samples)
+
+    def clear(self) -> None:
+        """Clear all stored candidate samples."""
+        self._samples.clear()
+
     @classmethod
     def strip_raw_chain_of_thought(cls, text: str) -> str:
         """Strip raw unparsed chain-of-thought scratchpad blocks from text."""
