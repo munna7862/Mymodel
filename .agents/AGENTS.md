@@ -83,13 +83,13 @@ sequenceDiagram
 * **No Direct Commits to Main:** NEVER push code directly to the `main` branch.
 * **Branching Strategy:** Autonomously check out an isolated branch for every task using `feature/<short-description>` or `bugfix/<short-description>`.
 * **Atomic Conventional Commits:** Autonomously commit work incrementally using clear, conventional commit messages (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`).
-* **Remote Pull Requests:** DevOps Engineer must push the feature branch to GitHub (`git push origin feature/<description>`) and submit a remote Pull Request artifact for human review and approval prior to merging into `main`.
+* **Automated Remote Pull Requests:** DevOps Engineer must push the feature branch to GitHub (`git push origin feature/<description>`) and automatically raise the remote Pull Request on GitHub using `gh pr create --body-file <pr_doc_path>` with full description, linking the live PR in `task.md` for human review and approval prior to merging into `main`.
 
 ---
 
 ## 5. Strict Sprint Lifecycle Discipline
 * **No Direct Implementation Without a Plan:** Never implement any feature, bug fix, or subsystem without a formal sprint plan (`planning/sprints/sprint_<N>_plan.md`) containing granular user stories and explicit acceptance criteria.
-* **Persona Handoff Sequence:** Execution MUST strictly follow the persona handoff sequence step-by-step: Scrum Master (task breakdown & `task.md`) $\rightarrow$ SDET Architect (Test Cases Catalog) $\rightarrow$ Dev Architect/Senior SDE (implementation & **Dev Technical Code Acceptance Review**) $\rightarrow$ Security Officer (OWASP & Safety Audit) $\rightarrow$ SDET (**Test Automation Quality Gate Review** with 100% green report) $\rightarrow$ Product Owner (**Product & UX Acceptance Criteria Review**) $\rightarrow$ DevOps Engineer (GitHub PR push & link submission).
+* **Persona Handoff Sequence:** Execution MUST strictly follow the persona handoff sequence step-by-step: Scrum Master (task breakdown & `task.md`) $\rightarrow$ SDET Architect (Test Cases Catalog) $\rightarrow$ Dev Architect/Senior SDE (implementation & **Dev Technical Code Acceptance Review**) $\rightarrow$ Security Officer (OWASP & Safety Audit) $\rightarrow$ SDET (**Test Automation Quality Gate Review** with 100% green report) $\rightarrow$ Product Owner (**Product & UX Acceptance Criteria Review**) $\rightarrow$ DevOps Engineer (Automated GitHub PR creation via `gh pr create` & link submission).
 
 ---
 

@@ -1,5 +1,6 @@
 """Nova Authoritative SQLite & Vector Hybrid Memory Engine."""
 
+from nova.memory.backup import MemoryBackupManager
 from nova.memory.consolidation import (
     BudgetFitResult,
     ContextBudgetManager,
@@ -57,6 +58,7 @@ __all__ = [
     "EmbeddingOutboxItem",
     "HybridRetrievalEngine",
     "HybridRetrievalWeights",
+    "MemoryBackupManager",
     "MemoryConsolidator",
     "MemoryDBModel",
     "MemoryItem",
