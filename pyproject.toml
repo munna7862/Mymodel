@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nova"
+version = "2.0.0"
+description = "Project NOVA 2.0 - Local Autonomous Cognitive Research Agent"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0.0",
+    "fastapi>=0.100.0",
+    "uvicorn>=0.20.0",
+    "aiosqlite>=0.19.0",
+    "pyyaml>=6.0",
+    "websockets>=12.0",
+    "psutil>=5.9.0",
+    "colorama>=0.4.6",
+]
+
+[project.scripts]
+nova = "nova.cli.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
