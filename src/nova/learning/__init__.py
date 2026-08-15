@@ -1,4 +1,4 @@
-"""Learning, verification, experience extraction, and contradiction engine for Project NOVA."""
+"""Learning, verification, experience extraction, contradiction, and hypothesis queue engine for Project NOVA."""
 
 from nova.learning.contradiction import (
     ConflictResolver,
@@ -9,6 +9,15 @@ from nova.learning.contradiction import (
     ResolutionAction,
 )
 from nova.learning.extractor import ExperienceExtractor
+from nova.learning.hypothesis_queue import (
+    HypothesisQueue,
+    HypothesisQueueConfig,
+    QueueFilter,
+    QueueItem,
+    QueuePriority,
+    QueueStats,
+    QueueStatus,
+)
 from nova.learning.schemas import (
     AtomicClaim,
     EvidenceReference,
@@ -54,4 +63,11 @@ __all__ = [
     "UNVERIFIED_SOURCE_TYPES",
     "can_transition",
     "evaluate_claim_state",
+    "HypothesisQueue",
+    "HypothesisQueueConfig",
+    "QueueItem",
+    "QueuePriority",
+    "QueueStatus",
+    "QueueFilter",
+    "QueueStats",
 ]
