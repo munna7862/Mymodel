@@ -1,5 +1,12 @@
-"""Project NOVA Dream Generator and Bounded Counterfactual Simulation Engine."""
+"""Project NOVA Dream Generator, Bounded Simulation, and Reflection Engine."""
 
+from nova.dreams.consolidator import (
+    CandidateExplanation,
+    ConsolidatorConfig,
+    DreamReflectionConsolidator,
+    DreamReflectionReport,
+    ReflectionPattern,
+)
 from nova.dreams.generator import (
     DreamGenerationConfig,
     DreamScenario,
@@ -16,11 +23,16 @@ from nova.dreams.simulator import (
 
 __all__ = [
     "BoundedSimulator",
+    "CandidateExplanation",
+    "ConsolidatorConfig",
     "DreamGenerationConfig",
+    "DreamReflectionConsolidator",
+    "DreamReflectionReport",
     "DreamScenario",
     "DreamScenarioGenerator",
     "HypothesisCandidate",
     "NoveltySeed",
+    "ReflectionPattern",
     "SimulationConfig",
     "SimulationResult",
     "SimulationStep",
