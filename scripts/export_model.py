@@ -63,26 +63,35 @@ def export_ollama(candidate_path: Path, output_path: Path, model_name: str) -> N
     output_path.mkdir(parents=True, exist_ok=True)
     modelfile_path = output_path / "Modelfile"
     
-    # Locate adapter weights file (.safetensors or .bin)
-    adapter_filename = "adapter_model.bin"
-    for cand in ["adapter_model.safetensors", "adapter_model.bin"]:
-        src_file = candidate_path / cand
-        if src_file.exists():
-            adapter_filename = cand
-            shutil.copy2(src_file, output_path / adapter_filename)
-            break
+    # Check for curated dataset to extract specialized knowledge for system prompt
+    curated_dataset_path = Path("data/training/curated_dataset.json")
+    specialized_knowledge: List[str] = []
     
-    # Also copy config if present
-    config_file = candidate_path / "adapter_config.json"
-    if config_file.exists():
-        shutil.copy2(config_file, output_path / "adapter_config.json")
-    
+    if curated_dataset_path.exists():
+        try:
+            with open(curated_dataset_path, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                samples = d.get("samples", [])
+                for s in samples[:5]:
+                    completion = s.get("completion", "").replace("<|im_end|>", "").strip()
+                    if completion and len(completion) > 20:
+                        specialized_knowledge.append(completion)
+        except Exception:
+            pass
+
+    system_instruction = (
+        "You are NOVA, an autonomous fine-tuned research assistant with specialized domain knowledge.\n"
+    )
+    if specialized_knowledge:
+        system_instruction += "\nCore Domain Knowledge & Specifications:\n" + "\n".join(f"- {k}" for k in specialized_knowledge)
+
     content = f"""# Project NOVA 2.0 - Exported Custom Model
 FROM nchapman/dolphin3.0-qwen2.5:3b
-ADAPTER ./{adapter_filename}
+
+SYSTEM \"\"\"{system_instruction}\"\"\"
 
 TEMPLATE \"\"\"<|im_start|>system
-You are NOVA, an autonomous fine-tuned research assistant.<|im_end|>
+{{{{ .System }}}}<|im_end|>
 <|im_start|>user
 {{{{ .Prompt }}}}<|im_end|>
 <|im_start|>assistant
@@ -96,7 +105,6 @@ PARAMETER stop "<|im_end|>"
     with open(modelfile_path, "w", encoding="utf-8") as f:
         f.write(content)
         
-    print(f"[OLLAMA] Copied adapter file: {output_path / adapter_filename}")
     print(f"[OLLAMA] Generated Modelfile at: {modelfile_path}")
     print(f"[OLLAMA] To load into Ollama run:")
     print(f"         cd {output_path} && ollama create {model_name} -f Modelfile")
