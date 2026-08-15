@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from nova.memory.isolation import SimulationContaminationError, SimulationIsolationValidator
 from nova.memory.migrations import ensure_db_directory, init_db
 from nova.memory.models import (
     EmbeddingOutboxDBModel,
@@ -131,6 +132,8 @@ class SQLiteMemoryStore:
         Returns:
             The stored MemoryItem with populated ID and timestamps.
         """
+        SimulationIsolationValidator.validate_create(item)
+
         if isinstance(item, MemoryItemCreate):
             domain_item = MemoryItem(
                 type=item.type,
@@ -170,6 +173,9 @@ class SQLiteMemoryStore:
         """
         if not items:
             return []
+
+        for it in items:
+            SimulationIsolationValidator.validate_create(it)
 
         domain_items: List[MemoryItem] = []
         for it in items:
@@ -248,6 +254,9 @@ class SQLiteMemoryStore:
             db_item = result.scalar_one_or_none()
             if db_item is None:
                 return None
+
+            existing_item = MemoryItem.from_orm_model(db_item)
+            SimulationIsolationValidator.validate_update(existing_item, update_data)
 
             values_to_update = (
                 update_data.model_dump(exclude_unset=True)
@@ -333,6 +342,8 @@ class SQLiteMemoryStore:
         source_type: Optional[str] = None,
         source_id: Optional[str] = None,
         is_simulation: Optional[bool] = None,
+        include_simulations: bool = False,
+        only_simulations: bool = False,
         min_importance: Optional[float] = None,
         min_confidence: Optional[float] = None,
         search_query: Optional[str] = None,
@@ -348,7 +359,10 @@ class SQLiteMemoryStore:
             type: Filter by memory category/type.
             source_type: Filter by source type.
             source_id: Filter by source ID.
-            is_simulation: Filter by simulation flag.
+            is_simulation: Filter by explicit simulation flag.
+            include_simulations: If True, includes simulation records when is_simulation is None.
+                                 If False (default), factual retrieval excludes simulation records.
+            only_simulations: If True, queries only simulation records.
             min_importance: Minimum importance threshold (inclusive).
             min_confidence: Minimum confidence threshold (inclusive).
             search_query: Optional case-insensitive text match in content.
@@ -373,8 +387,12 @@ class SQLiteMemoryStore:
             if source_id is not None:
                 stmt = stmt.where(MemoryDBModel.source_id == source_id)
 
-            if is_simulation is not None:
+            if only_simulations:
+                stmt = stmt.where(MemoryDBModel.is_simulation == True)
+            elif is_simulation is not None:
                 stmt = stmt.where(MemoryDBModel.is_simulation == is_simulation)
+            elif not include_simulations:
+                stmt = stmt.where(MemoryDBModel.is_simulation == False)
 
             if min_importance is not None:
                 stmt = stmt.where(MemoryDBModel.importance >= min_importance)
@@ -400,6 +418,8 @@ class SQLiteMemoryStore:
         status: Optional[Union[MemoryStatus, str]] = None,
         type: Optional[str] = None,
         is_simulation: Optional[bool] = None,
+        include_simulations: bool = True,
+        only_simulations: bool = False,
     ) -> int:
         """Count total matching memory records."""
         async with self.transaction() as session:
@@ -412,8 +432,12 @@ class SQLiteMemoryStore:
             if type is not None:
                 stmt = stmt.where(MemoryDBModel.type == type)
 
-            if is_simulation is not None:
+            if only_simulations:
+                stmt = stmt.where(MemoryDBModel.is_simulation == True)
+            elif is_simulation is not None:
                 stmt = stmt.where(MemoryDBModel.is_simulation == is_simulation)
+            elif not include_simulations:
+                stmt = stmt.where(MemoryDBModel.is_simulation == False)
 
             result = await session.execute(stmt)
             return int(result.scalar_one())
