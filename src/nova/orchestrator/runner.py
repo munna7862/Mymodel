@@ -37,13 +37,16 @@ class NovaOrchestrator:
     ) -> None:
         self.provider = provider or MockProvider()
         self.identity_manager = identity_manager or IdentityManager()
-        self.memory_store = memory_store
+        self.memory_store = memory_store or SQLiteMemoryStore(
+            db_url="sqlite+aiosqlite:///data/memory/nova_memory.db"
+        )
         self.retrieval_engine = retrieval_engine
         self.tool_registry = tool_registry or ToolRegistry()
         self.tool_policy = tool_policy or ToolPolicyEngine()
         self.event_bus = event_bus or EventBus()
         self.cognitive_coordinator = SequentialCognitiveCoordinator(model_provider=self.provider)
 
+        self._conversation_history: List[Dict[str, str]] = []
         self._initialized = False
         self._running = False
         self._start_time = time.time()
@@ -54,7 +57,10 @@ class NovaOrchestrator:
             return
 
         if self.memory_store is not None:
-            await self.memory_store.initialize()
+            try:
+                await self.memory_store.initialize()
+            except Exception as e:
+                logger.warning("Could not initialize memory_store in orchestrator: %s", e)
 
         self._initialized = True
         self._running = True
@@ -117,6 +123,23 @@ class NovaOrchestrator:
                 memory_context = [r.memory_item.content for r in results]
             except Exception as e:
                 logger.warning("Retrieval error in orchestrator: %s", e)
+        elif self.memory_store is not None:
+            try:
+                words = [w.strip() for w in prompt.split() if len(w.strip()) > 3]
+                found_items = []
+                for word in words[:3]:
+                    items = await self.memory_store.query(search_query=word, limit=3)
+                    found_items.extend(items)
+                if not found_items:
+                    found_items = await self.memory_store.query(limit=3)
+
+                seen = set()
+                for item in found_items:
+                    if item.id not in seen and item.content:
+                        seen.add(item.id)
+                        memory_context.append(item.content)
+            except Exception as e:
+                logger.warning("Direct memory query error: %s", e)
 
         # 2. Emit start event
         await self.event_bus.publish(
@@ -127,18 +150,28 @@ class NovaOrchestrator:
             )
         )
 
-        # 3. Model Generation
+        # 3. Format Prompt with dialogue history and retrieved context
         system_prompt = self.identity_manager.render_system_prompt()
         if memory_context:
-            system_prompt += "\n\nRelevant Context:\n" + "\n".join(f"- {c}" for c in memory_context)
+            system_prompt += "\n\nRetrieved Long-Term Memories:\n" + "\n".join(f"- {c}" for c in memory_context[:4])
+
+        full_prompt = prompt
+        if self._conversation_history:
+            recent_turns = self._conversation_history[-6:]
+            dialogue_snippet = "\n".join(f"{t['role'].capitalize()}: {t['content']}" for t in recent_turns)
+            full_prompt = f"Previous Conversation Context:\n{dialogue_snippet}\n\nUser: {prompt}"
 
         gen_result = await self.provider.generate(
             GenerationRequest(
-                prompt=prompt,
+                prompt=full_prompt,
                 system_prompt=system_prompt,
             )
         )
         response_text = gen_result.text
+
+        # Append to active in-session conversation history
+        self._conversation_history.append({"role": "user", "content": prompt})
+        self._conversation_history.append({"role": "assistant", "content": response_text})
 
         # 4. Tool execution check (mock or real if tool requested)
         tool_results: List[Dict[str, Any]] = []
@@ -150,11 +183,12 @@ class NovaOrchestrator:
         # 5. Store conversation in memory if engine present
         if self.memory_store is not None:
             try:
-                await self.memory_store.create_memory(
+                await self.memory_store.create(
                     MemoryItemCreate(
                         type=MemoryType.EPISODIC,
                         content=f"User: {prompt}\nNova: {response_text}",
-                        tags=["conversation", f"user:{user_id}"],
+                        importance=0.8,
+                        confidence=1.0,
                     )
                 )
                 await self.event_bus.publish(
