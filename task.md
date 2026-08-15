@@ -35,30 +35,30 @@
 - [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
-- [ ] **Story 15.1: Autonomous Training Orchestrator**
-  - [ ] Implement `src/nova/scheduler/training_scheduler.py`:
+- [x] **Story 15.1: Autonomous Training Orchestrator**
+  - [x] Implement `src/nova/scheduler/training_scheduler.py`:
     - Orchestration engine integrating `ResourceGovernor`, `CandidateCollector`, `DatasetCurator`, `QualityGate`, `QLoRATrainer`, and `CandidateAdapterRegistry`.
     - Closed-loop workflow state machine: `IDLE_EVALUATION` -> `CURATING` -> `VALIDATING` -> `TRAINING` -> `CHECKPOINTING` -> `COMPLETED` / `PAUSED` / `ABORTED`.
     - Champion immutability guarantee: champion reference loaded read-only; candidate given unique versioned identifier.
     - Phase 10 candidate registration without automatic promotion.
-- [ ] **Story 15.2: User Interruption & Resource Reclamation Engine**
-  - [ ] Implement `src/nova/scheduler/interrupt_handler.py`:
+- [x] **Story 15.2: User Interruption & Resource Reclamation Engine**
+  - [x] Implement `src/nova/scheduler/interrupt_handler.py`:
     - Cooperative cancellation tokens / interrupt event listener.
     - Safe checkpoint boundary interceptor during training iterations.
     - Hardware resource deallocation (GPU VRAM cache purge, memory cleanup, thread release).
     - Inference capacity restoration signaling.
     - Interruption latency tracker measuring time from interrupt request to inference readiness.
-- [ ] **Story 15.3: Crash Recovery & Resumption Engine**
-  - [ ] Resumption logic in `TrainingScheduler`:
+- [x] **Story 15.3: Crash Recovery & Resumption Engine**
+  - [x] Resumption logic in `TrainingScheduler`:
     - Detection of incomplete training manifests and valid checkpoints.
     - Deterministic resume from step N with dataset offset alignment.
     - Atomic registry updates preventing corrupt candidate entries.
-- [ ] **Package Integration & Exports**
-  - [ ] Export `TrainingScheduler`, `TrainingInterruptHandler`, and state data models in `src/nova/scheduler/__init__.py`.
-  - [ ] Update `config/scheduler.yaml` with training schedule policies, checkpoint intervals, and latency budgets.
-- [ ] **Technical Documentation & Dev Review**
-  - [ ] Draft `docs/api/api_contracts_sprint_15.md` and `docs/architecture/autonomous_training_loop.md`.
-  - [ ] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
+- [x] **Package Integration & Exports**
+  - [x] Export `TrainingScheduler`, `TrainingInterruptHandler`, and state data models in `src/nova/scheduler/__init__.py`.
+  - [x] Update `config/scheduler.yaml` with training schedule policies, checkpoint intervals, and latency budgets.
+- [x] **Technical Documentation & Dev Review**
+  - [x] Draft `docs/api/api_contracts_sprint_15.md` and `docs/architecture/autonomous_training_loop.md`.
+  - [x] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
 
 ### Phase 4: Security & AI Safety Audit (Security & AI Safety Officer)
 - [ ] Audit interrupt handling and cancellation tokens against deadlock, race conditions, or unhandled thread exceptions.

@@ -459,8 +459,10 @@ class QLoRATrainer:
         dataset_samples: List[Dict[str, Any]],
         dataset_manifest_hash: Optional[str] = None,
         progress_callback: Optional[Callable[[TrainingStepTelemetry], None]] = None,
+        should_stop: Optional[Callable[[], bool]] = None,
+        interrupt_callback: Optional[Callable[[int, Path], None]] = None,
     ) -> TrainingRunManifest:
-        """Execute the QLoRA fine-tuning training loop."""
+        """Execute the QLoRA fine-tuning training loop with cooperative cancellation support."""
         if not dataset_samples:
             raise QLoRAError("Training dataset is empty. At least 1 sample is required.")
 
@@ -539,6 +541,28 @@ class QLoRATrainer:
             # Save intermediate checkpoints
             if step % self.config.save_steps == 0 and step < total_steps:
                 self.save_checkpoint(step)
+
+            # Check cooperative cancellation token at safe step boundary
+            if should_stop and should_stop():
+                ckpt_dir = self.save_checkpoint(step)
+                self.manifest.status = "PAUSED"
+                self.manifest.final_loss = loss
+                self.manifest.loss_history = self.loss_history
+                self.manifest.peak_vram_mb = round(self.peak_vram_mb, 2)
+                self.manifest.total_training_time_sec = round(time.time() - start_time, 2)
+                self.manifest.compute_sha256()
+
+                # Persist intermediate manifest
+                manifest_path = self.candidate_dir / "training_run_manifest.json"
+                with open(manifest_path, "w", encoding="utf-8") as f:
+                    f.write(self.manifest.model_dump_json(indent=2))
+
+                if interrupt_callback:
+                    interrupt_callback(step, ckpt_dir)
+
+                raise TrainingInterruptedError(
+                    f"Training paused at safe checkpoint boundary (step {step}/{total_steps}) in {ckpt_dir}"
+                )
 
         # 3. Final Artifact Generation
         total_time_sec = round(time.time() - start_time, 2)
