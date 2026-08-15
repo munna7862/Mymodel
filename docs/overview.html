@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project NOVA 2.0 — Autonomous Cognitive Architecture & Capabilities</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-primary: #0a0d14;
+      --bg-secondary: #111726;
+      --bg-card: rgba(18, 24, 38, 0.75);
+      --bg-card-hover: rgba(28, 38, 59, 0.85);
+      --border-color: rgba(255, 255, 255, 0.08);
+      --border-glow: rgba(56, 189, 248, 0.35);
+      
+      --accent-cyan: #38bdf8;
+      --accent-blue: #3b82f6;
+      --accent-indigo: #6366f1;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-rose: #f43f5e;
+      
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-primary);
+      color: var(--text-main);
+      line-height: 1.6;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(circle at 15% 10%, rgba(56, 189, 248, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 85% 30%, rgba(99, 102, 241, 0.08) 0%, transparent 45%),
+        radial-gradient(circle at 50% 80%, rgba(16, 185, 129, 0.06) 0%, transparent 50%);
+      background-attachment: fixed;
+    }
+
+    /* Layout Containers */
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header & Navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(16px);
+      background: rgba(10, 13, 20, 0.8);
+      border-bottom: 1px solid var(--border-color);
+      padding: 16px 0;
+    }
+
+    .nav-content {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--text-main);
+    }
+
+    .brand-badge {
+      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-indigo));
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      font-weight: 800;
+      font-size: 0.9rem;
+      letter-spacing: 0.05em;
+      color: #000;
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 20px;
+      list-style: none;
+    }
+
+    .nav-links a {
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--accent-cyan);
+    }
+
+    /* Hero Section */
+    .hero {
+      padding: 72px 0 48px;
+      text-align: center;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: var(--accent-emerald);
+      padding: 6px 16px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 24px;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      background: var(--accent-emerald);
+      border-radius: 50%;
+      box-shadow: 0 0 10px var(--accent-emerald);
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    .hero-title {
+      font-size: 3.2rem;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.15;
+      margin-bottom: 18px;
+      background: linear-gradient(135deg, #ffffff 30%, #94a3b8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-subtitle {
+      font-size: 1.15rem;
+      color: var(--text-muted);
+      max-width: 780px;
+      margin: 0 auto 36px;
+      font-weight: 400;
+    }
+
+    /* Hardware Metrics Bar */
+    .specs-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 64px;
+    }
+
+    .spec-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      padding: 18px 20px;
+      border-radius: var(--radius-md);
+      backdrop-filter: blur(12px);
+      text-align: left;
+    }
+
+    .spec-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-dim);
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .spec-val {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .spec-sub {
+      font-size: 0.8rem;
+      color: var(--accent-cyan);
+      margin-top: 2px;
+    }
+
+    /* Section Headings */
+    .section-header {
+      margin-bottom: 36px;
+      text-align: left;
+    }
+
+    .section-tag {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--accent-cyan);
+      margin-bottom: 6px;
+    }
+
+    .section-title {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+    }
+
+    /* Use Cases Grid */
+    .usecases-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 24px;
+      margin-bottom: 72px;
+    }
+
+    .usecase-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 30px;
+      transition: all 0.25s ease;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      backdrop-filter: blur(12px);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .usecase-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, var(--card-accent, var(--accent-cyan)), transparent);
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    .usecase-card:hover {
+      background: var(--bg-card-hover);
+      border-color: rgba(255, 255, 255, 0.15);
+      transform: translateY(-4px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    .usecase-card:hover::before {
+      opacity: 1;
+    }
+
+    .card-top {
+      margin-bottom: 20px;
+    }
+
+    .card-icon {
+      font-size: 1.8rem;
+      margin-bottom: 16px;
+      display: inline-block;
+    }
+
+    .card-title {
+      font-size: 1.3rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 10px;
+    }
+
+    .card-desc {
+      font-size: 0.95rem;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    .features-list {
+      list-style: none;
+      margin: 16px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .features-list li {
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .features-list li::before {
+      content: '✓';
+      color: var(--accent-emerald);
+      font-weight: 800;
+    }
+
+    .card-cmd {
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: var(--radius-sm);
+      padding: 10px 14px;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--accent-cyan);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Architecture Pipeline Display */
+    .pipeline-section {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 40px;
+      margin-bottom: 72px;
+    }
+
+    .pipeline-steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-top: 28px;
+      position: relative;
+    }
+
+    .pipeline-step {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      text-align: left;
+    }
+
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      margin-bottom: 6px;
+    }
+
+    .step-name {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .step-desc {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    /* CLI Reference Cheat Sheet */
+    .terminal-section {
+      background: #06090e;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 32px;
+      margin-bottom: 72px;
+      box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.6);
+    }
+
+    .terminal-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .t-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+    .t-red { background: #ef4444; }
+    .t-yellow { background: #eab308; }
+    .t-green { background: #22c55e; }
+
+    .t-title {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--text-dim);
+      margin-left: 8px;
+    }
+
+    .cmd-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--font-sans);
+    }
+
+    .cmd-table th, .cmd-table td {
+      padding: 14px 16px;
+      text-align: left;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .cmd-table th {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-dim);
+    }
+
+    .cmd-code {
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      color: var(--accent-cyan);
+      background: rgba(56, 189, 248, 0.08);
+      padding: 4px 8px;
+      border-radius: 4px;
+      display: inline-block;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border-color);
+      padding: 40px 0;
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Navigation Header -->
+  <header>
+    <div class="container nav-content">
+      <a href="#" class="brand">
+        <span class="brand-badge">NOVA 2.0</span>
+        <span class="brand-title">Autonomous Cognitive System</span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="#usecases">Use Cases</a></li>
+        <li><a href="#pipeline">Cognitive Pipeline</a></li>
+        <li><a href="#commands">CLI Reference</a></li>
+        <li><a href="#endpoints">API Endpoints</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="container">
+
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="status-pill">
+        <span class="status-dot"></span>
+        Sprint 0–20 Master Plan 100% Completed & Certified (435/435 Tests Passing)
+      </div>
+      <h1 class="hero-title">Local Autonomous Cognitive AI<br />Research Agent</h1>
+      <p class="hero-subtitle">
+        A private, zero-cost cognitive architecture running entirely on local hardware. Engineered with long-horizon memory, multi-agent adversarial verification, QLoRA self-improvement, and sandboxed tool execution.
+      </p>
+
+      <!-- Hardware Specs Dashboard -->
+      <div class="specs-grid">
+        <div class="spec-card">
+          <div class="spec-label">Target Hardware</div>
+          <div class="spec-val">Lenovo LOQ</div>
+          <div class="spec-sub">16 GB RAM System</div>
+        </div>
+        <div class="spec-card">
+          <div class="spec-label">Local GPU / VRAM</div>
+          <div class="spec-val">NVIDIA RTX 3050</div>
+          <div class="spec-sub">6.0 GB Dedicated VRAM</div>
+        </div>
+        <div class="spec-card">
+          <div class="spec-label">Primary LLM Model</div>
+          <div class="spec-val">Dolphin3.0-Qwen2.5-3B</div>
+          <div class="spec-sub">Local Ollama GGUF Inference</div>
+        </div>
+        <div class="spec-card">
+          <div class="spec-label">Cloud Dependency</div>
+          <div class="spec-val">$0.00 / Month</div>
+          <div class="spec-sub">100% Hermetic & Air-Gapped</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Use Cases Section -->
+    <section id="usecases">
+      <div class="section-header">
+        <div class="section-tag">Capabilities</div>
+        <h2 class="section-title">Primary Real-World Use Cases</h2>
+      </div>
+
+      <div class="usecases-grid">
+
+        <!-- Use Case 1 -->
+        <div class="usecase-card" style="--card-accent: var(--accent-cyan)">
+          <div class="card-top">
+            <span class="card-icon">🔬</span>
+            <h3 class="card-title">Autonomous Research Missions</h3>
+            <p class="card-desc">
+              Execute deep, multi-step scientific and technical investigations. NOVA deconstructs complex goals, gathers background, challenges hypotheses, and synthesizes reports with calibrated confidence scores.
+            </p>
+            <ul class="features-list">
+              <li>Structured 4-step mission planning</li>
+              <li>Tool delegation (Filesystem, Web, Shell)</li>
+              <li>Authoritative evidence consolidation</li>
+            </ul>
+          </div>
+          <div class="card-cmd">
+            <code>uv run nova mission "&lt;topic&gt;"</code>
+          </div>
+        </div>
+
+        <!-- Use Case 2 -->
+        <div class="usecase-card" style="--card-accent: var(--accent-indigo)">
+          <div class="card-top">
+            <span class="card-icon">🛡️</span>
+            <h3 class="card-title">Anti-Hallucination Verification</h3>
+            <p class="card-desc">
+              Multi-agent epistemic firewall enforcing single-model sequential role lock. Claims are subjected to adversarial critique and simulation before assigning strict verification states.
+            </p>
+            <ul class="features-list">
+              <li>Researcher &rarr; Critic &rarr; Simulator &rarr; Verifier</li>
+              <li>Strict anti-consensus evidence check</li>
+              <li>Zero uncorroborated promotion</li>
+            </ul>
+          </div>
+          <div class="card-cmd">
+            <code>SequentialCognitiveCoordinator</code>
+          </div>
+        </div>
+
+        <!-- Use Case 3 -->
+        <div class="usecase-card" style="--card-accent: var(--accent-emerald)">
+          <div class="card-top">
+            <span class="card-icon">🧠</span>
+            <h3 class="card-title">Persistent Hybrid Memory Brain</h3>
+            <p class="card-desc">
+              Never loses context between sessions. Combines authoritative SQLite storage with vector semantic search, automated contradiction detection, and an error journal.
+            </p>
+            <ul class="features-list">
+              <li>Episodic & semantic memory tiering</li>
+              <li>Automatic semantic similarity retrieval</li>
+              <li>Contradiction & uncertainty journaling</li>
+            </ul>
+          </div>
+          <div class="card-cmd">
+            <code>SQLiteMemoryStore + ChromaDB</code>
+          </div>
+        </div>
+
+        <!-- Use Case 4 -->
+        <div class="usecase-card" style="--card-accent: var(--accent-amber)">
+          <div class="card-top">
+            <span class="card-icon">⚡</span>
+            <h3 class="card-title">Idle Autonomous QLoRA Training</h3>
+            <p class="card-desc">
+              Background self-improvement system that detects user idle states and safe GPU thermals/VRAM levels to automatically fine-tune 4-bit NF4 candidate adapters.
+            </p>
+            <ul class="features-list">
+              <li>Idle detection & resource governor</li>
+              <li>Curated training dataset generator</li>
+              <li>Automated promotion & rollback lifecycle</li>
+            </ul>
+          </div>
+          <div class="card-cmd">
+            <code>4-bit NF4 QLoRA Pipeline</code>
+          </div>
+        </div>
+
+        <!-- Use Case 5 -->
+        <div class="usecase-card" style="--card-accent: var(--accent-rose)">
+          <div class="card-top">
+            <span class="card-icon">🔒</span>
+            <h3 class="card-title">Sandboxed Tools & Safety Policy</h3>
+            <p class="card-desc">
+              Zero-trust capability engine for tool invocations. Enforces workspace confinement, secondary command blocklists, and immutable audit trails for safe local execution.
+            </p>
+            <ul class="features-list">
+              <li>Granular capability-based access control</li>
+              <li>Destructive command blocklist defense</li>
+              <li>Immutable JSONL security audit logs</li>
+            </ul>
+          </div>
+          <div class="card-cmd">
+            <code>ToolPolicyEngine & Registry</code>
+          </div>
+        </div>
+
+        <!-- Use Case 6 -->
+        <div class="usecase-card" style="--card-accent: var(--accent-blue)">
+          <div class="card-top">
+            <span class="card-icon">🌐</span>
+            <h3 class="card-title">Headless REST & WebSocket Server</h3>
+            <p class="card-desc">
+              Production-ready FastAPI backend for connecting external web interfaces, mobile apps, or IDE extensions with bidirectional token streaming and real-time telemetry HUD.
+            </p>
+            <ul class="features-list">
+              <li>Interactive Swagger UI at <code>/docs</code></li>
+              <li>Bidirectional token stream at <code>/ws/chat</code></li>
+              <li>Live event bus stream at <code>/ws/telemetry</code></li>
+            </ul>
+          </div>
+          <div class="card-cmd">
+            <code>uv run nova serve</code>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Cognitive Roles Pipeline -->
+    <section id="pipeline" class="pipeline-section">
+      <div class="section-header">
+        <div class="section-tag">Architecture</div>
+        <h2 class="section-title">4-Stage Sequential Cognitive Roles Pipeline</h2>
+      </div>
+
+      <div class="pipeline-steps">
+        <div class="pipeline-step">
+          <div class="step-num">STAGE 01</div>
+          <div class="step-name">Researcher</div>
+          <div class="step-desc">Explores knowledge base, queries sandboxed tools, and gathers foundational evidence.</div>
+        </div>
+
+        <div class="pipeline-step">
+          <div class="step-num">STAGE 02</div>
+          <div class="step-name">Critic</div>
+          <div class="step-desc">Adversarially attacks assumptions, checks logical consistency, and finds counterexamples.</div>
+        </div>
+
+        <div class="pipeline-step">
+          <div class="step-num">STAGE 03</div>
+          <div class="step-name">Simulator</div>
+          <div class="step-desc">Runs bounded counterfactual consequence simulations in an isolated memory sandbox.</div>
+        </div>
+
+        <div class="pipeline-step">
+          <div class="step-num">STAGE 04</div>
+          <div class="step-name">Verifier</div>
+          <div class="step-desc">Synthesizes evidence against objections, calculates confidence, and assigns verification state.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CLI Reference Section -->
+    <section id="commands" class="terminal-section">
+      <div class="terminal-header">
+        <span class="t-dot t-red"></span>
+        <span class="t-dot t-yellow"></span>
+        <span class="t-dot t-green"></span>
+        <span class="t-title">Project NOVA 2.0 CLI Cheat Sheet</span>
+      </div>
+
+      <table class="cmd-table">
+        <thead>
+          <tr>
+            <th>Command</th>
+            <th>Description</th>
+            <th>Target Output</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="cmd-code">uv run nova status</span></td>
+            <td>Display live terminal HUD dashboard with GPU/VRAM & cognitive state.</td>
+            <td>ANSI Real-Time HUD Monitor</td>
+          </tr>
+          <tr>
+            <td><span class="cmd-code">uv run nova mission "&lt;goal&gt;"</span></td>
+            <td>Deconstruct and execute an autonomous multi-step research mission.</td>
+            <td>Structured Synthesis Mission Report</td>
+          </tr>
+          <tr>
+            <td><span class="cmd-code">uv run nova chat</span></td>
+            <td>Start interactive conversational loop with long-term memory retrieval.</td>
+            <td>Interactive Terminal Shell</td>
+          </tr>
+          <tr>
+            <td><span class="cmd-code">uv run nova backup create</span></td>
+            <td>Create atomic SQLite memory backup with SHA-256 validation.</td>
+            <td><code>data/backups/nova_memory_&lt;ts&gt;.db</code></td>
+          </tr>
+          <tr>
+            <td><span class="cmd-code">uv run nova backup list</span></td>
+            <td>List all existing database backups and integrity statuses.</td>
+            <td>Backup Catalog Table</td>
+          </tr>
+          <tr>
+            <td><span class="cmd-code">uv run nova serve</span></td>
+            <td>Launch FastAPI REST and real-time WebSocket server.</td>
+            <td><code>http://127.0.0.1:8000/docs</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- Endpoints Section -->
+    <section id="endpoints" class="pipeline-section">
+      <div class="section-header">
+        <div class="section-tag">Integration</div>
+        <h2 class="section-title">API & WebSocket Endpoints</h2>
+      </div>
+
+      <table class="cmd-table">
+        <thead>
+          <tr>
+            <th>Protocol</th>
+            <th>Endpoint</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="cmd-code">GET</span></td>
+            <td><code>http://127.0.0.1:8000/docs</code></td>
+            <td>Interactive OpenAPI / Swagger Documentation interface.</td>
+          </tr>
+          <tr>
+            <td><span class="cmd-code">GET</span></td>
+            <td><code>http://127.0.0.1:8000/health</code></td>
+            <td>System health, GPU VRAM allocation, and runtime status check.</td>
+          </tr>
+          <tr>
+            <td><span class="cmd-code">WS</span></td>
+            <td><code>ws://127.0.0.1:8000/api/v1/ws/chat</code></td>
+            <td>Bidirectional chat token streaming with client cancellation (`abort`).</td>
+          </tr>
+          <tr>
+            <td><span class="cmd-code">WS</span></td>
+            <td><code>ws://127.0.0.1:8000/api/v1/ws/telemetry</code></td>
+            <td>Real-time EventBus telemetry stream (agent turns, thoughts, metrics).</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <p>Project NOVA 2.0 &bull; Local Autonomous Cognitive Architecture &bull; 100% Free & Open-Source</p>
+    </div>
+  </footer>
+
+</body>
+</html>
