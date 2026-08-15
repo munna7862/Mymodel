@@ -382,3 +382,8 @@ class ConflictResolver:
         )
         detection.preserved_history = history
         return updated_existing, updated_candidate, detection
+
+
+# Alias for compatibility
+ConflictResolutionEngine = ConflictResolver
+

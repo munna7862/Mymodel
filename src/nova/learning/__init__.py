@@ -1,7 +1,6 @@
 """Learning, verification, experience extraction, and contradiction engine for Project NOVA."""
 
 from nova.learning.contradiction import (
-    ConflictResolutionEngine := ConflictResolver,  # Alias for backward/spec compatibility
     ConflictResolver,
     ConflictType,
     ContradictionDetector,
@@ -29,7 +28,7 @@ from nova.learning.state import (
 )
 from nova.learning.verifier import VerificationPolicyEngine
 
-# Alias for spec compliance
+# Alias for backward/spec compatibility
 ConflictResolutionEngine = ConflictResolver
 
 __all__ = [
