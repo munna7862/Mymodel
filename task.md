@@ -5,7 +5,7 @@
 - **Sprint:** Sprint 05
 - **Goal:** Convert interactions into structured claims without treating model confidence as truth, enforcing mandatory provenance, separated numeric confidence vs. verification states, and strict verification policies.
 - **Active Branch:** `feature/sprint-05-experience-extraction-verification`
-- **Current Persona:** Scrum Master $\rightarrow$ SDET Architect
+- **Current Persona:** SDET Architect $\rightarrow$ Dev Architect / Senior SDE
 
 ---
 
@@ -17,12 +17,12 @@
 - [x] Formally hand off sprint execution to SDET Architect for Test Cases Catalog
 
 ### Phase 2: Pre-Development Test Cases Catalog (SDET Architect)
-- [ ] Draft `docs/testing/test_cases_catalog_sprint_05.md` covering:
+- [x] Draft `docs/testing/test_cases_catalog_sprint_05.md` covering:
   - **Atomic Claim Extraction:** Subject-Predicate-Object triple extraction, confidence bounds, mandatory provenance capture, conversation vs. durable knowledge filtering.
   - **Knowledge State Classification:** Explicit classification of states (`OBSERVED`, `VERIFIED`, `PROBABLE`, `HYPOTHESIS`, `SIMULATION`, `UNKNOWN`, `CONTRADICTED`, `SUPERSEDED`), decoupled from raw numeric confidence.
   - **Provenance & Evidence Schemas:** Strict Pydantic models for `SourceType`, `ProvenanceRecord`, `EvidenceReference`, and `Claim`.
   - **Verification Policy Engine:** Anti-self-verification guardrails (model output cannot verify itself regardless of confidence), verification source hierarchy (`USER_CORRECTION`, `INTERNAL_MEMORY`, `LOCAL_TOOL`, `EXTERNAL_SOURCE`, `MULTI_AGENT_CONSENSUS`), simulation isolation (simulation cannot directly transition to `VERIFIED`), fallback to uncertain/hypothesis state for unsupported claims.
-- [ ] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
+- [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
 - [ ] **Story 5.1: Atomic Experience Extraction & Provenance Schemas**
@@ -79,7 +79,8 @@
 
 | # | Reviewer Role | Target Role | Comment / Issue Description | Resolution Status |
 |---|---|---|---|---|
-| 1 | Scrum Master | SDET Architect | Sprint 05 kicked off on isolated branch `feature/sprint-05-experience-extraction-verification`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_05.md`. | Pending |
+| 1 | Scrum Master | SDET Architect | Sprint 05 kicked off on isolated branch `feature/sprint-05-experience-extraction-verification`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_05.md`. | Completed / Resolved |
+| 2 | SDET Architect | Dev Architect / Senior SDE | Pre-Development Test Cases Catalog committed (`docs/testing/test_cases_catalog_sprint_05.md`). Proceed with Phase 3 production implementation (`schemas.py`, `extractor.py`, `state.py`, `verifier.py`). | Pending |
 
 ---
 
