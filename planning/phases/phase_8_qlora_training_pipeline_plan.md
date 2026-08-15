@@ -1,47 +1,114 @@
 # Phase 8 Plan: QLoRA Fine-Tuning Pipeline & Adapter Registry
 
 ## 1. Executive Objective
-Construct a 4-bit QLoRA training pipeline using Hugging Face Transformers + PEFT (or Unsloth) tailored specifically for 6GB VRAM on the NVIDIA RTX 3050, establishing adapter checkpointing, parameter versioning, and candidate adapter generation.
 
----
+Build a reproducible 4-bit QLoRA pipeline for Dolphin 3B that can generate candidate adapters on a 6 GB RTX 3050.
 
-## 2. Technical Architecture & QLoRA Configuration
+## 2. Model Separation
+
+Inference:
+
 ```text
-           JSONL DATASET (From Phase 7)
-                       │
-                       ▼
-             DOLPHIN 3B BASE WEIGHTS
-            (BitsAndBytes 4-bit NF4)
-                       │
-                       ▼
-           PEFT / UNSLOTH QLoRA TRAINER
-  ├── LoRA Rank: 8 or 16 | Alpha: 16 or 32
-  ├── Target Modules: q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj
-  ├── Batch Size: 1 | Gradient Accumulation Steps: 8 - 16
-  ├── Learning Rate: 2e-4 with cosine decay
-  └── Max Sequence Length: 1024 - 2048 tokens
-                       │
-                       ▼
-          NEW CANDIDATE ADAPTER CHECKPOINT
-       (models/candidates/nova-adapter-vX/)
+Ollama GGUF
 ```
 
----
+Training:
 
-## 3. Scope & Deliverables
-1. **QLoRA Trainer Engine (`src/nova/training/qlora.py`):**
-   * Configurable training runner with automatic GPU memory clearing and gradient checkpointing.
-2. **Adapter Registry & Storage (`src/nova/training/adapter_registry.py`):**
-   * Manages `models/champion/`, `models/candidates/`, and `models/archive/`.
-3. **Training Automation Script (`scripts/train.py` / `scripts/train.ps1`):**
-   * CLI and programmatically invocable training runner with early stopping.
-4. **VRAM Safety & Throttling:**
-   * Dynamic batch/accumulation tuning to strictly prevent PyTorch CUDA Out Of Memory (OOM) errors.
+```text
+Hugging Face Dolphin3.0-Qwen2.5-3b
+→ 4-bit NF4
+→ PEFT/Unsloth
+→ LoRA adapter
+```
 
----
+Never train directly from GGUF.
 
-## 4. Phase Verification Gate & Acceptance Criteria
-- [ ] Complete test QLoRA training run executes on 50 sample pairs without triggering CUDA OOM on RTX 3050.
-- [ ] VRAM during QLoRA training remains below 5.5 GB.
-- [ ] Trained LoRA adapter is saved to `models/candidates/` with complete training metadata (loss, steps, dataset version).
-- [ ] Automated tests verify checkpoint loading and inference with merged adapter.
+## 3. Initial Configuration
+
+Start conservatively:
+
+```text
+LoRA rank: 8
+alpha: 16
+dropout: 0.05
+micro-batch: 1
+gradient accumulation: 8
+max sequence length: 1024
+```
+
+Test higher settings only after measuring VRAM.
+
+Target modules begin with:
+
+```text
+q_proj
+k_proj
+v_proj
+o_proj
+```
+
+Expand to MLP modules only if the benchmark shows a reason and VRAM permits it.
+
+Learning rate and scheduler must be configurable rather than hard-coded as universally correct.
+
+## 4. Checkpointing
+
+Every run records:
+
+```text
+base model identifier
+base model hash/revision
+dataset version/hash
+configuration
+optimizer
+scheduler
+steps
+loss
+validation metrics
+CUDA/PyTorch versions
+timestamp
+```
+
+## 5. Candidate Registry
+
+```text
+models/
+  champion/
+  candidates/
+  archive/
+```
+
+Never overwrite the champion during training.
+
+## 6. Sprint 13A
+
+- training environment;
+- model loader;
+- quantization;
+- tokenizer/chat template.
+
+## 7. Sprint 13B
+
+- QLoRA trainer;
+- checkpointing;
+- resume support;
+- VRAM monitoring.
+
+## 8. Sprint 13C
+
+- adapter registry;
+- candidate metadata;
+- inference loading test.
+
+## 9. Acceptance Gate
+
+- [ ] 50-sample smoke training completes without OOM.
+- [ ] Training VRAM is measured, not merely assumed.
+- [ ] Target operating ceiling remains configurable and leaves system headroom.
+- [ ] Adapter checkpoint reload works.
+- [ ] Training is resumable.
+- [ ] Dataset/model hashes are recorded.
+- [ ] Candidate never overwrites champion.
+- [ ] 100% Phase 8 tests pass.
+
+The 50-sample run proves pipeline functionality, not model improvement.

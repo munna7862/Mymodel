@@ -1,51 +1,128 @@
 # Phase 7 Plan: Training Dataset Curator & Provenance Gate
 
 ## 1. Executive Objective
-Build the autonomous dataset curation engine that collects candidate training data from verified interactions, error corrections, and reasoning chains, applying strict deduplication, quality filtering, provenance tracking, and a synthetic data cap to prevent model collapse.
 
----
+Build the first gate between NOVA's experiences and model-weight training.
 
-## 2. Technical Architecture & Data Pipeline
+The default policy is conservative:
+
+> memory is not automatically training data.
+
+## 2. Data Pipeline
+
 ```text
-  [Conversations] [Verified Errors] [Reasoning Chains] [Research Summaries]
-                          │
-                          ▼
-               CANDIDATE DATA COLLECTOR
-                          │
-                          ▼
-                   DUPLICATE FILTER
-             (Embedding cosine similarity > 0.92)
-                          │
-                          ▼
-                 QUALITY & FACT CHECK
-             (Quality score >= 0.85, Verified == True)
-                          │
-                          ▼
-                 SYNTHETIC DATA RATIO CAP
-      (Synthetic data <= 20% of total training mixture)
-                          │
-                          ▼
-            JSONL DATASET BUILDER & REGISTRY
-                 (data/training/nova_vX.jsonl)
+Eligible experiences
+       ↓
+Candidate collector
+       ↓
+PII/secrets filter
+       ↓
+Provenance validation
+       ↓
+Quality scoring
+       ↓
+Deduplication
+       ↓
+Mixture governor
+       ↓
+Train/validation/test split
+       ↓
+Versioned dataset
 ```
 
----
+## 3. Training Candidate Sources
 
-## 3. Scope & Deliverables
-1. **Candidate Data Extractor (`src/nova/training/candidate_collector.py`):**
-   * Gathers candidates with metadata: `{ source, confidence, verified, quality, created_at }`.
-2. **Quality & Deduplication Gate (`src/nova/training/quality_gate.py`):**
-   * Filters low-confidence turns, hallucinations, and repeated prompts.
-3. **Data Mixture Governor (`src/nova/training/mixture_governor.py`):**
-   * Configurable balance: 30% conversations, 20% reasoning, 15% error corrections, 10% tool traces, 10% research, 10% emotional reasoning, 5% simulation reflections.
-   * Hard limit on purely synthetic self-generated content.
-4. **Dataset Versioning & Schema (`src/nova/training/dataset.py`):**
-   * Formats into ShareGPT / Alpaca JSONL for QLoRA training.
+Allowed candidates:
 
----
+- verified corrections;
+- high-quality conversations;
+- validated tool traces;
+- research summaries with provenance;
+- concise reasoning conclusions;
+- error-to-correction pairs;
+- simulation reflections only when explicitly labeled.
 
-## 4. Phase Verification Gate & Acceptance Criteria
-- [ ] Dataset generator exports clean JSONL matching Alpaca/ShareGPT format.
-- [ ] Synthetic data cap strictly enforced (rejects dataset if synthetic content exceeds configured percentage).
-- [ ] Duplicate check accurately drops near-identical training pairs.
-- [ ] 100% test pass on data format validation, mixture distribution calculations, and provenance logging.
+Do not dump raw hidden chain-of-thought into the training corpus.
+
+## 4. Synthetic Data
+
+Initial cap:
+
+```text
+synthetic <= 20%
+```
+
+The cap applies to the final training mixture, not merely the current batch.
+
+Track source lineage for every sample.
+
+## 5. Dataset Mixture
+
+Starting target:
+
+```text
+30% conversations
+20% reasoning/conclusions
+15% error corrections
+10% tool traces
+10% research
+10% emotional/context reasoning
+5% simulation reflections
+```
+
+Treat this as a configurable starting distribution, not an optimization claim.
+
+## 6. Deduplication
+
+Use embedding similarity plus normalized text fingerprints.
+
+Initial near-duplicate threshold:
+
+```text
+cosine similarity >= 0.92
+```
+
+Make threshold configurable and test it against known duplicates and legitimate near-neighbors.
+
+## 7. Dataset Splitting
+
+Every dataset version must contain:
+
+```text
+train
+validation
+test
+```
+
+The evaluation/test set must be protected from autonomous training.
+
+This is critical for Phase 10.
+
+## 8. Sprint 12A
+
+- candidate collector;
+- provenance;
+- privacy/secrets filter.
+
+## 9. Sprint 12B
+
+- quality gate;
+- deduplication;
+- mixture governor.
+
+## 10. Sprint 12C
+
+- versioning;
+- fixed validation/test split;
+- dataset manifests and hashes.
+
+## 11. Acceptance Gate
+
+- [ ] JSONL is schema-valid.
+- [ ] Provenance exists for every sample.
+- [ ] Synthetic cap cannot be bypassed.
+- [ ] Validation/test data cannot enter training automatically.
+- [ ] Duplicate filter passes known fixtures.
+- [ ] No private credentials or excluded content enter the dataset.
+- [ ] Dataset manifest is reproducible.
+- [ ] 100% Phase 7 tests pass.

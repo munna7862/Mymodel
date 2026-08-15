@@ -1,58 +1,129 @@
 # Phase 9 Plan: Idle-Time Autonomous Training Loop & Resource Governor
 
 ## 1. Executive Objective
-Implement the autonomous idle-state training loop that detects when the laptop is idle, healthy, and on AC power to trigger dataset curation and QLoRA training in the background, pausing instantly when user activity is detected.
 
----
+Run autonomous thought, dataset curation and QLoRA training during periods when the laptop is genuinely idle, while immediately prioritizing interactive use.
 
-## 2. Technical Architecture & State Governor
+## 2. State Machine
+
 ```text
-                         IDLE DETECTOR
-                               │
-               ┌───────────────┴───────────────┐
-               ▼                               ▼
-       User Active / Gaming             System Idle (>= 20 mins)
-               │                               │
-            STANDBY                            ▼
-                                   RESOURCE POLICY CHECK
-                           ├── AC Power Connected == True
-                           ├── Battery > 50%
-                           ├── GPU Temp < 78°C
-                           └── Available RAM >= 4 GB
-                                               │
-                                 ┌─────────────┴─────────────┐
-                                 ▼                           ▼
-                             FAIL                       PASS
-                                 │                           │
-                              ABORT                          ▼
-                                                    FREEZE CHAMPION MODEL
-                                                             │
-                                                             ▼
-                                                    RUN DATASET CURATION
-                                                             │
-                                                             ▼
-                                                    TRAIN QLoRA ADAPTER
-                                                             │
-                                                             ▼
-                                                    EVALUATE & BENCHMARK
+ACTIVE
+  ↓
+IDLE_PENDING
+  ↓
+RESOURCE_CHECK
+  ├── FAIL → STANDBY
+  └── PASS
+       ↓
+BACKGROUND_WORK
+       ↓
+CHECKPOINT
+       ↓
+USER_ACTIVITY?
+  ├── YES → PAUSE/CANCEL → ACTIVE
+  └── NO
+       ↓
+EVALUATE
+       ↓
+NEXT JOB
 ```
 
----
+## 3. Resource Policy
 
-## 3. Scope & Deliverables
-1. **Idle Detector Subsystem (`src/nova/scheduler/idle_detector.py`):**
-   * Windows API / input monitoring for user inactivity timer (default: 20 minutes).
-2. **Hardware Resource Monitor (`src/nova/scheduler/resource_manager.py`):**
-   * Real-time checks for AC power, battery percentage, GPU temperature via NVML/nvidia-smi, and free RAM.
-3. **Autonomous Training Lifecycle (`src/nova/scheduler/training_scheduler.py`):**
-   * Orchestrates the freeze $\rightarrow$ curate $\rightarrow$ train $\rightarrow$ benchmark loop.
-4. **User Interruption Handler (`src/nova/scheduler/interrupt_handler.py`):**
-   * Listens for incoming chat requests; immediately pauses background training, releases GPU memory, and restores chat responsiveness.
+Initial defaults:
 
----
+```text
+idle duration: 20 minutes
+AC required: true
+battery minimum: 50%
+GPU temperature soft limit: 78 C
+minimum free RAM: 4 GB
+```
 
-## 4. Phase Verification Gate & Acceptance Criteria
-- [ ] System accurately enters idle state after simulated inactivity.
-- [ ] Training automatically pauses/aborts if GPU temperature exceeds 78°C or AC power is unplugged.
-- [ ] Incoming chat request immediately suspends training with zero freeze in chat response latency.
-- [ ] 100% test coverage on idle detection logic, hardware threshold evaluations, and interrupt handling.
+These are policy defaults, not guaranteed hardware-safe values.
+
+Add hysteresis:
+
+```text
+pause threshold
+resume threshold
+```
+
+to avoid rapid start/stop oscillation.
+
+## 4. Job Priority
+
+```text
+1. User interaction
+2. API/tool work
+3. Memory consolidation
+4. Thought experiments
+5. Dreams
+6. Dataset curation
+7. Training
+```
+
+## 5. Training Interruption
+
+Do not promise literal zero-latency interruption.
+
+Implement:
+
+```text
+user activity
+  ↓
+request cancellation
+  ↓
+checkpoint/abort at safe boundary
+  ↓
+release CUDA memory
+  ↓
+restore inference capacity
+```
+
+Use short training steps/checkpoint intervals to reduce interruption time.
+
+## 6. Champion Handling
+
+The champion is not physically "frozen" by modifying it.
+
+Instead:
+
+```text
+champion = immutable reference
+candidate = isolated training output
+```
+
+The active inference model remains unchanged until Phase 10 promotion.
+
+## 7. Sprint 14A
+
+- Windows idle detector;
+- power state;
+- GPU/RAM telemetry;
+- state machine.
+
+## 8. Sprint 14B
+
+- scheduler;
+- job priorities;
+- cancellation;
+- checkpoint/resume.
+
+## 9. Sprint 15
+
+- autonomous training integration;
+- recovery after crashes;
+- resource hysteresis;
+- long-run soak test.
+
+## 10. Acceptance Gate
+
+- [ ] Idle state transitions are deterministic.
+- [ ] AC/power/resource policies work.
+- [ ] Training pauses at safe checkpoint boundaries.
+- [ ] User interaction gets priority.
+- [ ] Training resumes after interruption.
+- [ ] No candidate can replace champion here.
+- [ ] Crash recovery does not corrupt the registry.
+- [ ] 100% Phase 9 tests pass.

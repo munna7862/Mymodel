@@ -1,51 +1,102 @@
-# Phase 6 Plan: Multi-Agent Cognitive System (Researcher, Critic, Simulator, Verifier)
+# Phase 6 Plan: Multi-Agent Cognitive Roles
 
 ## 1. Executive Objective
-Implement a multi-agent consensus system by utilizing the single local Dolphin 3B model sequentially across specialized personas (Researcher, Critic, Simulator, Verifier) to evaluate complex claims without exceeding the 6GB VRAM limit on the RTX 3050.
 
----
+Create specialized cognitive roles using one local Dolphin 3B model sequentially.
 
-## 2. Technical Architecture & Sequential Execution
+Roles:
+
 ```text
-                          NOVA ORCHESTRATOR
-                                 │
-                 ┌───────────────┴───────────────┐
-                 ▼ (Step 1)                      ▼ (Step 2)
-            RESEARCHER                         CRITIC
-       (Gathers facts & evidence)       (Attacks assumptions & bias)
-                 │                               │
-                 └───────────────┬───────────────┘
-                                 ▼ (Step 3)
-                             SIMULATOR
-                     (Tests edge scenarios)
-                                 │
-                                 ▼ (Step 4)
-                             VERIFIER
-             (Synthesizes evidence & assigns final score)
-                                 │
-                                 ▼
-                     CONSENSUS REPORT / OUTPUT
+Researcher
+Critic
+Simulator
+Verifier
 ```
 
-### VRAM Preservation Constraint:
-To maintain $\le 3.5\text{ GB}$ VRAM, the system **MUST NOT** spawn parallel model instances. Instead, it reuses the single Ollama context across sequential prompt templates, clearing temporary context buffers between steps.
+These are role-conditioned executions, not four persistent model instances.
 
----
+## 2. Architecture
 
-## 3. Scope & Deliverables
-1. **Agent Role Prompts & Logic (`src/nova/agents/`):**
-   * `researcher.py`: Formulates queries, gathers internal evidence and external search records.
-   * `critic.py`: Adversarial debater evaluating claim soundness.
-   * `simulator.py`: Explores counterfactual consequences.
-   * `verifier.py`: Evaluates researcher vs critic vs simulator outputs to produce consensus.
-2. **Sequential Multi-Agent Coordinator (`src/nova/agents/coordinator.py`):**
-   * Manages handoff sequence, intermediate memory serialization, and token budgets.
-3. **Consensus & Truth Resolution (`src/nova/agents/consensus.py`):**
-   * Output schema: `{ claim, status, evidence_score, critic_notes, consensus_level }`.
+```text
+NOVA
+  ↓
+Researcher
+  ↓
+Critic
+  ↓
+Simulator
+  ↓
+Verifier
+  ↓
+Consensus Report
+```
 
----
+Each stage receives only the structured information required from previous stages.
 
-## 4. Phase Verification Gate & Acceptance Criteria
-- [ ] Claims submitted to multi-agent consensus produce structured reports evaluating counterarguments.
-- [ ] VRAM usage during multi-agent evaluation remains strictly within the 6GB envelope ($\le 4.0\text{ GB}$).
-- [ ] Tests verify sequential execution, role switching, and graceful failure if any step times out.
+## 3. Evidence Boundary
+
+Do not require web search inside Phase 6 because tool infrastructure is Phase 12.
+
+Phase 6 supports:
+
+- memory evidence;
+- supplied evidence;
+- evidence-provider interface;
+- later external tool integration.
+
+External search becomes an optional provider, not a hard dependency.
+
+## 4. Role Contracts
+
+### Researcher
+Finds relevant evidence and unresolved questions.
+
+### Critic
+Attacks assumptions and searches for failure modes.
+
+### Simulator
+Explores counterfactual consequences.
+
+### Verifier
+Synthesizes evidence and assigns a final state.
+
+## 5. Context Discipline
+
+Do not pass entire raw outputs between agents.
+
+Use structured handoff objects:
+
+```text
+claim
+evidence_refs
+critic_notes
+alternatives
+simulation_results
+confidence
+```
+
+This controls context growth.
+
+## 6. Sprint 11A
+
+- role prompts;
+- schemas;
+- sequential coordinator.
+
+## 7. Sprint 11B
+
+- consensus engine;
+- failure handling;
+- timeouts;
+- token budgets;
+- VRAM telemetry.
+
+## 8. Acceptance Gate
+
+- [ ] Exactly one model execution is active at a time.
+- [ ] Roles produce structured outputs.
+- [ ] Timeouts are recoverable.
+- [ ] Consensus does not convert unsupported claims into VERIFIED facts.
+- [ ] Context stays within configured limits.
+- [ ] GPU usage remains within the measured Phase 0/8 envelope.
+- [ ] 100% Phase 6 tests pass.

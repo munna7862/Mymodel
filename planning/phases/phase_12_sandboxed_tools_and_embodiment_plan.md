@@ -1,47 +1,123 @@
-# Phase 12 Plan: Sandboxed OS Tooling & Future Embodiment Interfaces
+# Phase 12 Plan: Sandboxed Tools & Future Embodiment Interfaces
 
 ## 1. Executive Objective
-Equip NOVA with auditable, sandboxed OS automation tools (filesystem, shell, web search) governed by strict permission policies, along with hardware abstraction interfaces for future physical embodiment (vision, audio, sensors).
 
----
+Introduce explicit local tools with capability-based permissions and audit logging.
 
-## 2. Technical Architecture & Security Policy Engine
+Future embodiment interfaces remain abstractions only.
+
+## 2. Security Architecture
+
 ```text
-                            TOOL REQUEST
-                                 │
-                                 ▼
-                     SECURITY POLICY ENGINE
-  ├── Workspace Boundary Check (No access outside project root)
-  ├── Command Allowlist / Blocklist (Blocks rm -rf, format, regedit)
-  └── Human Confirmation Gate (Prompts user for destructive actions)
-                                 │
-                 ┌───────────────┴───────────────┐
-                 ▼ (Allowed)                     ▼ (Disallowed)
-         SANDBOX EXECUTION                   ACCESS DENIED
-  ├── File read/write (workspace only)    ├── Log in Security Audit
-  ├── Python script runner                └── Return error to Agent
-  └── Web search API (DuckDuckGo / local)
-                 │
-                 ▼
-         AUDIT LOG RECORD
+Tool Request
+    ↓
+Capability Resolver
+    ↓
+Policy Check
+    ├── DENY → audit + error
+    ├── CONFIRM → user approval
+    └── ALLOW
+          ↓
+      Sandbox
+          ↓
+      Execute
+          ↓
+      Result
+          ↓
+      Audit
 ```
 
----
+## 3. Security Model
 
-## 3. Scope & Deliverables
-1. **Tool Registry & Schemas (`src/nova/tools/registry.py`):**
-   * Pydantic schemas, parameter validation, and execution timeouts.
-2. **Sandboxed Filesystem & Shell (`src/nova/tools/filesystem.py`, `src/nova/tools/shell.py`):**
-   * Workspace-scoped path resolution; shell runner with timeout and stdout truncation.
-3. **Security Policy Engine (`src/nova/tools/policy.py`):**
-   * Enforces tool permissions, blocks dangerous system calls, and maintains audit trail (`data/security/tool_audit.log`).
-4. **Future Embodiment Stubs (`src/nova/embodiment/`):**
-   * Abstract interfaces for vision (camera frame analysis), audio (local STT/TTS), and sensor telemetry.
+Prefer default-deny capabilities over a command blocklist.
 
----
+Example capabilities:
 
-## 4. Phase Verification Gate & Acceptance Criteria
-- [ ] Tool attempts to read/write outside workspace directory are blocked with a security exception.
-- [ ] Dangerous OS commands (e.g. system file deletion, registry modification) are rejected.
-- [ ] Valid workspace tools (file read/write, calculator, search) execute reliably within timeouts.
-- [ ] Full pytest coverage for tool execution, security policy barriers, and audit logging.
+```text
+workspace.read
+workspace.write
+workspace.execute_python
+workspace.execute_tests
+network.search
+network.http
+system.power
+```
+
+Each tool declares its required capability.
+
+Dangerous commands should still be blocked, but a blocklist is a secondary defense, not the primary security boundary.
+
+## 4. Filesystem
+
+Require canonical path resolution and prevent:
+
+- `..` traversal;
+- symlink/junction escape;
+- access outside approved roots.
+
+## 5. Shell
+
+Run commands with:
+
+- timeout;
+- output limits;
+- working-directory restriction;
+- environment filtering;
+- explicit executable policy;
+- audit record.
+
+## 6. Network
+
+Treat network as a separate capability.
+
+Default:
+
+```text
+network = disabled
+```
+
+Enable only specific tools such as search when configured.
+
+## 7. Embodiment
+
+Create interfaces only:
+
+```text
+VisionProvider
+AudioProvider
+SensorProvider
+ActuatorProvider
+```
+
+Do not connect physical actuators in this phase.
+
+## 8. Sprint 19A
+
+- tool registry;
+- schemas;
+- capability policy;
+- audit logging.
+
+## 9. Sprint 19B
+
+- filesystem;
+- calculator;
+- test runner;
+- restricted shell.
+
+## 10. Sprint 19C
+
+- optional network/search;
+- security soak tests;
+- embodiment interfaces.
+
+## 11. Acceptance Gate
+
+- [ ] Outside-workspace paths are blocked.
+- [ ] Traversal and link escape tests pass.
+- [ ] Unauthorized capabilities are denied.
+- [ ] Shell execution is bounded.
+- [ ] Audit records are complete.
+- [ ] Network access is disabled unless explicitly granted.
+- [ ] Embodiment interfaces have no physical side effects.
+- [ ] 100% Phase 12 tests pass.

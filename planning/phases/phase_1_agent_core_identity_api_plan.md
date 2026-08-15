@@ -1,46 +1,140 @@
 # Phase 1 Plan: Agent Core, Identity System & Local API
 
 ## 1. Executive Objective
-Build the core Python orchestrator for Project NOVA, introducing the decoupled `ModelProvider` abstraction layer, mutable Identity and Personality configuration system, and an asynchronous FastAPI REST/WebSocket server for local communication.
 
----
+Build the first real NOVA runtime around the validated local model.
 
-## 2. Technical Architecture & Component Design
+Introduce:
+
+- provider abstraction;
+- identity/personality configuration;
+- agent orchestration;
+- local FastAPI API;
+- streaming;
+- health/status;
+- testable boundaries.
+
+## 2. Architecture
+
 ```text
-┌──────────────────────────────────────────────────────────┐
-│                   FASTAPI LOCAL SERVER                   │
-│         /api/v1/chat  |  /api/v1/status  |  /ws          │
-├──────────────────────────────────────────────────────────┤
-│                    NOVA AGENT CORE                       │
-│  ├── IdentityManager (YAML principles, drives, traits)   │
-│  ├── ContextBuilder (system prompt + active persona)     │
-│  └── ModelProvider Interface                             │
-│       ├── OllamaProvider (async httpx / native client)   │
-│       └── TransformersProvider (local Hugging Face stub) │
-└──────────────────────────────────────────────────────────┘
+FastAPI
+  │
+  ▼
+NovaAgent
+  ├── ContextBuilder
+  ├── IdentityManager
+  ├── ConversationState
+  └── ModelProvider
+        └── OllamaProvider
 ```
 
----
+`TransformersProvider` is an interface/stub only in this phase. It becomes operational when Phase 8 requires direct Hugging Face training/inference.
 
-## 3. Scope & Deliverables
-1. **Model Abstraction Layer (`src/nova/model/`):**
-   * Abstract Base Class `ModelProvider` with `generate()`, `stream()`, `embed()`, and `health()`.
-   * `OllamaProvider` implementation with timeout, retry backoff, and token counter.
-2. **Identity & Persona Engine (`src/nova/identity/`):**
-   * Configurable `identity.yaml` defining name, core principles, curiosity/skepticism traits, and conversational style.
-   * `IdentityManager` validating traits with Pydantic schemas.
-3. **Agent Orchestrator (`src/nova/agent/`):**
-   * `NovaAgent` coordinating prompt construction, persona injection, and model querying.
-4. **FastAPI Application (`src/nova/api/`):**
-   * Standard endpoints: `POST /api/v1/chat`, `GET /api/v1/health`, `GET /api/v1/identity`.
-   * Streaming WebSocket endpoint for real-time token streaming.
-5. **Testing Suite:** Comprehensive unit & integration tests using `pytest` and `httpx.AsyncClient`.
+## 3. Provider Design
 
----
+Define:
 
-## 4. Phase Verification Gate & Acceptance Criteria
-- [ ] `ModelProvider` abstraction allows mock injection for testing without a running GPU daemon.
-- [ ] Identity YAML successfully modifies the persona without requiring prompt hardcoding.
-- [ ] FastAPI `/api/v1/chat` responds synchronously and streams via WebSockets.
-- [ ] Pydantic request/response validation guarantees zero runtime schema errors.
-- [ ] 100% test coverage on API routes and identity loading.
+```python
+ModelProvider
+  generate()
+  stream()
+  health()
+  model_info()
+```
+
+Do not force `embed()` into the generation provider. Embeddings are a separate capability and belong to the memory/embedding layer.
+
+Create a future-compatible:
+
+```text
+EmbeddingProvider
+```
+
+interface in Phase 2.
+
+## 4. Identity System
+
+Use `config/identity.yaml`.
+
+Identity contains:
+
+- name;
+- stable principles;
+- drives;
+- personality traits;
+- communication style;
+- uncertainty policy.
+
+Separate:
+
+```text
+Core identity
+Mutable personality state
+Conversation context
+Memory
+```
+
+Do not put long-term memory into the identity prompt.
+
+## 5. Sprint 1A: Runtime Skeleton
+
+- package structure;
+- configuration loader;
+- structured logging;
+- dependency injection;
+- provider interfaces;
+- typed request/response models.
+
+## 6. Sprint 1B: Identity
+
+- Pydantic identity schema;
+- YAML loading;
+- validation;
+- runtime reload;
+- deterministic prompt construction.
+
+## 7. Sprint 2A: API
+
+Endpoints:
+
+```text
+POST /api/v1/chat
+GET  /api/v1/health
+GET  /api/v1/status
+GET  /api/v1/identity
+WS   /api/v1/ws/chat
+```
+
+Local-only binding by default.
+
+## 8. Sprint 2B: Tests
+
+Test:
+
+- provider mocking;
+- identity loading;
+- prompt construction;
+- API validation;
+- streaming;
+- timeout;
+- provider failure;
+- cancellation.
+
+## 9. Acceptance Gate
+
+- [ ] Mock provider works without GPU/Ollama.
+- [ ] Ollama provider works against Phase 0 baseline.
+- [ ] Identity changes affect behavior without source-code prompt edits.
+- [ ] API and WebSocket streaming work.
+- [ ] Client disconnect cancels generation.
+- [ ] API schemas validate malformed requests.
+- [ ] 100% Phase 1 tests pass.
+
+## 10. Exit Artifacts
+
+```text
+src/nova/
+config/
+tests/phase1/
+reports/phase1.md
+```

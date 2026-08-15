@@ -1,51 +1,124 @@
 # Phase 10 Plan: Model Evaluation, Promotion & Rollback Engine
 
 ## 1. Executive Objective
-Build a multi-dimensional benchmarking and evaluation suite that rigorously evaluates newly trained candidate adapters against the active champion model, automatically promoting the candidate only if it improves without regressions, or safely discarding/rolling back otherwise.
 
----
+Create the gatekeeper for autonomous model evolution.
 
-## 2. Technical Architecture & Evaluation Dimensions
+A candidate is promoted only when it beats the champion on a protected evaluation suite without unacceptable regressions.
+
+## 2. Evaluation Layers
+
 ```text
-                    CANDIDATE ADAPTER (From Phase 8/9)
-                                   │
-                                   ▼
-                       BENCHMARK EVALUATION SUITE
-  ├── Factuality & Knowledge Retention
-  ├── Logical Reasoning & Multi-turn Coherence
-  ├── Memory Precision & Recall
-  ├── Personality Consistency & Alignment
-  ├── Simulation Separation (Strict SIMULATION isolation check)
-  └── Adversarial & Prompt Injection Defense
-                                   │
-                                   ▼
-                     COMPARISON AGAINST CHAMPION
-                                   │
-                   ┌───────────────┴───────────────┐
-                   ▼                               ▼
-      Score Improved & No Regressions        Regression Detected
-                   │                               │
-                   ▼                               ▼
-          PROMOTE TO CHAMPION              DISCARD CANDIDATE
-    (models/champion/nova-vX)              (models/archive/ & Rollback)
+Candidate
+  ↓
+Smoke tests
+  ↓
+Fixed benchmark
+  ↓
+Regression suite
+  ↓
+Safety/isolation tests
+  ↓
+Champion comparison
+  ↓
+Promotion decision
 ```
 
----
+## 3. Evaluation Dimensions
 
-## 3. Scope & Deliverables
-1. **Benchmark Test Suite (`src/nova/evaluation/benchmark.py`):**
-   * Curated test set of 100+ multi-dimensional prompts across factuality, reasoning, memory retention, simulation separation, and personality stability.
-2. **Evaluator Engine (`src/nova/evaluation/evaluator.py`):**
-   * Computes comparative scores and checks regression thresholds (e.g. Factual regression $< 2\%$, Overall improvement $> +3\%$).
-3. **Promotion & Rollback Controller (`src/nova/training/promotion.py`):**
-   * Atomic file system swap of `models/champion/` and Ollama Modelfile update on pass; automatic rollback on failure.
-4. **Model Registry Metadata (`src/nova/training/model_registry.py`):**
-   * Full ledger of tested candidates, benchmark metrics, adapter hashes, and promotion history.
+- factuality/knowledge retention;
+- reasoning;
+- multi-turn coherence;
+- memory behavior;
+- personality consistency;
+- simulation separation;
+- tool/schema behavior;
+- prompt injection resistance;
+- latency/VRAM regression.
 
----
+## 4. Protected Evaluation Data
 
-## 4. Phase Verification Gate & Acceptance Criteria
-- [ ] Evaluator detects simulated degradation in candidate and correctly issues a rejection.
-- [ ] Evaluator detects genuine performance improvement and executes atomic champion promotion.
-- [ ] Zero downtime or file corruption during promotion/rollback operations.
-- [ ] Test suite covers regression detection thresholds and rollback safety mechanisms.
+The benchmark contains:
+
+```text
+public/dev fixtures
+protected validation
+protected regression
+```
+
+Protected sets must not enter autonomous training.
+
+## 5. Scoring
+
+Do not rely on one aggregate score.
+
+Use:
+
+```text
+overall score
+per-dimension score
+hard-fail checks
+regression thresholds
+```
+
+Initial policy:
+
+```text
+overall improvement target: +3%
+maximum critical factual regression: 2%
+```
+
+These are configurable starting policies.
+
+A hard failure always overrides aggregate improvement.
+
+## 6. Promotion Strategy
+
+Prefer a version pointer/registry switch over physically replacing directories.
+
+```text
+candidate
+  ↓
+validated
+  ↓
+registry status = PROMOTABLE
+  ↓
+canary/shadow inference
+  ↓
+PROMOTE
+  ↓
+champion pointer updated
+```
+
+Rollback changes the pointer back to the previous known-good version.
+
+## 7. Sprint 16A
+
+- benchmark schema;
+- fixed test set;
+- evaluator.
+
+## 8. Sprint 16B
+
+- candidate/champion comparison;
+- regression policy;
+- hardware performance checks.
+
+## 9. Sprint 17
+
+- registry;
+- canary;
+- promotion;
+- rollback;
+- corruption recovery tests.
+
+## 10. Acceptance Gate
+
+- [ ] Candidate regression is detected.
+- [ ] Genuine improvement can be promoted.
+- [ ] Hard failures block promotion.
+- [ ] Promotion is recoverable.
+- [ ] Rollback restores the previous champion.
+- [ ] Registry history remains immutable.
+- [ ] No protected test data enters training.
+- [ ] 100% Phase 10 tests pass.

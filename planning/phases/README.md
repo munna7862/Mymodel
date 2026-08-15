@@ -1,30 +1,188 @@
 # Project NOVA 2.0: Master Phases Roadmap
 
-This directory contains the authoritative architecture and milestone breakdown for all 13 development phases of **Project NOVA 2.0**, optimized for the **Lenovo LOQ (NVIDIA RTX 3050 6GB VRAM, 16GB RAM)** with zero paid cloud dependencies.
+Project NOVA 2.0 is a local autonomous AI research-agent project optimized for a Lenovo LOQ with NVIDIA RTX 3050 6 GB VRAM and 16 GB RAM.
+
+Primary model:
+
+`Dolphin3.0-Qwen2.5-3b`
+
+Inference is local through Ollama. Fine-tuning is performed separately using the Hugging Face model with QLoRA.
+
+No paid cloud API or cloud GPU is required.
 
 ---
 
-## Phase Index & Architecture Breakdown
+# Architecture
 
-| Phase ID | Phase Name | Focus & Core Milestones | Sprint Range | Plan File |
-| :--- | :--- | :--- | :--- | :--- |
-| **Phase 0** | **Model & Local Inference** | CUDA/GPU verification, Ollama daemon, Dolphin 3B Q4_K_M GGUF pull, VRAM & inference benchmarking | Sprint 0 | [`phase_0_model_inference_plan.md`](./phase_0_model_inference_plan.md) |
-| **Phase 1** | **Agent Core & Identity API** | `ModelProvider` abstraction (Ollama/Transformers), Identity YAML manager, FastAPI async chat server | Sprint 1 – 2 | [`phase_1_agent_core_identity_api_plan.md`](./phase_1_agent_core_identity_api_plan.md) |
-| **Phase 2** | **Hybrid Memory Engine** | SQLite source-of-truth, ChromaDB/FAISS vector embeddings, 5-weight hybrid retrieval, memory consolidation | Sprint 3 – 4 | [`phase_2_hybrid_memory_system_plan.md`](./phase_2_hybrid_memory_system_plan.md) |
-| **Phase 3** | **Learning & Error Journal** | Experience extraction, confidence scoring, contradiction detection, Error Journal with root-cause analysis | Sprint 5 – 6 | [`phase_3_learning_verification_error_journal_plan.md`](./phase_3_learning_verification_error_journal_plan.md) |
-| **Phase 4** | **Autonomous Thought Engine** | Structured thought cycles (seed $\rightarrow$ hypothesis $\rightarrow$ critic $\rightarrow$ alternative $\rightarrow$ verifier), infinite loop circuit breaker | Sprint 7 – 8 | [`phase_4_autonomous_thought_loop_plan.md`](./phase_4_autonomous_thought_loop_plan.md) |
-| **Phase 5** | **Dream & Simulation Engine** | Idle dream simulation generator, strict `SIMULATION` metadata isolation, dream reflection & hypothesis conversion | Sprint 9 – 10 | [`phase_5_dream_simulation_engine_plan.md`](./phase_5_dream_simulation_engine_plan.md) |
-| **Phase 6** | **Multi-Agent Cognitive Roles** | Sequential single-model role switching (Researcher, Critic, Simulator, Verifier) with strict 6GB VRAM bounds | Sprint 11 | [`phase_6_multi_agent_cognitive_system_plan.md`](./phase_6_multi_agent_cognitive_system_plan.md) |
-| **Phase 7** | **Dataset Curation & Gate** | Candidate data extraction, duplicate filtering, provenance tracking, synthetic data ratio cap | Sprint 12 | [`phase_7_training_dataset_curation_plan.md`](./phase_7_training_dataset_curation_plan.md) |
-| **Phase 8** | **QLoRA Fine-Tuning Pipeline** | Unsloth / PEFT 4-bit QLoRA trainer, batch=1 gradient accumulation, checkpointing & adapter management | Sprint 13 | [`phase_8_qlora_training_pipeline_plan.md`](./phase_8_qlora_training_pipeline_plan.md) |
-| **Phase 9** | **Autonomous Idle Training** | Idle detector (inactivity, AC power, battery, GPU temp < 78°C), background training & user interrupt handler | Sprint 14 – 15 | [`phase_9_idle_autonomous_training_plan.md`](./phase_9_idle_autonomous_training_plan.md) |
-| **Phase 10** | **Evaluation & Rollback** | Automated benchmark suite, candidate vs champion regression testing, atomic promotion & instant rollback | Sprint 16 – 17 | [`phase_10_model_evaluation_promotion_rollback_plan.md`](./phase_10_model_evaluation_promotion_rollback_plan.md) |
-| **Phase 11** | **Controlled Self-Improvement**| Candidate prompt/config/code optimization, diff generation, sandboxed test execution & validation | Sprint 18 | [`phase_11_controlled_self_improvement_plan.md`](./phase_11_controlled_self_improvement_plan.md) |
-| **Phase 12** | **Sandboxed Tools & Embodiment**| Sandboxed OS tools (filesystem, shell, web), permission audit logger, robotics abstraction layer | Sprint 19 | [`phase_12_sandboxed_tools_and_embodiment_plan.md`](./phase_12_sandboxed_tools_and_embodiment_plan.md) |
+```text
+Phase 0  Local Model + Hardware Baseline
+   ↓
+Phase 1  Agent Core + Identity + API
+   ↓
+Phase 2  Persistent Hybrid Memory
+   ↓
+Phase 3  Learning + Verification + Errors
+   ↓
+Phase 4  Autonomous Thought
+   ↓
+Phase 5  Dreams / Simulation
+   ↓
+Phase 6  Sequential Cognitive Roles
+   ↓
+Phase 7  Training Dataset Curation
+   ↓
+Phase 8  QLoRA Candidate Training
+   ↓
+Phase 9  Idle Autonomous Training
+   ↓
+Phase 10 Evaluation + Promotion + Rollback
+   ↓
+Phase 11 Controlled Self-Improvement
+   ↓
+Phase 12 Sandboxed Tools + Embodiment Interfaces
+```
 
----
+# Phase Index
 
-## Strict Execution Principles
-1. **No Direct Jumps:** Phase $N+1$ cannot begin until Phase $N$ has all sprint plans executed with 100% green tests and PO sign-off.
-2. **Hardware Guardrails:** Every subsystem must respect the 6GB VRAM limit on the RTX 3050.
-3. **Data Provenance:** Memory, thoughts, dreams, and training samples must maintain immutable source and status tags.
+| Phase | Name | Sprint | Primary Result |
+|---|---|---:|---|
+| 0 | Model & Local Inference | 0 | Measured Dolphin 3B local baseline |
+| 1 | Agent Core & Identity API | 1-2 | Working local NOVA runtime |
+| 2 | Hybrid Memory | 3-4 | Persistent, rebuildable memory |
+| 3 | Learning & Verification | 5-6 | Evidence-aware learning loop |
+| 4 | Autonomous Thought | 7-8 | Bounded self-directed thinking |
+| 5 | Dreams & Simulation | 9-10 | Isolated simulation engine |
+| 6 | Cognitive Roles | 11 | Sequential researcher/critic/simulator/verifier |
+| 7 | Dataset Curation | 12 | Versioned training datasets |
+| 8 | QLoRA | 13 | Candidate adapters |
+| 9 | Idle Training | 14-15 | Background autonomous training |
+| 10 | Evaluation | 16-17 | Champion/candidate lifecycle |
+| 11 | Self-Improvement | 18 | Controlled system optimization |
+| 12 | Tools & Embodiment | 19 | Audited capabilities + future interfaces |
+
+# Non-Negotiable Engineering Rules
+
+1. Phase N+1 cannot start until Phase N passes its acceptance gate.
+2. Every phase must have executable tests.
+3. Hardware limits are measured, not guessed.
+4. SQLite is authoritative for persistent memory.
+5. Vector indexes are rebuildable.
+6. Provenance is mandatory for memories, thoughts, dreams and training samples.
+7. Simulation is never factual by default.
+8. Unverified model output is never automatically promoted to verified knowledge.
+9. Synthetic training data has a configurable hard cap.
+10. Protected evaluation data never enters autonomous training.
+11. The champion model is immutable during candidate training.
+12. Candidate models require evaluation before promotion.
+13. Security-critical code/configuration cannot be autonomously modified.
+14. User interaction always has higher priority than background work.
+15. All autonomous loops have time, token and iteration budgets.
+16. Every autonomous change is auditable and reversible.
+
+# Sprint Execution Contract
+
+Each sprint follows:
+
+```text
+Inspect
+  ↓
+Plan
+  ↓
+Implement
+  ↓
+Unit tests
+  ↓
+Integration tests
+  ↓
+Hardware/runtime validation where applicable
+  ↓
+Document
+  ↓
+Acceptance gate
+  ↓
+Sign-off
+```
+
+No "implemented" status is valid without evidence from tests or runtime execution.
+
+# Model Strategy
+
+## Inference
+
+```text
+Ollama
+  ↓
+Dolphin3.0-Qwen2.5-3b GGUF
+```
+
+## Training
+
+```text
+Hugging Face Dolphin3.0-Qwen2.5-3b
+  ↓
+4-bit NF4
+  ↓
+QLoRA
+  ↓
+candidate adapter
+  ↓
+evaluation
+  ↓
+promotion or rejection
+```
+
+Do not train from GGUF.
+
+# Autonomous Learning Loop
+
+```text
+Experience
+ ↓
+Memory
+ ↓
+Verification
+ ↓
+Thought / Dream / Research
+ ↓
+Curated training candidate
+ ↓
+Protected quality gate
+ ↓
+Idle detection
+ ↓
+QLoRA
+ ↓
+Candidate
+ ↓
+Evaluation
+ ├── fail → archive
+ └── pass → champion
+```
+
+# Important Reality Check
+
+NOVA is designed to become increasingly autonomous, but autonomy is implemented as a controlled engineering loop rather than an uncontrolled recursive process.
+
+The system does not assume that model-generated thoughts are automatically true, useful or safe to train on.
+
+The objective is:
+
+> measurable autonomous improvement, with evidence, versioning and rollback.
+
+# Files
+
+Each phase has its own implementation plan:
+
+- `phase_0_model_inference_plan.md`
+- `phase_1_agent_core_identity_api_plan.md`
+- `phase_2_hybrid_memory_system_plan.md`
+- `phase_3_learning_verification_error_journal_plan.md`
+- `phase_4_autonomous_thought_loop_plan.md`
+- `phase_5_dream_simulation_engine_plan.md`
+- `phase_6_multi_agent_cognitive_system_plan.md`
+- `phase_7_training_dataset_curation_plan.md`
+- `phase_8_qlora_training_pipeline_plan.md`
+- `phase_9_idle_autonomous_training_plan.md`
+- `phase_10_model_evaluation_promotion_rollback_plan.md`
+- `phase_11_controlled_self_improvement_plan.md`
+- `phase_12_sandboxed_tools_and_embodiment_plan.md`

@@ -1,56 +1,111 @@
 # Phase 4 Plan: Autonomous Thought Engine & Self-Criticism
 
 ## 1. Executive Objective
-Build an autonomous thought generation system that operates during idle periods using structured, multi-step cognitive cycles rather than uncontrolled recursive token loops, preventing hallucination drift and error amplification.
 
----
+Implement bounded autonomous thought experiments using structured cognitive cycles rather than recursive self-feeding.
 
-## 2. Technical Architecture & Thought Pipeline
+The engine must be usable manually in Phase 4 and schedulable later by Phase 9.
+
+## 2. Pipeline
+
 ```text
-           [UNRESOLVED QUESTION / MEMORY SEED]
-                            │
-                            ▼
-                     RETRIEVE MEMORY
-                            │
-                            ▼
-                   GENERATE HYPOTHESIS
-                            │
-                            ▼
-                     SELF-CRITIC AUDIT
-     (Searches for bias, hallucination, circular reasoning)
-                            │
-                            ▼
-              EXPLORE ALTERNATIVE HYPOTHESES
-                            │
-                            ▼
-               EVALUATE & ASSIGN CONFIDENCE
-                            │
-                            ▼
-              FORMULATE NEXT RESEARCH QUESTION
-                            │
-                            ▼
-                   PERSIST THOUGHT RECORD
+Seed / unresolved question
+        ↓
+Memory retrieval
+        ↓
+Hypothesis
+        ↓
+Self-critique
+        ↓
+Alternative hypotheses
+        ↓
+Evidence assessment
+        ↓
+Confidence
+        ↓
+Next research question
+        ↓
+Persist thought record
 ```
 
----
+## 3. Thought Record
 
-## 3. Scope & Deliverables
-1. **Thought Cycle Orchestrator (`src/nova/agent/thought_engine.py`):**
-   * Manages thought iterations with strict bounds (`max_cycles: 5`, `max_tokens: 4000`).
-2. **Self-Critic Subsystem (`src/nova/metacognition/self_critic.py`):**
-   * Specialized auditing prompt checking for:
-     * Unsupported assumptions.
-     * Memory contamination / simulation leakage.
-     * Overconfidence and circular reasoning.
-3. **Thought Data Model (`src/nova/memory/thought_models.py`):**
-   * Schema: `{ thought_id, seed, hypothesis, counterarguments, alternatives, evidence, confidence, status, next_question, timestamp }`.
-4. **Safety & Loop Circuit Breakers:**
-   * Divergence detection, maximum cycle timeouts, and instant cancellation on user interaction.
+```text
+thought_id
+seed
+hypothesis
+counterarguments
+alternatives
+evidence_refs
+confidence
+status
+next_question
+cycle_count
+token_count
+created_at
+```
 
----
+Do not store hidden chain-of-thought as training data. Store concise conclusions, evidence references, critiques, and structured metadata.
 
-## 4. Phase Verification Gate & Acceptance Criteria
-- [ ] Thought loop executes structured steps without recursive degradation or infinite loops.
-- [ ] Self-critic correctly lowers confidence when unsupported assertions are made.
-- [ ] Circuit breaker halts background thoughts when max iterations or token budgets are reached.
-- [ ] Automated tests verify cycle termination, model schema validation, and user interrupt triggers.
+## 4. Bounds
+
+Initial defaults:
+
+```text
+max_cycles = 5
+max_generated_tokens = 4000
+max_wall_time = configurable
+```
+
+Add:
+
+- cancellation;
+- repeated-state detection;
+- budget exhaustion;
+- user-interrupt handling.
+
+## 5. Scheduler Boundary
+
+Phase 4 must not depend directly on Windows idle detection.
+
+Expose:
+
+```text
+ThoughtEngine.run()
+```
+
+Phase 9 later decides when to invoke it.
+
+## 6. Sprint 7A
+
+- thought data model;
+- cycle orchestrator;
+- memory retrieval.
+
+## 7. Sprint 7B
+
+- self-critic;
+- alternative generation;
+- confidence updates.
+
+## 8. Sprint 8A
+
+- circuit breakers;
+- cancellation;
+- duplicate-state detection.
+
+## 9. Sprint 8B
+
+- persistence;
+- evaluation fixtures;
+- manual CLI trigger.
+
+## 10. Acceptance Gate
+
+- [ ] Thought cycles terminate deterministically under configured limits.
+- [ ] Self-critic identifies unsupported claims in test fixtures.
+- [ ] Repeated states are detected.
+- [ ] User cancellation stops the cycle.
+- [ ] Thought records persist.
+- [ ] No simulation/factual status contamination.
+- [ ] 100% Phase 4 tests pass.

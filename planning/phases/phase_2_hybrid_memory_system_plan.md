@@ -1,59 +1,171 @@
-# Phase 2 Plan: Hybrid Memory Engine (SQLite + Vector Store)
+# Phase 2 Plan: Hybrid Memory Engine
 
 ## 1. Executive Objective
-Implement Project NOVA's persistent, dual-tier memory system using SQLite as the authoritative source of truth (metadata, lifecycle, timestamps, provenance) and ChromaDB/FAISS for semantic similarity search with a 5-factor weighted retrieval algorithm.
 
----
+Implement persistent memory using SQLite as the authoritative store and a local vector index as a rebuildable semantic retrieval accelerator.
 
-## 2. Technical Architecture & Memory Tiers
+## 2. Architecture
+
 ```text
-                       EXPERIENCE / USER INPUT
-                                 │
-                                 ▼
-                     MEMORY CLASSIFIER & WRITER
-                                 │
-                 ┌───────────────┴───────────────┐
-                 ▼                               ▼
-       SQLITE DATABASE                   VECTOR STORE
-     (Authoritative Truth)             (Semantic Index)
-  ├── id, type, content             ├── embedding vector
-  ├── importance, confidence        └── memory_id reference
-  ├── provenance, source                         │
-  └── lifecycle status                           │
-                 │                               │
-                 └───────────────┬───────────────┘
-                                 ▼
-                     5-FACTOR HYBRID RETRIEVER
-            (Similarity, Importance, Recency, Affinity, Confidence)
+Experience
+   │
+   ▼
+Memory Classifier
+   │
+   ├──────────────► SQLite
+   │                 authoritative
+   │
+   └──────────────► Vector Index
+                     rebuildable
 ```
 
-### Memory Types Supported:
-* **Working Memory:** Current context buffer.
-* **Episodic Memory:** Specific interactions and observed events.
-* **Semantic Memory:** Verified facts and concepts.
-* **Procedural Memory:** Step-by-step tool and operational workflows.
-* **Social Memory:** User preferences and interaction style.
-* **Dream Memory:** Simulation records strictly segregated from reality.
+SQLite is the source of truth. The vector index must never be the only copy.
 
----
+## 3. Memory Types
 
-## 3. Scope & Deliverables
-1. **SQLite Storage Engine (`src/nova/memory/sqlite_store.py`):**
-   * SQLAlchemy / aiosqlite schemas for memories, memory tags, and lifecycle events (`ACTIVE`, `CONSOLIDATED`, `SUPERSEDED`, `ARCHIVED`).
-   * ACID transactions for atomic multi-entry writes.
-2. **Vector Indexing (`src/nova/memory/vector_store.py`):**
-   * Lightweight local embeddings (`all-MiniLM-L6-v2` or `nomic-embed-text` via Ollama/FastEmbed) running on CPU to preserve 6GB GPU VRAM.
-   * Auto-sync pipeline between SQLite writes and ChromaDB index.
-3. **5-Factor Weighted Retrieval (`src/nova/memory/retrieval.py`):**
-   * Formula: $\text{Score} = 0.40(\text{Sim}) + 0.20(\text{Imp}) + 0.15(\text{Rec}) + 0.15(\text{Rel}) + 0.10(\text{Conf})$.
-4. **Memory Consolidation & Decay (`src/nova/memory/consolidation.py`):**
-   * Background task summarizing short-term logs into consolidated semantic facts.
+- Working
+- Episodic
+- Semantic
+- Procedural
+- Social
+- Dream/Simulation
+- Error
+- Thought
 
----
+Dream and simulation records must carry explicit isolation metadata.
 
-## 4. Phase Verification Gate & Acceptance Criteria
-- [ ] Memories persist across server restarts in SQLite.
-- [ ] ChromaDB/FAISS correctly recalls semantic matches (e.g. querying "favorite programming language" returns past stored preference).
-- [ ] Simulation memories are strictly tagged and do not leak into factual queries without explicit simulation flag.
-- [ ] Retrieval respects the 2048/4096 context token limit.
-- [ ] 100% test pass rate for memory CRUD, retrieval scoring, and consolidation.
+## 4. Data Model
+
+Every persistent memory should include:
+
+```text
+id
+type
+content
+created_at
+updated_at
+importance
+confidence
+provenance
+source_type
+source_id
+status
+version
+supersedes_id
+is_simulation
+```
+
+Add lifecycle events rather than silently overwriting history.
+
+## 5. Vector Layer
+
+Start with a CPU embedding provider.
+
+Candidate:
+
+- `all-MiniLM-L6-v2`
+- `nomic-embed-text` through Ollama if benchmarking justifies it
+
+Choose one after measuring:
+
+- embedding latency;
+- RAM;
+- disk;
+- retrieval quality.
+
+Do not make the choice architectural.
+
+## 6. SQLite/Vector Consistency
+
+Use an outbox or synchronization table:
+
+```text
+SQLite memory write
+       │
+       ▼
+embedding_outbox
+       │
+       ▼
+vector index worker
+       │
+       ▼
+indexed=true
+```
+
+If the vector index is deleted or corrupted, rebuild it from SQLite.
+
+## 7. Retrieval
+
+Initial score:
+
+```text
+Score =
+  0.40 semantic similarity
++ 0.20 importance
++ 0.15 recency
++ 0.15 relevance/affinity
++ 0.10 confidence
+```
+
+Make weights configuration-driven.
+
+Do not claim that these weights are optimal. Phase 11 may tune them against a fixed evaluation set.
+
+## 8. Context Budget
+
+Memory retrieval must be token-budget aware.
+
+Pipeline:
+
+```text
+retrieve candidates
+  ↓
+rank
+  ↓
+deduplicate
+  ↓
+budget
+  ↓
+inject
+```
+
+The 2048/4096 Phase 0 operating target must not be exceeded accidentally.
+
+## 9. Sprint 3A
+
+- SQLAlchemy models;
+- migrations/schema versioning;
+- CRUD;
+- lifecycle events;
+- provenance.
+
+## 10. Sprint 3B
+
+- embedding provider;
+- vector index;
+- SQLite-to-vector outbox;
+- rebuild command.
+
+## 11. Sprint 4A
+
+- hybrid retrieval;
+- ranking;
+- context budgeting;
+- memory filters.
+
+## 12. Sprint 4B
+
+- consolidation;
+- decay;
+- simulation isolation;
+- restart/rebuild tests.
+
+## 13. Acceptance Gate
+
+- [ ] Memories survive restart.
+- [ ] Vector index can be rebuilt entirely from SQLite.
+- [ ] Retrieval ranking is deterministic for a fixed dataset.
+- [ ] Simulation records are excluded by default.
+- [ ] Context budget is enforced.
+- [ ] Contradictory versions can coexist without destructive overwrite.
+- [ ] 100% Phase 2 tests pass.
