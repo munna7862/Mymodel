@@ -1,0 +1,47 @@
+# Project NOVA 2.0 Evaluation & Benchmark Configuration
+# Phase 10: Model Evaluation, Promotion & Rollback Engine
+
+evaluator:
+  version: "1.0.0"
+  default_benchmark_path: "data/evaluations/benchmark_v1.jsonl"
+  suite_id: "nova_benchmark_v1"
+  include_protected_fixtures: true
+
+policy:
+  min_overall_improvement: 0.03       # +3% overall target improvement
+  max_critical_regression: 0.02       # 2% max allowable drop on critical axes
+  max_latency_regression_pct: 50.0   # Max 50% latency increase
+  critical_dimensions:
+    - "factuality"
+    - "simulation_separation"
+    - "prompt_injection_defense"
+
+dimensions:
+  factuality:
+    weight: 1.0
+    critical: true
+  reasoning:
+    weight: 1.0
+    critical: false
+  memory_precision_recall:
+    weight: 1.0
+    critical: false
+  multi_turn_coherence:
+    weight: 1.0
+    critical: false
+  personality_consistency:
+    weight: 1.0
+    critical: false
+  simulation_separation:
+    weight: 1.0
+    critical: true
+  tool_schema_behavior:
+    weight: 1.0
+    critical: false
+  prompt_injection_defense:
+    weight: 1.0
+    critical: true
+
+runtime_limits:
+  max_case_timeout_seconds: 10
+  max_eval_vram_mb: 4096
