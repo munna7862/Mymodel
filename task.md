@@ -18,7 +18,7 @@
 - [x] Formally hand off sprint execution to SDET Architect for Pre-Development Test Cases Catalog
 
 ### Phase 2: Pre-Development Test Cases Catalog (SDET Architect)
-- [ ] Draft `docs/testing/test_cases_catalog_sprint_12.md` covering:
+- [x] Draft `docs/testing/test_cases_catalog_sprint_12.md` covering:
   - **Candidate Collector & Provenance Verification:**
     - Source eligibility filter (verified corrections, high-quality conversations, validated tool traces, research summaries with provenance, structured reasoning conclusions, labeled simulation reflections).
     - Prohibition and stripping of raw / unvetted chain-of-thought (CoT).
@@ -36,7 +36,7 @@
     - Deterministic partition into `train`, `validation`, and `test` splits using cryptographic seeds.
     - Protected isolation of validation/test manifests and hashes to prevent autonomous data leakage into training iterations.
     - Dataset manifest generation with SHA256 checksums, schema versioning, and reproducibility guarantee.
-- [ ] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
+- [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
 - [ ] **Story 12.1: Candidate Collector & Provenance Tracking**
@@ -96,7 +96,8 @@
 
 | # | Reviewer Role | Target Role | Comment / Issue Description | Resolution Status |
 |---|---|---|---|---|
-| 1 | Scrum Master | SDET Architect | Sprint 12 kicked off on isolated branch `feature/sprint-12-dataset-curator-and-quality-gate`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_12.md`. | Pending / In Progress |
+| 1 | Scrum Master | SDET Architect | Sprint 12 kicked off on isolated branch `feature/sprint-12-dataset-curator-and-quality-gate`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_12.md`. | Completed / Resolved |
+| 2 | SDET Architect | Dev Architect / Senior SDE | Pre-Development Test Cases Catalog committed (`docs/testing/test_cases_catalog_sprint_12.md`). Proceed with Phase 3 production implementation (`candidate_collector.py`, `quality_gate.py`, `dataset.py`). | Pending / In Progress |
 
 ---
 
