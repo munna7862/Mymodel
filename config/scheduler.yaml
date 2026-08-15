@@ -47,3 +47,25 @@ priority:
   user_primacy_enabled: true
   # Immediate preemption on user mouse/keyboard input
   preempt_on_user_input: true
+
+# Autonomous Training Scheduler & Pipeline (Sprint 15)
+training_scheduler:
+  # Minimum validated samples required to trigger candidate fine-tuning
+  min_curated_samples: 5
+  # Quality gate scoring threshold
+  quality_score_threshold: 0.70
+  # Base model identifier
+  base_model_name_or_path: "cognitivecomputations/Dolphin3.0-Qwen2.5-3b"
+  # Training steps & checkpointing
+  max_training_steps: 50
+  checkpoint_interval: 10
+  # LoRA Hyperparameters
+  lora_r: 8
+  lora_alpha: 16
+  max_vram_gb: 5.5
+  # Interruption latency SLA (milliseconds)
+  interruption_latency_budget_ms: 2500.0
+  # Storage boundaries
+  candidates_dir: "models/candidates"
+  champion_dir: "models/champion"
+
