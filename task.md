@@ -5,7 +5,8 @@
 - **Sprint:** Sprint 14
 - **Goal:** Implement deterministic idle/resource state evaluation before any background job starts, enforcing user-activity primacy, AC power, battery, thermal, and RAM guardrails with hysteresis.
 - **Active Branch:** `feature/sprint-14-resource-governor`
-- **Status:** In Progress
+- **Pull Request:** [#15 (feat(scheduler): Sprint 14 - Hardware Telemetry, Idle Detector & Resource Governor)](https://github.com/munna7862/Mymodel/pull/15)
+- **Status:** COMPLETED & SIGNED OFF
 
 ---
 
