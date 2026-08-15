@@ -1,5 +1,14 @@
-"""Learning, verification and experience extraction module for Project NOVA."""
+"""Learning, verification, experience extraction, and contradiction engine for Project NOVA."""
 
+from nova.learning.contradiction import (
+    ConflictResolutionEngine := ConflictResolver,  # Alias for backward/spec compatibility
+    ConflictResolver,
+    ConflictType,
+    ContradictionDetector,
+    ContradictionResult,
+    PreservedClaimVersion,
+    ResolutionAction,
+)
 from nova.learning.extractor import ExperienceExtractor
 from nova.learning.schemas import (
     AtomicClaim,
@@ -20,6 +29,9 @@ from nova.learning.state import (
 )
 from nova.learning.verifier import VerificationPolicyEngine
 
+# Alias for spec compliance
+ConflictResolutionEngine = ConflictResolver
+
 __all__ = [
     "AtomicClaim",
     "EvidenceReference",
@@ -32,6 +44,13 @@ __all__ = [
     "VerificationState",
     "ExperienceExtractor",
     "VerificationPolicyEngine",
+    "ContradictionDetector",
+    "ConflictResolver",
+    "ConflictResolutionEngine",
+    "ConflictType",
+    "ResolutionAction",
+    "ContradictionResult",
+    "PreservedClaimVersion",
     "GROUNDED_SOURCE_TYPES",
     "UNVERIFIED_SOURCE_TYPES",
     "can_transition",
