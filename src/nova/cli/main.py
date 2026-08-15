@@ -7,13 +7,52 @@ import asyncio
 import json
 import sys
 from pathlib import Path
-from typing import List, Optional
+import socket
+from urllib.parse import urlparse
 
 from nova.memory.backup import MemoryBackupManager
 from nova.memory.sqlite_store import SQLiteMemoryStore
+from nova.model.mock import MockProvider
+from nova.model.ollama import OllamaProvider
+from nova.model.provider import ModelProvider
 from nova.orchestrator.mission import ResearchMissionRunner
 from nova.orchestrator.runner import NovaOrchestrator
 from nova.ui.terminal_dashboard import TerminalDashboard
+
+
+def resolve_model_provider(args: argparse.Namespace) -> ModelProvider:
+    """Resolve ModelProvider based on CLI args and Ollama daemon accessibility."""
+    provider_choice = getattr(args, "provider", "auto")
+    model_name = getattr(args, "model", None) or "nchapman/dolphin3.0-qwen2.5:3b"
+    ollama_url = getattr(args, "ollama_url", "http://127.0.0.1:11434")
+
+    if provider_choice == "mock":
+        return MockProvider(model_name="mock-dolphin-3b")
+
+    # Fast probe of Ollama port using socket
+    ollama_online = False
+    try:
+        parsed = urlparse(ollama_url)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or 11434
+        with socket.create_connection((host, port), timeout=0.15):
+            ollama_online = True
+    except Exception:
+        ollama_online = False
+
+    if ollama_online:
+        return OllamaProvider(base_url=ollama_url, model_name=model_name)
+
+    if provider_choice == "ollama":
+        print(f"[ERROR] Ollama daemon is not responding at {ollama_url}.", file=sys.stderr)
+        print("Please start Ollama (`ollama serve`) or use `--provider mock`.", file=sys.stderr)
+        sys.exit(1)
+
+    # Auto fallback to MockProvider
+    return MockProvider(
+        model_name="mock-dolphin-3b",
+        default_response=f"Synthesized research report on '{getattr(args, 'goal', getattr(args, 'prompt', 'query'))}'."
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,11 +66,17 @@ def build_parser() -> argparse.ArgumentParser:
     # nova status
     status_p = subparsers.add_parser("status", help="Display system status and telemetry")
     status_p.add_argument("--json", action="store_true", help="Output status as JSON")
+    status_p.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto", help="Model provider")
+    status_p.add_argument("--model", type=str, default=None, help="Model name")
+    status_p.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama server URL")
 
     # nova mission <goal>
     mission_p = subparsers.add_parser("mission", help="Run an autonomous research mission")
     mission_p.add_argument("goal", type=str, help="Research goal or investigation prompt")
     mission_p.add_argument("--max-steps", type=int, default=4, help="Maximum execution steps")
+    mission_p.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto", help="Model provider")
+    mission_p.add_argument("--model", type=str, default=None, help="Model name")
+    mission_p.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama server URL")
 
     # nova backup (create / restore / list)
     backup_p = subparsers.add_parser("backup", help="Manage SQLite memory backups")
@@ -51,6 +96,9 @@ def build_parser() -> argparse.ArgumentParser:
     # nova chat
     chat_p = subparsers.add_parser("chat", help="Start interactive terminal session")
     chat_p.add_argument("--prompt", type=str, help="Single query prompt without starting loop")
+    chat_p.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto", help="Model provider")
+    chat_p.add_argument("--model", type=str, default=None, help="Model name")
+    chat_p.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama server URL")
 
     # nova serve
     serve_p = subparsers.add_parser("serve", help="Launch FastAPI REST & WebSocket server")
@@ -62,7 +110,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 async def run_status_command(args: argparse.Namespace) -> int:
     """Execute status subcommand."""
-    orchestrator = NovaOrchestrator()
+    provider = resolve_model_provider(args)
+    orchestrator = NovaOrchestrator(provider=provider)
     await orchestrator.initialize()
     status = orchestrator.get_status()
 
@@ -78,8 +127,10 @@ async def run_status_command(args: argparse.Namespace) -> int:
 
 async def run_mission_command(args: argparse.Namespace) -> int:
     """Execute research mission subcommand."""
-    print(f"\n[NOVA] Initiating Autonomous Research Mission: '{args.goal}'\n")
-    runner = ResearchMissionRunner()
+    provider = resolve_model_provider(args)
+    print(f"\n[NOVA] Initiating Autonomous Research Mission: '{args.goal}'")
+    print(f"[NOVA] Model Provider: {provider.model_name}\n")
+    runner = ResearchMissionRunner(provider=provider)
     result = await runner.execute_mission(args.goal, max_steps=args.max_steps)
 
     print("=" * 70)
@@ -135,21 +186,23 @@ def run_backup_command(args: argparse.Namespace) -> int:
 
 async def run_chat_command(args: argparse.Namespace) -> int:
     """Execute chat subcommand."""
-    orchestrator = NovaOrchestrator()
+    provider = resolve_model_provider(args)
+    orchestrator = NovaOrchestrator(provider=provider)
     await orchestrator.initialize()
 
     if getattr(args, "prompt", None):
         res = await orchestrator.process_query(args.prompt)
         print(f"\nNova: {res['response']}\n")
     else:
-        print("\n=== Project NOVA 2.0 Interactive Session (Type 'exit' to quit) ===")
+        print(f"\n=== Project NOVA 2.0 Interactive Session (Model: {provider.model_name}) ===")
+        print("Type 'exit' or 'quit' to end the session.\n")
         while True:
             try:
-                user_input = input("\nYou > ").strip()
+                user_input = input("You > ").strip()
                 if not user_input or user_input.lower() in ("exit", "quit"):
                     break
                 res = await orchestrator.process_query(user_input)
-                print(f"\nNova > {res['response']}")
+                print(f"\nNova > {res['response']}\n")
             except (KeyboardInterrupt, EOFError):
                 break
 

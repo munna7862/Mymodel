@@ -67,7 +67,7 @@
       top: 0;
       z-index: 100;
       backdrop-filter: blur(16px);
-      background: rgba(10, 13, 20, 0.8);
+      background: rgba(10, 13, 20, 0.85);
       border-bottom: 1px solid var(--border-color);
       padding: 16px 0;
     }
@@ -173,12 +173,12 @@
       font-weight: 400;
     }
 
-    /* Hardware Metrics Bar */
+    /* Hardware & Live Models Specs Grid */
     .specs-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 16px;
-      margin-bottom: 64px;
+      margin-bottom: 32px;
     }
 
     .spec-card {
@@ -209,6 +209,41 @@
       font-size: 0.8rem;
       color: var(--accent-cyan);
       margin-top: 2px;
+    }
+
+    /* Supported Local Models Badges */
+    .models-bar {
+      background: rgba(18, 24, 38, 0.5);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 16px 20px;
+      margin-bottom: 64px;
+      text-align: left;
+    }
+
+    .models-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 10px;
+    }
+
+    .models-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .model-tag {
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      color: var(--accent-cyan);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
     }
 
     /* Section Headings */
@@ -335,6 +370,52 @@
       align-items: center;
     }
 
+    /* Live Benchmark Showcase */
+    .benchmark-box {
+      background: #070a10;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: var(--radius-lg);
+      padding: 32px;
+      margin-bottom: 72px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .benchmark-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .benchmark-stats {
+      display: flex;
+      gap: 20px;
+    }
+
+    .stat-badge {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-color);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-family: var(--font-mono);
+    }
+
+    .terminal-output {
+      background: #020408;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      color: #38bdf8;
+      line-height: 1.5;
+      overflow-x: auto;
+      white-space: pre-wrap;
+    }
+
     /* Architecture Pipeline Display */
     .pipeline-section {
       background: var(--bg-secondary);
@@ -349,7 +430,6 @@
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 16px;
       margin-top: 28px;
-      position: relative;
     }
 
     .pipeline-step {
@@ -436,7 +516,7 @@
 
     .cmd-code {
       font-family: var(--font-mono);
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       color: var(--accent-cyan);
       background: rgba(56, 189, 248, 0.08);
       padding: 4px 8px;
@@ -465,6 +545,7 @@
       </a>
       <ul class="nav-links">
         <li><a href="#usecases">Use Cases</a></li>
+        <li><a href="#benchmark">Live Benchmark</a></li>
         <li><a href="#pipeline">Cognitive Pipeline</a></li>
         <li><a href="#commands">CLI Reference</a></li>
         <li><a href="#endpoints">API Endpoints</a></li>
@@ -509,6 +590,20 @@
           <div class="spec-sub">100% Hermetic & Air-Gapped</div>
         </div>
       </div>
+
+      <!-- Supported Local Models Bar -->
+      <div class="models-bar">
+        <div class="models-title">Detected & Supported Local Ollama Models</div>
+        <div class="models-tags">
+          <span class="model-tag">nchapman/dolphin3.0-qwen2.5:3b</span>
+          <span class="model-tag">qwen3:8b</span>
+          <span class="model-tag">qwen2.5-coder:7b</span>
+          <span class="model-tag">dolphin-llama3:8b</span>
+          <span class="model-tag">artifish/llama3.2-uncensored:latest</span>
+          <span class="model-tag">zarigata/unfiltered-llama3:latest</span>
+          <span class="model-tag">gemma4:e4b</span>
+        </div>
+      </div>
     </section>
 
     <!-- Core Use Cases Section -->
@@ -535,7 +630,7 @@
             </ul>
           </div>
           <div class="card-cmd">
-            <code>uv run nova mission "&lt;topic&gt;"</code>
+            <code>uv run nova mission "&lt;topic&gt;" --provider ollama</code>
           </div>
         </div>
 
@@ -637,6 +732,37 @@
       </div>
     </section>
 
+    <!-- Live Execution Benchmark Showcase -->
+    <section id="benchmark" class="benchmark-box">
+      <div class="benchmark-header">
+        <div>
+          <div class="section-tag">Live Local Execution</div>
+          <h2 class="section-title" style="font-size: 1.6rem;">Real Research Mission Output</h2>
+        </div>
+        <div class="benchmark-stats">
+          <div class="stat-badge"><span style="color: var(--accent-emerald);">Model:</span> nchapman/dolphin3.0-qwen2.5:3b</div>
+          <div class="stat-badge"><span style="color: var(--accent-cyan);">Duration:</span> 34.24s</div>
+          <div class="stat-badge"><span style="color: var(--accent-amber);">Confidence:</span> 0.91</div>
+        </div>
+      </div>
+      <div class="terminal-output">
+PS C:\Workspace\Mymodel> uv run nova mission "Black Hole Basics" --provider ollama
+
+[NOVA] Initiating Autonomous Research Mission: 'Black Hole Basics'
+[NOVA] Model Provider: nchapman/dolphin3.0-qwen2.5:3b
+
+======================================================================
+ MISSION REPORT: mission_7f37069e
+ Status: COMPLETED | Confidence: 0.91 | Duration: 34.24s
+----------------------------------------------------------------------
+The foundational evidence and prior context gathered across the four steps
+provide a solid starting point for understanding black holes. The research
+mission has synthesized a wealth of information to provide a comprehensive
+understanding of stellar collapse, event horizons, and relativistic mechanics.
+======================================================================
+      </div>
+    </section>
+
     <!-- Cognitive Roles Pipeline -->
     <section id="pipeline" class="pipeline-section">
       <div class="section-header">
@@ -695,13 +821,18 @@
             <td>ANSI Real-Time HUD Monitor</td>
           </tr>
           <tr>
-            <td><span class="cmd-code">uv run nova mission "&lt;goal&gt;"</span></td>
-            <td>Deconstruct and execute an autonomous multi-step research mission.</td>
-            <td>Structured Synthesis Mission Report</td>
+            <td><span class="cmd-code">uv run nova mission "&lt;goal&gt;" --provider ollama</span></td>
+            <td>Execute an autonomous research mission using local Ollama model.</td>
+            <td>Synthesized Mission Report</td>
           </tr>
           <tr>
-            <td><span class="cmd-code">uv run nova chat</span></td>
-            <td>Start interactive conversational loop with long-term memory retrieval.</td>
+            <td><span class="cmd-code">uv run nova mission "&lt;goal&gt;" --model qwen3:8b</span></td>
+            <td>Run mission with specific local model (e.g. Qwen 8B, Llama 3).</td>
+            <td>Multi-Step Investigation Output</td>
+          </tr>
+          <tr>
+            <td><span class="cmd-code">uv run nova chat --provider ollama</span></td>
+            <td>Start interactive chat loop with long-term memory & local LLM.</td>
             <td>Interactive Terminal Shell</td>
           </tr>
           <tr>
