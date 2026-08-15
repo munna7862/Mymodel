@@ -18,7 +18,7 @@
 - [x] Formally hand off sprint execution to SDET Architect for Pre-Development Test Cases Catalog
 
 ### Phase 2: Pre-Development Test Cases Catalog (SDET Architect)
-- [ ] Draft `docs/testing/test_cases_catalog_sprint_15.md` covering:
+- [x] Draft `docs/testing/test_cases_catalog_sprint_15.md` covering:
   - **Story 15.1: Autonomous Training Orchestration & Closed-Loop Pipeline:**
     - State transitions: `IDLE_CONFIRMED` / `READY` -> curate dataset -> quality gate validation -> candidate training -> checkpointing -> Phase 10 handoff.
     - Strict champion immutability: zero mutation of champion adapter or model baseline; candidate registry isolation.
@@ -32,7 +32,7 @@
     - Checkpoint resumption from partially trained candidate runs.
     - Scheduler crash recovery: corrupted state handling, clean registry rollback/isolation.
     - Safe recovery guarantee ensuring champion is never modified or corrupted.
-- [ ] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
+- [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
 - [ ] **Story 15.1: Autonomous Training Orchestrator**
