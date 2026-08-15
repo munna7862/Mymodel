@@ -1,68 +1,68 @@
 ---
 name: dev-coding-standards
-description: Strict coding standards and best practices for the SynthNet backend and frontend development. Use this to ensure all written code complies with the project's quality bar.
+description: Universal coding standards, type safety rules, API patterns, and database integrity guidelines applicable to any production project.
 ---
 
-# Dev Coding Standards
+# Universal Dev Coding Standards
 
-When writing production code for SynthNet, the following standards must be rigorously applied to guarantee performance, type safety, and maintainability. 
+When writing production code, the following standards must be applied to guarantee performance, strict type safety, clean architecture, and maintainability across any stack (Python, TypeScript/Node.js, Go, Rust).
 
-### 1. TypeScript & Strict Typing
+---
 
-* **Absolute Zero Any:** TypeScript must run in strict: true mode. The any type is strictly forbidden. If a type is genuinely volatile or unpredictable, type it as unknown and enforce type narrowing before consumption.
-* **Type Narrowing:** Use explicit type guards or assertions (is keyword, typeof, instanceof) to securely extract shapes from unknown values.
-* **Zod for External Boundaries:** Validate and type-infer all data entering the system at runtime. This includes incoming HTTP request payloads, dynamic environment variables, and unstructured JSON strings returned from LLMs: 
+### 1. Strict Typing & Boundary Schema Validation
 
-typescript
+* **Zero Implicit Any / Untyped Data:**
+  * In TypeScript: Run in `strict: true` mode. The `any` type is strictly forbidden; use `unknown` with explicit type narrowing guards (`typeof`, `instanceof`, custom type guards).
+  * In Python: Utilize strict type annotations (`mypy` / Python 3.10+ types). Forbid untyped `dict` payloads across core boundaries.
+* **Runtime Schema Validation at Boundaries:**
+  * Validate all data entering or leaving the system (HTTP payloads, environment variables, LLM JSON responses, database records) using robust schema validation libraries (**Pydantic** in Python or **Zod** in TypeScript):
 
-import { z } from 'zod';
+```python
+from pydantic import BaseModel, Field
+import uuid
 
-export const LlmResponseSchema = z.object({
-  id: z.string().uuid(),
-  summary: z.string().min(10),
-  confidence: z.number().min(0).max(1),
-});
+class ModelResponseSchema(BaseModel):
+    id: uuid.UUID
+    summary: str = Field(..., min_length=10)
+    confidence: float = Field(..., ge=0.0, le=1.0)
+```
 
-export type LlmResponse = z.infer<typeof LlmResponseSchema>;
+---
 
-Use code with caution.
+### 2. Clean API Architecture & Centralized Error Handling
 
-### 2. Fastify API Architecture
+* **Unified Error Response Format:** Never throw unmapped, raw internal exceptions or stack traces to clients. All API responses must follow a structured contract:
 
-* **Centralized Error Responses:** Never throw unmapped, raw internal server errors to the client to avoid leaking infrastructure context. Leverage Fastify's global error handler. Ensure every API error conforms to a unified schema structure: 
-
-json
-
+```json
 {
   "success": false,
-  "error": "Short readable error message describing the failure state.",
+  "error": "Human-readable error description explaining the failure state.",
   "code": "ERROR_CODE_STRING",
   "statusCode": 400
 }
+```
 
-Use code with caution.
-* **Asynchronous Control Flow:** Avoid nested Promise .then()/.catch() chains completely. Always use synchronous-looking async/await syntax paired with clear try/catch control blocks.
-* **Pino Logging Standards:** Utilize Fastify’s default pino logger instance. Log metadata along with simple text events: 
+* **Asynchronous Control Flow:** Avoid nested callback chains or unhandled promises. Always use clear `async/await` syntax with structured `try/catch` or `try/except` error management.
+* **Structured Logging:** Utilize structured logging (e.g. `pino` in Node.js, `loguru` / standard `logging` in Python). Never log credentials, API keys, or PII.
 
-  * logger.info(): General request paths, successful handshakes, and lifecycle events. Do not log PII (Personally Identifiable Information).
-  * logger.error(): Full stack traces, failed DB transactions, and system disruptions.
+---
 
-### 3. Database Operations with Drizzle ORM
+### 3. Database Operations & Data Integrity
 
-* **Type-Safe Query Construction:** All database queries must be typed and executed through the Drizzle ORM programmatic schema query builder. Raw SQL fragments (sql template tags) are prohibited unless performing highly complex optimizations that cannot be mapped natively.
-* **Atomic Transactions:** Wrap multi-step operations (e.g., initializing a new AI Agent alongside its first historical memory chunk) inside a Drizzle isolation transaction. If one query breaks, the entire sequence must fail safely and roll back: 
+* **Type-Safe Query Construction:** Execute queries through established ORM / query builders (SQLAlchemy/SQLModel in Python, Drizzle/Prisma in TypeScript) rather than raw string concatenation.
+* **Atomic Transactions:** Wrap multi-step mutations in atomic isolation transactions. If any step fails, the entire transaction must roll back cleanly:
 
-typescript
+```python
+async with async_session() as session:
+    async with session.begin():
+        session.add(new_agent)
+        session.add(new_memory)
+```
 
-await db.transaction(async (tx) => {
-  const [newAgent] = await tx.insert(agents).values(agentData).returning();
-  await tx.insert(memories).values({ agentId: newAgent.id, ...memoryData });
-});
+---
 
-Use code with caution.
+### 4. Code Architecture & SOLID Design Principles
 
-### 4. Code Architecture & SOLID Design
-
-* **Single Responsibility (SRP):** Functions must execute exactly one logical task. If a route handler grows beyond 30 lines of code, immediately abstract the core business rules into an isolated, testable Service class or helper file.
-* **Don't Repeat Yourself (DRY):** Isolate common, reoccurring operational tasks—such as exponential backoff LLM retry wrappers, streaming stream decoders, and crypto hash utilities—into standard reusable project modules.
-* **Dependency Inversion:** Pass dependencies (like database clients or mock services) into functions or classes rather than importing global instances directly, allowing for easier unit testing.
+* **Single Responsibility Principle (SRP):** Functions and modules must execute exactly one logical task. If a handler exceeds 30–50 lines of code, extract business logic into isolated service classes or utility functions.
+* **Don't Repeat Yourself (DRY):** Isolate recurring patterns—such as exponential backoff retry wrappers, token stream decoders, and hashing utilities—into shared, testable modules.
+* **Dependency Inversion (DIP):** Depend on abstractions (interfaces / abstract base classes) rather than concrete implementations, enabling effortless testing and mocking.
