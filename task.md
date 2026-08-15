@@ -5,7 +5,7 @@
 - **Sprint:** Sprint 01
 - **Goal:** Create a vendor-agnostic, decoupled model generation interface with asynchronous Ollama support (`nchapman/dolphin3.0-qwen2.5:3b`), robust error/retry handling, cancellation support, and a fast, deterministic MockProvider for hermetic unit testing.
 - **Active Branch:** `feature/sprint-01-model-provider-abstraction`
-- **Current Persona:** Scrum Master $\rightarrow$ Handoff to SDET Architect
+- **Current Persona:** SDET Architect $\rightarrow$ Handoff to Dev Architect & Senior SDE
 
 ---
 
@@ -17,11 +17,11 @@
 - [x] Formally hand off sprint execution to SDET Architect for Test Cases Catalog
 
 ### Phase 2: Pre-Development Test Cases Catalog (SDET Architect)
-- [ ] Draft `docs/testing/test_cases_catalog_sprint_01.md` covering:
+- [x] Draft `docs/testing/test_cases_catalog_sprint_01.md` covering:
   - Positive / Happy Paths: `ModelProvider` contract compliance, `OllamaProvider.generate()`, `OllamaProvider.stream()`, `MockProvider` deterministic response generation, model health and metadata introspection (`health()`, `model_info()`).
   - Negative / Error Paths: Connection timeouts, HTTP 5xx error handling with exponential backoff & jitter, connection refused (daemon offline), unparseable JSON/NDJSON streams, invalid request payloads.
   - Boundary / Edge Cases: Async request cancellation (`asyncio.CancelledError`), empty streaming chunks, token timing metadata calculation (TTFT, tokens/sec, prompt vs completion token counts), strict decoupling (zero embedding methods on `ModelProvider`).
-- [ ] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
+- [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
 - [ ] **Story 1.1: Generation Provider Contract & Schemas**
@@ -72,7 +72,8 @@
 
 | # | Reviewer Role | Target Role | Comment / Issue Description | Resolution Status |
 |---|---|---|---|---|
-| 1 | Scrum Master | SDET Architect | Sprint 01 kicked off on `feature/sprint-01-model-provider-abstraction`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_01.md`. | Pending SDET Action |
+| 1 | Scrum Master | SDET Architect | Sprint 01 kicked off on `feature/sprint-01-model-provider-abstraction`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_01.md`. | Completed / Resolved |
+| 2 | SDET Architect | Dev Architect / Senior SDE | Pre-Development Test Cases Catalog committed (`docs/testing/test_cases_catalog_sprint_01.md`). Proceed with Phase 3 production implementation (`src/nova/model/`). | Active / In Progress |
 
 ---
 
