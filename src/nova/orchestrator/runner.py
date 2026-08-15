@@ -115,23 +115,28 @@ class NovaOrchestrator:
 
         start_t = time.time()
 
-        # 1. Retrieve relevant memory context
+        # 1. Retrieve relevant memory context from SQLite store or Hybrid engine
         memory_context: List[str] = []
         if self.retrieval_engine is not None:
             try:
-                results = await self.retrieval_engine.retrieve(prompt, limit=3)
+                results = await self.retrieval_engine.retrieve(prompt, limit=5)
                 memory_context = [r.memory_item.content for r in results]
             except Exception as e:
                 logger.warning("Retrieval error in orchestrator: %s", e)
         elif self.memory_store is not None:
             try:
-                words = [w.strip() for w in prompt.split() if len(w.strip()) > 3]
+                stopwords = {"what", "this", "that", "with", "from", "your", "have", "tell", "show", "know", "about", "which", "where", "when", "does", "will", "is", "our", "are"}
+                clean_prompt = prompt.lower().replace("?", " ").replace(".", " ").replace(",", " ")
+                keywords = [w.strip() for w in clean_prompt.split() if len(w.strip()) >= 3 and w.strip() not in stopwords]
+                
                 found_items = []
-                for word in words[:3]:
-                    items = await self.memory_store.query(search_query=word, limit=3)
+                for kw in keywords[:4]:
+                    items = await self.memory_store.query(search_query=kw, limit=4)
                     found_items.extend(items)
-                if not found_items:
-                    found_items = await self.memory_store.query(limit=3)
+
+                # Also retrieve latest episodic records for recent context across restarts
+                recent_items = await self.memory_store.query(limit=6, order_by="created_at", order_desc=True)
+                found_items.extend(recent_items)
 
                 seen = set()
                 for item in found_items:
@@ -150,16 +155,23 @@ class NovaOrchestrator:
             )
         )
 
-        # 3. Format Prompt with dialogue history and retrieved context
+        # 3. Format Prompt with dialogue history and retrieved long-term context
         system_prompt = self.identity_manager.render_system_prompt()
         if memory_context:
-            system_prompt += "\n\nRetrieved Long-Term Memories:\n" + "\n".join(f"- {c}" for c in memory_context[:4])
+            system_prompt += "\n\nRetrieved Long-Term Knowledge & Memory Records:\n" + "\n".join(f"- {c}" for c in memory_context[:6])
 
-        full_prompt = prompt
+        prompt_parts: List[str] = []
+        if memory_context:
+            prompt_parts.append(
+                "Relevant Memory Context:\n" + "\n".join(f"- {c}" for c in memory_context[:6])
+            )
         if self._conversation_history:
             recent_turns = self._conversation_history[-6:]
             dialogue_snippet = "\n".join(f"{t['role'].capitalize()}: {t['content']}" for t in recent_turns)
-            full_prompt = f"Previous Conversation Context:\n{dialogue_snippet}\n\nUser: {prompt}"
+            prompt_parts.append(f"Recent Conversation:\n{dialogue_snippet}")
+
+        prompt_parts.append(f"User: {prompt}")
+        full_prompt = "\n\n".join(prompt_parts)
 
         gen_result = await self.provider.generate(
             GenerationRequest(
