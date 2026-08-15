@@ -5,8 +5,7 @@
 - **Sprint:** Sprint 13
 - **Goal:** Build a reproducible 4-bit QLoRA training pipeline for the Hugging Face Dolphin 3B model within the measured RTX 3050 6GB envelope and manage candidate adapters in an immutable registry.
 - **Active Branch:** `feature/sprint-13-qlora-training-pipeline`
-- **Current Persona:** DevOps Engineer -> Human PO (Complete)
-- **Pull Request:** `docs/pull_requests/pull_request_sprint_13.md`
+- **Pull Request:** [#14 (feat(training): Sprint 13 - 4-bit QLoRA Training Pipeline & Candidate Adapter Registry)](https://github.com/munna7862/Mymodel/pull/14)
 
 ---
 
