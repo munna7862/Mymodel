@@ -28,20 +28,20 @@
 - [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
-- [ ] **Story 3.1: Authoritative Memory Schema**
-  - [ ] Implement `src/nova/memory/models.py` with SQLAlchemy declarative models and matching Pydantic domain schemas.
-  - [ ] Support lifecycle state enum (`ACTIVE`, `LOW_PRIORITY`, `CONSOLIDATED`, `SUPERSEDED`, `CONTRADICTED`, `ARCHIVED`).
-  - [ ] Enforce strict typing for provenance metadata, importance/confidence scores (0.0-1.0), and simulation flags.
-- [ ] **Story 3.2: Transactional Store & Migration Management**
-  - [ ] Implement `src/nova/memory/sqlite_store.py` with async SQLAlchemy / aiosqlite engine, session factory, connection pooling, and lifecycle management.
-  - [ ] Implement CRUD operations with filtering, sorting, and pagination options.
-  - [ ] Implement atomic multi-record transactions via `async with session.begin()` and explicit rollback handling.
-  - [ ] Implement memory version supersession (`supersede_memory`) and non-destructive contradiction recording (`mark_contradicted`).
-  - [ ] Implement schema initialization and migration management (`src/nova/memory/migrations.py`).
-  - [ ] Implement package exports in `src/nova/memory/__init__.py`.
-- [ ] **Technical Documentation & Dev Review**
-  - [ ] Draft `docs/api/api_contracts_sprint_03.md` and `docs/db/schema_sprint_03.md`.
-  - [ ] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
+- [x] **Story 3.1: Authoritative Memory Schema**
+  - [x] Implement `src/nova/memory/models.py` with SQLAlchemy declarative models and matching Pydantic domain schemas.
+  - [x] Support lifecycle state enum (`ACTIVE`, `LOW_PRIORITY`, `CONSOLIDATED`, `SUPERSEDED`, `CONTRADICTED`, `ARCHIVED`).
+  - [x] Enforce strict typing for provenance metadata, importance/confidence scores (0.0-1.0), and simulation flags.
+- [x] **Story 3.2: Transactional Store & Migration Management**
+  - [x] Implement `src/nova/memory/sqlite_store.py` with async SQLAlchemy / aiosqlite engine, session factory, connection pooling, and lifecycle management.
+  - [x] Implement CRUD operations with filtering, sorting, and pagination options.
+  - [x] Implement atomic multi-record transactions via `async with session.begin()` and explicit rollback handling.
+  - [x] Implement memory version supersession (`supersede_memory`) and non-destructive contradiction recording (`mark_contradicted`).
+  - [x] Implement schema initialization and migration management (`src/nova/memory/migrations.py`).
+  - [x] Implement package exports in `src/nova/memory/__init__.py`.
+- [x] **Technical Documentation & Dev Review**
+  - [x] Draft `docs/api/api_contracts_sprint_03.md` and `docs/db/schema_sprint_03.md`.
+  - [x] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
 
 ### Phase 4: Security & AI Safety Audit (Security & AI Safety Officer)
 - [ ] Audit SQL injection defenses (ensure parameterized queries via SQLAlchemy ORM / Core).
@@ -78,7 +78,8 @@
 | # | Reviewer Role | Target Role | Comment / Issue Description | Resolution Status |
 |---|---|---|---|---|
 | 1 | Scrum Master | SDET Architect | Sprint 03 initialized on branch `feature/sprint-03-sqlite-memory-store`. Please draft the Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_03.md`. | Completed / Resolved |
-| 2 | SDET Architect | Dev Architect / Senior SDE | Pre-Development Test Cases Catalog committed (`docs/testing/test_cases_catalog_sprint_03.md`). Proceed with Phase 3 production implementation (`src/nova/memory/models.py`, `src/nova/memory/sqlite_store.py`, `src/nova/memory/migrations.py`). | Pending |
+| 2 | SDET Architect | Dev Architect / Senior SDE | Pre-Development Test Cases Catalog committed (`docs/testing/test_cases_catalog_sprint_03.md`). Proceed with Phase 3 production implementation (`src/nova/memory/models.py`, `src/nova/memory/sqlite_store.py`, `src/nova/memory/migrations.py`). | Completed / Resolved |
+| 3 | Dev Architect | Security Officer | Production implementation complete (`src/nova/memory/models.py`, `src/nova/memory/sqlite_store.py`, `src/nova/memory/migrations.py`, `docs/db/schema_sprint_03.md`, `docs/api/api_contracts_sprint_03.md`). Diff submitted for OWASP, SQL injection, filesystem permissions, and transaction isolation audit (`docs/security/security_audit_sprint_03.md`). | Pending |
 
 ---
 
