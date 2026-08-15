@@ -136,7 +136,7 @@ Subject this claim and research to adversarial scrutiny and return valid JSON.""
                 clean_text = clean_text.split("```", 1)[1].split("```", 1)[0].strip()
 
             data = json.loads(clean_text)
-            if isinstance(data, dict):
+            if isinstance(data, dict) and ("assumptions_challenged" in data or "vulnerability_score" in data or "critic_notes" in data):
                 return data
         except Exception:
             pass

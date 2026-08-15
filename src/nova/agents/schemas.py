@@ -220,7 +220,7 @@ class SequentialPipelineConfig(BaseModel):
         description="Sequential order of role executions.",
     )
     max_tokens_per_role: int = Field(default=1500, ge=100, le=4096, description="Max tokens per role invocation.")
-    timeout_seconds: float = Field(default=120.0, ge=5.0, le=600.0, description="Total pipeline execution timeout.")
+    timeout_seconds: float = Field(default=120.0, ge=0.01, le=600.0, description="Total pipeline execution timeout.")
     enable_gpu_telemetry: bool = Field(default=True, description="Whether to capture GPU/VRAM telemetry metrics.")
     strict_anti_consensus: bool = Field(
         default=True,
