@@ -274,8 +274,9 @@ class TrainingScheduler:
             logger.info(f"Idle evaluation not eligible for training: {decision.state.value} ({decision.reasons})")
             return result
 
-        # Reset interrupt handler for new run
-        self.interrupt_handler.reset()
+        # Reset interrupt handler for new run only if not currently flagged
+        if not self.interrupt_handler.is_interrupted:
+            self.interrupt_handler.reset()
 
         # --------------------------------------------------------------------
         # Step 2: Sample Curation
