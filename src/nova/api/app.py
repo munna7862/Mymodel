@@ -4,9 +4,11 @@ import time
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Optional
 from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from nova.agent.orchestrator import NovaAgent
 from nova.api.routes import router
@@ -79,17 +81,36 @@ def create_app(
     async def validation_exception_handler(
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
+        # Sanitize error detail records to ensure JSON serializability
+        clean_errors = jsonable_encoder(exc.errors())
         error_resp = APIErrorResponse(
             success=False,
             error=ErrorDetail(
                 code="VALIDATION_ERROR",
                 message="Request payload failed validation schema.",
-                details=exc.errors(),
+                details=clean_errors,
             ),
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         )
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content=error_resp.model_dump(),
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def starlette_http_exception_handler(
+        request: Request, exc: StarletteHTTPException
+    ) -> JSONResponse:
+        error_resp = APIErrorResponse(
+            success=False,
+            error=ErrorDetail(
+                code=f"HTTP_{exc.status_code}",
+                message=str(exc.detail),
+            ),
+            status_code=exc.status_code,
+        )
+        return JSONResponse(
+            status_code=exc.status_code,
             content=error_resp.model_dump(),
         )
 
