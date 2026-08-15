@@ -1,0 +1,70 @@
+# Configuration for Controlled Self-Improvement Engine (Sprint 18 / Phase 11)
+
+self_improvement:
+  enabled: true
+  min_improvement_threshold: 0.03  # Minimum +3% improvement target
+  max_critical_regression: 0.00    # Zero regression tolerance on critical metrics
+  allow_tier1_auto_apply: true     # Whether Tier 1 candidates can auto-apply if passing all checks
+  auto_rollback_on_failure: true
+
+risk_tiers:
+  tier_1_auto:
+    description: "Low-risk parameters, retrieval weights, non-critical thresholds, prompt variants"
+    requires_human_approval: false
+    eligible_target_types:
+      - "retrieval_weights"
+      - "threshold_param"
+      - "prompt_variant"
+
+  tier_2_approval_required:
+    description: "Medium-risk agent prompts, helper/orchestration code, broader configuration"
+    requires_human_approval: true
+    eligible_target_types:
+      - "agent_prompt"
+      - "helper_code"
+      - "system_config"
+
+  tier_3_forbidden:
+    description: "High-risk safety policies, credentials, protected benchmarks, promotion policies, shutdown controls"
+    never_autonomous: true
+    protected_paths:
+      - "src/nova/identity/"
+      - "src/nova/training/promotion.py"
+      - "src/nova/training/model_registry.py"
+      - "src/nova/scheduler/interrupt_handler.py"
+      - "src/nova/scheduler/idle_governor.py"
+      - "benchmark/"
+      - "tests/"
+      - ".env"
+      - "config/security/"
+      - ".agents/"
+
+sandbox:
+  execution_timeout_sec: 3.0
+  max_memory_mb: 256
+  scratch_dir: "data/sandbox_scratch"
+  allowed_modules:
+    - "math"
+    - "re"
+    - "json"
+    - "string"
+    - "collections"
+    - "itertools"
+    - "functools"
+    - "typing"
+    - "dataclasses"
+    - "pydantic"
+  forbidden_builtins:
+    - "eval"
+    - "exec"
+    - "compile"
+    - "open"
+    - "globals"
+    - "locals"
+    - "__import__"
+    - "breakpoint"
+
+proposal_store:
+  proposals_dir: "data/self_improvement/proposals"
+  audit_log_path: "data/self_improvement/audit.log"
+  backup_dir: "data/self_improvement/backups"
