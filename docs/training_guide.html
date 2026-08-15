@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project NOVA 2.0 — Complete Model Training, Memory & Export Handbook</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-primary: #07090e;
+      --bg-secondary: #0f1420;
+      --bg-card: rgba(18, 24, 38, 0.85);
+      --bg-card-hover: rgba(26, 35, 54, 0.95);
+      --border-color: rgba(255, 255, 255, 0.08);
+      --border-glow: rgba(56, 189, 248, 0.35);
+      
+      --accent-cyan: #38bdf8;
+      --accent-blue: #3b82f6;
+      --accent-indigo: #6366f1;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-rose: #f43f5e;
+      --accent-purple: #a855f7;
+      
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-primary);
+      color: var(--text-main);
+      line-height: 1.65;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(circle at 10% 10%, rgba(56, 189, 248, 0.07) 0%, transparent 40%),
+        radial-gradient(circle at 90% 25%, rgba(99, 102, 241, 0.07) 0%, transparent 45%),
+        radial-gradient(circle at 50% 75%, rgba(16, 185, 129, 0.05) 0%, transparent 50%);
+      background-attachment: fixed;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(16px);
+      background: rgba(7, 9, 14, 0.85);
+      border-bottom: 1px solid var(--border-color);
+      padding: 16px 0;
+    }
+
+    .nav-content {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--text-main);
+    }
+
+    .brand-badge {
+      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-indigo));
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      font-weight: 800;
+      font-size: 0.85rem;
+      letter-spacing: 0.05em;
+      color: #000;
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 1.1rem;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 20px;
+      list-style: none;
+    }
+
+    .nav-links a {
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 500;
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--accent-cyan);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 40px;
+      text-align: center;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: var(--accent-cyan);
+      padding: 6px 16px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 20px;
+    }
+
+    .hero-title {
+      font-size: 2.8rem;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.2;
+      margin-bottom: 16px;
+      background: linear-gradient(135deg, #ffffff 30%, #94a3b8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-desc {
+      font-size: 1.1rem;
+      color: var(--text-muted);
+      max-width: 820px;
+      margin: 0 auto 36px;
+    }
+
+    /* Architecture Flow Cards */
+    .flow-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 64px;
+    }
+
+    .flow-step {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      padding: 20px;
+      border-radius: var(--radius-md);
+      text-align: left;
+      position: relative;
+    }
+
+    .flow-num {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      margin-bottom: 6px;
+    }
+
+    .flow-name {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .flow-desc {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    /* Main Section Style */
+    .phase-card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 36px;
+      margin-bottom: 48px;
+      position: relative;
+    }
+
+    .phase-header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .phase-icon {
+      font-size: 2rem;
+      background: rgba(255, 255, 255, 0.05);
+      padding: 12px;
+      border-radius: var(--radius-sm);
+    }
+
+    .phase-tag {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent-cyan);
+    }
+
+    .phase-title {
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    /* Code Snippets & Terminal Display */
+    .code-block {
+      background: #030509;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: var(--radius-sm);
+      margin: 16px 0;
+      overflow: hidden;
+    }
+
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(255, 255, 255, 0.03);
+      padding: 8px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--text-dim);
+    }
+
+    .code-content {
+      padding: 16px;
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      color: #38bdf8;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      line-height: 1.5;
+    }
+
+    /* Callout & Tables */
+    .callout {
+      background: rgba(56, 189, 248, 0.08);
+      border-left: 4px solid var(--accent-cyan);
+      padding: 16px 20px;
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      margin: 20px 0;
+      font-size: 0.92rem;
+      color: var(--text-main);
+    }
+
+    .callout strong {
+      color: var(--accent-cyan);
+    }
+
+    .info-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 20px 0;
+      font-size: 0.9rem;
+    }
+
+    .info-table th, .info-table td {
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      text-align: left;
+    }
+
+    .info-table th {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-dim);
+    }
+
+    .path-pill {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 3px 8px;
+      border-radius: 4px;
+      color: var(--accent-emerald);
+    }
+
+    footer {
+      border-top: 1px solid var(--border-color);
+      padding: 40px 0;
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation -->
+  <header>
+    <div class="container nav-content">
+      <a href="overview.html" class="brand">
+        <span class="brand-badge">NOVA 2.0</span>
+        <span class="brand-title">Model Training & Export Handbook</span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="#phase1">1. Memory</a></li>
+        <li><a href="#phase2">2. Curate Data</a></li>
+        <li><a href="#phase3">3. Train QLoRA</a></li>
+        <li><a href="#phase4">4. Test & Evaluate</a></li>
+        <li><a href="#phase5">5. Export Anywhere</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- Hero -->
+    <section class="hero">
+      <div class="status-badge">Complete End-to-End Master Workflow</div>
+      <h1 class="hero-title">From Local Memory to<br />Fine-Tuned Adapter & Universal Export</h1>
+      <p class="hero-desc">
+        A step-by-step technical guide on acquiring persistent knowledge, curating training datasets, running 4-bit QLoRA on your RTX 3050 (6GB VRAM), validating accuracy, and exporting your trained model anywhere.
+      </p>
+
+      <!-- 5-Step Pipeline Overview -->
+      <div class="flow-grid">
+        <div class="flow-step">
+          <div class="flow-num">STEP 01</div>
+          <div class="flow-name">Memory Storage</div>
+          <div class="flow-desc">Acquire & inspect verified SQLite episodic memories.</div>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">STEP 02</div>
+          <div class="flow-name">Dataset Curation</div>
+          <div class="flow-desc">Filter noise & generate structured instruction pairs.</div>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">STEP 03</div>
+          <div class="flow-name">4-bit QLoRA Train</div>
+          <div class="flow-desc">Train candidate adapter within 6GB VRAM bounds.</div>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">STEP 04</div>
+          <div class="flow-name">Test & Benchmark</div>
+          <div class="flow-desc">Validate candidate loss, inference, & reload gates.</div>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">STEP 05</div>
+          <div class="flow-name">Universal Export</div>
+          <div class="flow-desc">Export to Ollama Modelfile, GGUF, or Hugging Face.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Phase 1: Memory & Knowledge Storage -->
+    <section id="phase1" class="phase-card">
+      <div class="phase-header">
+        <div class="phase-icon">🧠</div>
+        <div>
+          <div class="phase-tag">Phase 1</div>
+          <h2 class="phase-title">Where Stored Memories & Data Live</h2>
+        </div>
+      </div>
+
+      <p>
+        Every time you execute a research mission (<code>nova mission</code>) or talk in chat (<code>nova chat</code>), NOVA automatically writes episodic and semantic records to its authoritative SQLite database.
+      </p>
+
+      <table class="info-table">
+        <thead>
+          <tr>
+            <th>Resource</th>
+            <th>File Location</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Authoritative Database</strong></td>
+            <td><span class="path-pill">data/memory/nova_memory.db</span></td>
+            <td>Primary SQLite store containing all conversations, facts, and research missions.</td>
+          </tr>
+          <tr>
+            <td><strong>Cryptographic Backups</strong></td>
+            <td><span class="path-pill">data/backups/nova_memory_&lt;ts&gt;.db</span></td>
+            <td>Atomic point-in-time snapshots verified with SHA-256 hashes.</td>
+          </tr>
+          <tr>
+            <td><strong>Candidate Adapters</strong></td>
+            <td><span class="path-pill">models/candidates/candidate-qlora-&lt;id&gt;/</span></td>
+            <td>Trained LoRA adapter weights (<code>adapter_model.safetensors</code> & <code>adapter_config.json</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>Candidate Registry</strong></td>
+            <td><span class="path-pill">models/candidates/candidate_registry.json</span></td>
+            <td>Versioned audit log tracking training hyperparameters, loss, and hardware stats.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="callout">
+        <strong>How to Inspect Your Memory Database:</strong>
+        <div class="code-block">
+          <div class="code-header"><span>PowerShell</span></div>
+          <div class="code-content">uv run python -c "import sqlite3; conn = sqlite3.connect('data/memory/nova_memory.db'); c = conn.cursor(); [print(f'[{r[0]}] {r[2]}\n{r[1]}\n' + '-'*60) for r in c.execute('SELECT type, content, created_at FROM memories ORDER BY created_at DESC LIMIT 10')]"</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Phase 2: Dataset Curation -->
+    <section id="phase2" class="phase-card">
+      <div class="phase-header">
+        <div class="phase-icon">📊</div>
+        <div>
+          <div class="phase-tag">Phase 2</div>
+          <h2 class="phase-title">Curating the Training Dataset</h2>
+        </div>
+      </div>
+
+      <p>
+        Raw conversations contain greetings, social pleasantries, and noisy chatter. The <code>curate_dataset.py</code> engine parses your SQLite database, strips social noise, formats structured instruction-tuning pairs, and generates a clean JSON dataset.
+      </p>
+
+      <div class="code-block">
+        <div class="code-header"><span>Step 1 Command</span></div>
+        <div class="code-content">uv run python scripts/curate_dataset.py</div>
+      </div>
+
+      <p>
+        <strong>What this produces:</strong> A versioned JSON file at <code>data/training/curated_dataset.json</code> containing verified training samples formatted in ChatML / Prompt-Completion pairs:
+      </p>
+
+      <div class="code-block">
+        <div class="code-header"><span>Sample JSON Output (data/training/curated_dataset.json)</span></div>
+        <div class="code-content">{
+  "manifest": {
+    "dataset_hash": "01902e8d24c3aa28d06375191efc4c0d87057676...",
+    "total_samples": 23,
+    "min_confidence": 0.70
+  },
+  "samples": [
+    {
+      "prompt": "&lt;|im_start|&gt;user\nRemember that our lab project code name is \"Project Nebula 2026\".&lt;|im_end|&gt;\n&lt;|im_start|&gt;assistant\n",
+      "completion": "Our lab project code name is \"Project Nebula 2026\".&lt;|im_end|&gt;",
+      "confidence": 1.0,
+      "is_simulation": false
+    }
+  ]
+}</div>
+      </div>
+    </section>
+
+    <!-- Phase 3: 4-bit QLoRA Training -->
+    <section id="phase3" class="phase-card">
+      <div class="phase-header">
+        <div class="phase-icon">⚡</div>
+        <div>
+          <div class="phase-tag">Phase 3</div>
+          <h2 class="phase-title">Training with 4-bit QLoRA on RTX 3050</h2>
+        </div>
+      </div>
+
+      <p>
+        Execute the training loop on your local NVIDIA RTX 3050 GPU. Training uses <strong>4-bit NF4 Quantization</strong> with <strong>Gradient Accumulation</strong> to stay strictly below your 6GB VRAM limit (~1.2 GB to ~3.6 GB peak usage).
+      </p>
+
+      <div class="code-block">
+        <div class="code-header"><span>Step 2 Command</span></div>
+        <div class="code-content">uv run python scripts/train.py --dataset-path data/training/curated_dataset.json --max-steps 20 --grad-accum 4</div>
+      </div>
+
+      <div class="callout">
+        <strong>Training Parameters Explained:</strong>
+        <ul style="margin-left: 20px; margin-top: 8px;">
+          <li><code>--max-steps 20</code>: Executes 20 optimization steps (Loss drops progressively, e.g. 3.58 &rarr; 2.22).</li>
+          <li><code>--micro-batch-size 1</code>: Prevents GPU out-of-memory spikes on 6GB VRAM.</li>
+          <li><code>--grad-accum 4</code>: Simulates an effective batch size of 4.</li>
+          <li><code>--base-model cognitivecomputations/Dolphin3.0-Qwen2.5-3b</code>: Target base model.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Phase 4: Testing and Validating the Model -->
+    <section id="phase4" class="phase-card">
+      <div class="phase-header">
+        <div class="phase-icon">🔍</div>
+        <div>
+          <div class="phase-tag">Phase 4</div>
+          <h2 class="phase-title">Testing & Validating the Trained Model</h2>
+        </div>
+      </div>
+
+      <p>
+        Once training completes, the candidate adapter is saved in <code>models/candidates/candidate-qlora-&lt;id&gt;/</code>. Here is how you test and verify it:
+      </p>
+
+      <h3 style="font-size: 1.1rem; margin: 16px 0 8px;">1. Automated Registry & Reload Verification</h3>
+      <p>The training runner automatically verifies the adapter by reloading its tensors and confirming clean checkpoint metadata:</p>
+      <div class="code-block">
+        <div class="code-header"><span>Automatic Terminal Log</span></div>
+        <div class="code-content">[REGISTRY] Registered successfully: candidate-qlora-1786801397 (REGISTERED)
+[VERIFY] Testing candidate adapter reload...
+[VERIFY] Adapter reload PASSED. Ready for downstream evaluation: True</div>
+      </div>
+
+      <h3 style="font-size: 1.1rem; margin: 20px 0 8px;">2. Run the Benchmark Evaluation Suite</h3>
+      <p>Run NOVA's automated benchmark evaluation to verify zero regression across reasoning, math, and safety:</p>
+      <div class="code-block">
+        <div class="code-header"><span>Benchmark Evaluation Command</span></div>
+        <div class="code-content">uv run pytest tests/unit/test_benchmark_suite.py tests/unit/test_evaluator.py</div>
+      </div>
+    </section>
+
+    <!-- Phase 5: Exporting & Using the Model Anywhere Else -->
+    <section id="phase5" class="phase-card">
+      <div class="phase-header">
+        <div class="phase-icon">🚀</div>
+        <div>
+          <div class="phase-tag">Phase 5</div>
+          <h2 class="phase-title">Exporting & Using the Model Anywhere Else</h2>
+        </div>
+      </div>
+
+      <p>
+        Your trained adapter (<code>adapter_model.safetensors</code>) can be used across multiple environments outside of NOVA:
+      </p>
+
+      <!-- Option A: Ollama Modelfile -->
+      <h3 style="font-size: 1.15rem; color: var(--accent-cyan); margin: 20px 0 8px;">Option A: Package as a Custom Ollama Model</h3>
+      <p>You can create an Ollama model that bundles your base model + your trained LoRA adapter:</p>
+
+      <div class="code-block">
+        <div class="code-header"><span>1. Create a Modelfile (Modelfile.nova)</span></div>
+        <div class="code-content">FROM nchapman/dolphin3.0-qwen2.5:3b
+ADAPTER models/candidates/candidate-qlora-1786801397/adapter_model.safetensors
+PARAMETER temperature 0.7
+PARAMETER top_p 0.9</div>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header"><span>2. Build and Run in Ollama</span></div>
+        <div class="code-content"># Create the customized model in Ollama
+ollama create nova-custom -f Modelfile.nova
+
+# Run and chat with your fine-tuned model anywhere
+ollama run nova-custom</div>
+      </div>
+
+      <!-- Option B: Python / Hugging Face / vLLM -->
+      <h3 style="font-size: 1.15rem; color: var(--accent-indigo); margin: 28px 0 8px;">Option B: Load with Hugging Face Transformers / PEFT</h3>
+      <p>Use your trained adapter in any Python script, cloud GPU (A100/H100), or Docker container:</p>
+
+      <div class="code-block">
+        <div class="code-header"><span>Python (Transformers + PEFT)</span></div>
+        <div class="code-content">import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from peft import PeftModel
+
+base_model_name = "cognitivecomputations/Dolphin3.0-Qwen2.5-3b"
+adapter_path = "models/candidates/candidate-qlora-1786801397"
+
+# 1. Load base model and tokenizer
+tokenizer = AutoTokenizer.from_pretrained(base_model_name)
+base_model = AutoModelForCausalLM.from_pretrained(
+    base_model_name,
+    torch_dtype=torch.float16,
+    device_map="auto"
+)
+
+# 2. Attach your fine-tuned LoRA adapter
+model = PeftModel.from_pretrained(base_model, adapter_path)
+
+# 3. Generate inference
+inputs = tokenizer("What is our lab project code name?", return_tensors="pt").to("cuda")
+outputs = model.generate(**inputs, max_new_tokens=100)
+print(tokenizer.decode(outputs[0], skip_special_tokens=True))</div>
+      </div>
+
+      <!-- Option C: Merge into Standalone Full Weights -->
+      <h3 style="font-size: 1.15rem; color: var(--accent-emerald); margin: 28px 0 8px;">Option C: Merge LoRA Directly into Standalone Full Weights</h3>
+      <p>To export a single standalone model file without requiring the adapter separately:</p>
+
+      <div class="code-block">
+        <div class="code-header"><span>Python Merge Script</span></div>
+        <div class="code-content"># Merge LoRA weights into base model
+merged_model = model.merge_and_unload()
+
+# Save standalone safetensors (can be uploaded to Hugging Face or converted to GGUF)
+merged_model.save_pretrained("models/merged_nova_3b")
+tokenizer.save_pretrained("models/merged_nova_3b")
+print("Export complete: models/merged_nova_3b ready for deployment!")</div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <p>Project NOVA 2.0 &bull; Local Autonomous Cognitive Architecture &bull; Complete Model Training Handbook</p>
+    </div>
+  </footer>
+
+</body>
+</html>
