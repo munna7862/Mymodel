@@ -1,0 +1,41 @@
+{
+  "timestamp_utc": "2026-08-15T04:28:21Z",
+  "hostname": "Sadhik-LOQ",
+  "os_name": "Windows",
+  "os_release": "10",
+  "os_version": "10.0.26200",
+  "machine_arch": "AMD64",
+  "python_version": "3.11.16",
+  "python_executable": "C:\\Workspace\\Mymodel\\.venv\\Scripts\\python.exe",
+  "pytorch_version": null,
+  "pytorch_cuda_available": false,
+  "pytorch_cuda_device": null,
+  "system_ram_total_gb": 15.69,
+  "system_ram_available_gb": 0.48,
+  "gpu_telemetry": {
+    "gpu_name": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+    "driver_version": "591.66",
+    "cuda_version": "13.1",
+    "vram_total_mb": 6144.0,
+    "vram_used_mb": 5544.0,
+    "vram_free_mb": 458.0,
+    "gpu_temperature_c": 46.0,
+    "power_draw_w": 11.09,
+    "power_limit_w": 75.0
+  },
+  "ollama_telemetry": {
+    "reachable": true,
+    "version": "0.32.13",
+    "target_model_found": true,
+    "target_model_name": "nchapman/dolphin3.0-qwen2.5:3b",
+    "target_model_digest": "ff26d72b01e7d3f0abac7fc1347763f49e39a0a5b8c9a6f95a2b7c4a009298b0",
+    "target_model_size_bytes": 1929907356,
+    "available_models": [
+      "nchapman/dolphin3.0-qwen2.5:3b",
+      "gemma4:e4b"
+    ],
+    "smoke_test_passed": true,
+    "smoke_test_latency_sec": 32.006,
+    "error_message": null
+  }
+}
