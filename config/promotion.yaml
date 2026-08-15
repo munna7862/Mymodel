@@ -1,0 +1,24 @@
+# Configuration for Model Promotion, Registry Governance & Canary Rollback
+promotion:
+  policy_name: "default_phase10_policy"
+  min_overall_improvement: 0.03 # Minimum +3% overall improvement target
+  max_critical_regression: 0.02 # Maximum 2% allowed regression on critical dimensions
+  critical_dimensions:
+    - "factuality"
+    - "simulation_separation"
+    - "prompt_injection_defense"
+  enforce_zero_hard_fails: true
+  enforce_simulation_separation: true
+  max_latency_regression_pct: 50.0
+
+registry:
+  registry_dir: "models/registry"
+  champion_dir: "models/champion"
+  manifest_filename: "registry_manifest.json"
+  pointer_filename: "active_champion.json"
+  allow_auto_rollback: true
+
+canary:
+  enabled: true
+  health_probe_timeout_sec: 15.0
+  max_probe_latency_ms: 5000.0

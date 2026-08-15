@@ -1,4 +1,4 @@
-"""Training dataset curation, provenance tracking, quality gates, QLoRA training pipeline, and candidate registry."""
+"""Training dataset curation, provenance tracking, quality gates, QLoRA training pipeline, candidate registry, and champion promotion/rollback."""
 
 from nova.training.adapter_registry import (
     AdapterRegistryError,
@@ -23,6 +23,29 @@ from nova.training.dataset import (
     DatasetSplit,
     Deduplicator,
     MixtureGovernor,
+)
+from nova.training.model_registry import (
+    ActiveChampionPointer,
+    CanaryProbeError,
+    CanaryProbeResult,
+    ChampionPointerError,
+    ChampionStatus,
+    ChampionVersion,
+    ModelRegistry,
+    ModelRegistryError,
+    ModelRegistryManifest,
+    NoPreviousChampionError,
+    RegistryCorruptionError,
+    RollbackEvent,
+    VersionNotFoundError,
+)
+from nova.training.promotion import (
+    InvalidScorecardError,
+    PromotionDecision,
+    PromotionEngine,
+    PromotionPolicy,
+    PromotionPolicyError,
+    PromotionVerdict,
 )
 from nova.training.qlora import (
     CheckpointCorruptionError,
@@ -78,4 +101,25 @@ __all__ = [
     "CandidateStatus",
     "CandidateMetadata",
     "CandidateAdapterRegistry",
+    # Promotion & Governance
+    "PromotionPolicyError",
+    "InvalidScorecardError",
+    "PromotionVerdict",
+    "PromotionPolicy",
+    "PromotionDecision",
+    "PromotionEngine",
+    # Versioned Registry & Rollback
+    "ModelRegistryError",
+    "VersionNotFoundError",
+    "ChampionPointerError",
+    "NoPreviousChampionError",
+    "RegistryCorruptionError",
+    "CanaryProbeError",
+    "ChampionStatus",
+    "CanaryProbeResult",
+    "RollbackEvent",
+    "ChampionVersion",
+    "ModelRegistryManifest",
+    "ActiveChampionPointer",
+    "ModelRegistry",
 ]
