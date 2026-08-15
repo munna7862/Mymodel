@@ -111,7 +111,7 @@ class HypothesisQueueConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    max_capacity: int = Field(default=1000, ge=10, le=50000, description="Maximum stored queue capacity.")
+    max_capacity: int = Field(default=1000, ge=1, le=50000, description="Maximum stored queue capacity.")
     default_priority: QueuePriority = Field(default=QueuePriority.MEDIUM, description="Default priority for new items.")
     lock_timeout_seconds: float = Field(default=300.0, ge=1.0, description="Timeout before in-verification locks expire.")
     item_ttl_seconds: Optional[float] = Field(default=None, ge=1.0, description="Optional TTL after which unverified items expire.")
