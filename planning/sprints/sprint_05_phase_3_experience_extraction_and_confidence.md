@@ -1,35 +1,49 @@
-# Sprint 05: Experience Extraction & Confidence Scoring
+# Sprint 05: Experience Extraction, Provenance & Verification State
 
 ## Sprint Metadata
-* **Phase:** Phase 3 (Learning & Verification)
-* **Sprint Goal:** Implement continuous experience extraction from conversations and assign verifiable truth states with confidence ratings.
-
----
+- **Phase:** Phase 3 (Learning & Verification)
+- **Sprint Goal:** Convert interactions into structured claims without treating model confidence as truth.
 
 ## User Stories & Acceptance Criteria
 
-### Story 5.1: Conversational Experience Extraction
-* **As an** Agent Core,
-* **I want to** extract discrete, atomic factual assertions and user preferences from conversation turns,
-* **So that** learning happens organically after each interaction.
-* **Acceptance Criteria:**
-  1. `ExperienceExtractor` parses raw dialogues into structured JSON claims.
-  2. Identifies subject, predicate, object, confidence rating, and source context.
+### Story 5.1: Atomic Experience Extraction
+Extract structured claims containing:
+- subject;
+- predicate;
+- object;
+- provenance;
+- source type;
+- confidence;
+- evidence references.
+
+Do not automatically convert every conversation statement into durable knowledge.
 
 ### Story 5.2: Knowledge State Classifier
-* **As a** Verifier,
-* **I want to** classify assertions into truth states (`OBSERVED`, `VERIFIED`, `PROBABLE`, `HYPOTHESIS`, `SIMULATION`),
-* **So that** unverified guesses or dreams are never confused with factual reality.
+Support explicit states such as:
+`OBSERVED`, `VERIFIED`, `PROBABLE`, `HYPOTHESIS`, `SIMULATION`, `UNKNOWN`, `CONTRADICTED`, `SUPERSEDED`.
 
----
+Keep these separate from numeric confidence.
 
-## Dev Deliverables & File Changes
-* `src/nova/learning/extractor.py`: `ExperienceExtractor` implementation.
-* `src/nova/learning/verifier.py`: `TruthStateClassifier`.
-* `tests/unit/test_experience_extraction.py`: Assertion extraction and state classification tests.
+### Story 5.3: Verification Policy
+A model-generated statement cannot verify itself merely because its confidence is high.
 
----
+Verification source types include:
+- user correction;
+- existing verified memory;
+- local tool;
+- external source;
+- multi-agent evidence.
 
-## Definition of Done (DoD)
-- [ ] Atomic assertions extracted with confidence and source tags.
+## Dev Deliverables
+- `src/nova/learning/extractor.py`
+- `src/nova/learning/verifier.py`
+- provenance/evidence schemas
+- `tests/unit/test_experience_extraction.py`
+
+## Definition of Done
+- [ ] Atomic claims extracted.
+- [ ] Confidence and verification state are separate.
+- [ ] Provenance is mandatory.
+- [ ] Unsupported claims remain uncertain.
+- [ ] Simulation cannot become VERIFIED directly.
 - [ ] 100% test pass rate.

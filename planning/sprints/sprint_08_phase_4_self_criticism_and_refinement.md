@@ -1,35 +1,39 @@
-# Sprint 08: Metacognition & Self-Criticism Refinement
+# Sprint 08: Metacognition, Self-Criticism & Refinement
 
 ## Sprint Metadata
-* **Phase:** Phase 4 (Autonomous Thought Engine)
-* **Sprint Goal:** Implement the self-critic auditing prompt to search for unsupported assumptions, circular reasoning, and simulation leakage before persisting thought conclusions.
-
----
+- **Phase:** Phase 4 (Autonomous Thought Engine)
+- **Sprint Goal:** Audit thought candidates for unsupported assumptions, circular reasoning, weak evidence and simulation leakage.
 
 ## User Stories & Acceptance Criteria
 
 ### Story 8.1: Self-Critic Auditor
-* **As a** Metacognitive Layer,
-* **I want to** evaluate draft thoughts against strict criteria (assumptions, bias, evidence strength),
-* **So that** flawed conclusions are rejected or adjusted with lower confidence ratings.
-* **Acceptance Criteria:**
-  1. `SelfCritic` generates counterarguments and scores reasoning quality.
-  2. Penalizes thoughts referencing simulation memories without explicit context.
+Evaluate:
+- assumptions;
+- evidence strength;
+- counterarguments;
+- contradictions;
+- circularity;
+- simulation boundaries.
 
-### Story 8.2: Multi-Step Thought Refinement Pipeline
-* **As an** Orchestrator,
-* **I want to** run draft thoughts through $\text{MAIN} \rightarrow \text{CRITIC} \rightarrow \text{ALTERNATIVE} \rightarrow \text{FINAL}$,
-* **So that** only high-integrity thoughts survive to long-term memory.
+The critic may reduce confidence or reject a conclusion, but must not invent verification.
 
----
+### Story 8.2: Structured Refinement
+Pipeline:
 
-## Dev Deliverables & File Changes
-* `src/nova/metacognition/self_critic.py`: Self-critic auditor and prompt template.
-* `src/nova/metacognition/refinement.py`: Multi-step thought refiner.
-* `tests/unit/test_self_critic.py`: Unit tests for bias detection and score adjustment.
+```text
+DRAFT → CRITIC → ALTERNATIVES → EVIDENCE CHECK → FINAL
+```
 
----
+Final records contain conclusions and evidence references, not hidden chain-of-thought.
 
-## Definition of Done (DoD)
-- [ ] Self-critic catches circular logic and lowers confidence scores.
-- [ ] Refinement pipeline tested and green.
+## Dev Deliverables
+- `src/nova/metacognition/self_critic.py`
+- `src/nova/metacognition/refinement.py`
+- `tests/unit/test_self_critic.py`
+
+## Definition of Done
+- [ ] Unsupported assumptions are detected.
+- [ ] Circular reasoning fixtures are rejected/lowered.
+- [ ] Simulation references require explicit simulation context.
+- [ ] Refinement respects Phase 4 budgets.
+- [ ] 100% green tests.

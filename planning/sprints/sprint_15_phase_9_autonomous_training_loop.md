@@ -1,42 +1,52 @@
 # Sprint 15: Closed-Loop Idle Autonomous Training & User Interruption
 
 ## Sprint Metadata
-* **Phase:** Phase 9 (Autonomous Idle Training)
-* **Sprint Goal:** Implement the full idle training loop orchestrator (freeze champion $\rightarrow$ curate $\rightarrow$ train $\rightarrow$ benchmark) with instantaneous user interruption handling.
-
----
+- **Phase:** Phase 9 (Autonomous Idle Training)
+- **Sprint Goal:** Orchestrate idle background work while treating the champion as an immutable reference and giving interactive use priority.
 
 ## User Stories & Acceptance Criteria
 
-### Story 15.1: Idle Autonomous Training Orchestrator
-* **As an** Autonomous Subsystem,
-* **I want to** execute the closed-loop training sequence during verified idle conditions,
-* **So that** NOVA improves its weights without manual human intervention.
-* **Acceptance Criteria:**
-  1. Freezes active champion model.
-  2. Ingests curated dataset from Phase 7.
-  3. Runs QLoRA training from Phase 8.
-  4. Saves candidate adapter for Phase 10 evaluation.
+### Story 15.1: Autonomous Training Orchestrator
 
-### Story 15.2: Instantaneous User Interruption Handler
-* **As a** User,
-* **I want** NOVA to immediately pause background training when I open chat,
-* **So that** my conversational queries are answered instantly without GPU resource contention.
-* **Acceptance Criteria:**
-  1. Incoming chat signal immediately triggers `pause_training()`.
-  2. Training state checkpointed cleanly to disk.
-  3. Releases VRAM within $< 1500\text{ ms}$ to serve user interaction.
+```text
+READY
+ → curate
+ → validate dataset
+ → train candidate
+ → checkpoint
+ → hand off to Phase 10
+```
 
----
+The orchestrator must not promote the candidate.
 
-## Dev Deliverables & File Changes
-* `src/nova/scheduler/training_scheduler.py`: Closed-loop training orchestrator.
-* `src/nova/scheduler/interrupt_handler.py`: Signal listener and rapid VRAM release handler.
-* `tests/integration/test_idle_training_loop.py`: Tests for complete loop and simulated user interruption.
+Do not "freeze" the champion by modifying it. The champion remains an immutable registry/version reference while the candidate trains separately.
 
----
+### Story 15.2: User Interruption
+On user activity/chat request:
+1. request training cancellation;
+2. reach a safe checkpoint boundary;
+3. persist resumable state where possible;
+4. release training resources;
+5. restore inference capacity.
 
-## Definition of Done (DoD)
-- [ ] End-to-end idle training loop operates autonomously.
-- [ ] User interrupt suspends training and frees VRAM within 1.5 seconds.
+Do not claim literal instantaneous pause. Define and measure an interruption latency budget based on checkpoint frequency and observed hardware.
+
+### Story 15.3: Recovery
+- resume interrupted training;
+- recover from scheduler crash;
+- avoid corrupting candidate registry;
+- never alter champion.
+
+## Dev Deliverables
+- `src/nova/scheduler/training_scheduler.py`
+- `src/nova/scheduler/interrupt_handler.py`
+- `tests/integration/test_idle_training_loop.py`
+
+## Definition of Done
+- [ ] Closed-loop candidate training works under simulated idle conditions.
+- [ ] User activity requests cancellation.
+- [ ] Training stops at safe boundaries and resumes.
+- [ ] Inference capacity is restored.
+- [ ] Candidate is handed to Phase 10 without automatic promotion.
+- [ ] Crash recovery is tested.
 - [ ] 100% green test report.

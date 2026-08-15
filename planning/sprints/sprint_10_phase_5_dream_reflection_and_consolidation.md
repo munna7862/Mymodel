@@ -1,35 +1,41 @@
 # Sprint 10: Dream Reflection & Hypothesis Queue
 
 ## Sprint Metadata
-* **Phase:** Phase 5 (Dream & Simulation Engine)
-* **Sprint Goal:** Implement the dream reflection stage that extracts meaningful insights from simulations and routes them as `HYPOTHESIS` candidates into the research queue.
-
----
+- **Phase:** Phase 5 (Dream & Simulation Engine)
+- **Sprint Goal:** Convert useful dream reflections into low-confidence hypotheses that enter the normal verification pipeline.
 
 ## User Stories & Acceptance Criteria
 
-### Story 10.1: Dream Reflection & Insight Extractor
-* **As a** Metacognitive Engine,
-* **I want to** analyze completed dream simulations for novel insights or unresolved questions,
-* **So that** useful hypotheses are preserved for future structured inquiry.
-* **Acceptance Criteria:**
-  1. `DreamConsolidator` extracts 1–3 key hypotheses per dream session.
-  2. Assigns initial state `HYPOTHESIS` with confidence $\le 0.50$.
+### Story 10.1: Dream Reflection
+Analyze completed simulations for:
+- novel patterns;
+- unresolved questions;
+- candidate explanations.
 
-### Story 10.2: Hypothesis Queue Integration
-* **As an** Orchestrator,
-* **I want to** enqueue validated dream hypotheses into the multi-agent research queue,
-* **So that** they can be investigated rigorously in Phase 6.
+Produce 1–3 hypotheses where appropriate.
 
----
+Every hypothesis must retain:
+- source dream ID;
+- parent memory references;
+- `status = HYPOTHESIS`;
+- initial confidence;
+- provenance.
 
-## Dev Deliverables & File Changes
-* `src/nova/dreams/consolidator.py`: Dream reflection and hypothesis generator.
-* `src/nova/learning/hypothesis_queue.py`: Research queue manager.
-* `tests/unit/test_dream_reflection.py`: Tests for hypothesis extraction and queue routing.
+Do not force a hypothesis when the dream produced no useful insight.
 
----
+### Story 10.2: Verification Queue
+Route hypotheses to the Phase 6/evidence pipeline.
 
-## Definition of Done (DoD)
-- [ ] Dream insights converted into hypotheses with appropriate confidence tags.
+A hypothesis is **not** "validated" merely because it came from a dream.
+
+## Dev Deliverables
+- `src/nova/dreams/consolidator.py`
+- `src/nova/learning/hypothesis_queue.py`
+- `tests/unit/test_dream_reflection.py`
+
+## Definition of Done
+- [ ] Hypotheses retain dream provenance.
+- [ ] Hypotheses remain separate from factual memory.
+- [ ] Queue routing is deterministic.
+- [ ] No automatic VERIFIED promotion.
 - [ ] 100% test pass rate.

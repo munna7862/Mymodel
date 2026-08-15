@@ -1,42 +1,78 @@
-# Sprint 19: Sandboxed OS Tooling & Embodiment Interfaces
+# Sprint 19: Capability-Based Sandboxed Tools & Embodiment Interfaces
 
 ## Sprint Metadata
-* **Phase:** Phase 12 (Sandboxed Tools & Embodiment)
-* **Sprint Goal:** Equip NOVA with sandboxed OS tools (filesystem, shell, web search) with strict permission policies, security audit logging, and hardware embodiment stubs.
-
----
+- **Phase:** Phase 12 (Sandboxed Tools & Embodiment)
+- **Sprint Goal:** Introduce audited local capabilities with default-deny permissions and future embodiment interfaces.
 
 ## User Stories & Acceptance Criteria
 
-### Story 19.1: Sandboxed OS Tool Registry
-* **As an** Agent Core,
-* **I want to** invoke explicit tools (read file, write file, execute script, search web) with schema validation and timeouts,
-* **So that** I can perform real tasks safely on the local system.
-* **Acceptance Criteria:**
-  1. File operations restricted to project workspace directory.
-  2. Shell execution blocks dangerous system commands (`format`, `regedit`, `rm -rf /`).
-  3. Execution logs recorded in `data/security/tool_audit.log`.
+### Story 19.1: Capability-Based Tool Registry
+Each tool declares required capabilities, for example:
 
-### Story 19.2: Future Embodiment Interfaces
-* **As a** Robotics Architect,
-* **I want to** establish abstract interfaces for vision (camera frame processing), audio (local TTS/STT), and sensor telemetry,
-* **So that** NOVA can readily integrate with physical hardware in future expansions.
-* **Acceptance Criteria:**
-  1. Base interfaces defined in `src/nova/embodiment/`.
-  2. Unit tests verify mock sensor data processing.
+```text
+workspace.read
+workspace.write
+workspace.execute_python
+workspace.execute_tests
+network.search
+network.http
+system.power
+```
 
----
+Default-deny.
 
-## Dev Deliverables & File Changes
-* `src/nova/tools/registry.py`: Pydantic tool registry.
-* `src/nova/tools/filesystem.py`, `shell.py`, `web.py`: Sandboxed tool implementations.
-* `src/nova/tools/policy.py`: Security policy engine & audit logger.
-* `src/nova/embodiment/interfaces.py`: Embodiment base classes.
-* `tests/unit/test_sandboxed_tools.py`: Tool execution and security boundary tests.
+Command blocklists remain a secondary defense, not the primary security boundary.
 
----
+### Story 19.2: Filesystem Safety
+Enforce:
+- canonical path resolution;
+- workspace boundaries;
+- `..` traversal protection;
+- symlink/junction escape protection;
+- file-size/time limits.
 
-## Definition of Done (DoD)
-- [ ] Sandboxed tools execute safely within workspace boundaries.
-- [ ] Security policy blocks unauthorized operations and logs events.
+### Story 19.3: Shell Safety
+Use:
+- explicit executable policy;
+- restricted working directory;
+- timeout;
+- output truncation;
+- filtered environment;
+- audit record.
+
+### Story 19.4: Network Safety
+Network access is disabled unless an explicit capability is granted.
+
+Search is a separate capability from arbitrary HTTP.
+
+### Story 19.5: Future Embodiment
+Define interfaces only:
+
+```text
+VisionProvider
+AudioProvider
+SensorProvider
+ActuatorProvider
+```
+
+No physical actuator side effects in this sprint.
+
+## Dev Deliverables
+- `src/nova/tools/registry.py`
+- `src/nova/tools/filesystem.py`
+- `src/nova/tools/shell.py`
+- `src/nova/tools/policy.py`
+- `src/nova/tools/web.py`
+- `src/nova/embodiment/interfaces.py`
+- `data/security/tool_audit.log`
+- `tests/unit/test_sandboxed_tools.py`
+
+## Definition of Done
+- [ ] Unauthorized capabilities are denied.
+- [ ] Workspace escape attempts fail.
+- [ ] Traversal/link escape tests pass.
+- [ ] Shell execution is bounded.
+- [ ] Network is denied unless explicitly permitted.
+- [ ] Audit records include request, capability, decision, execution result and timestamp.
+- [ ] Embodiment interfaces have no physical side effects.
 - [ ] 100% green test report.

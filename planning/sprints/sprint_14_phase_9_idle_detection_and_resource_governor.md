@@ -1,41 +1,49 @@
-# Sprint 14: Hardware Telemetry & Idle Detector
+# Sprint 14: Hardware Telemetry, Idle Detector & Resource Governor
 
 ## Sprint Metadata
-* **Phase:** Phase 9 (Autonomous Idle Training)
-* **Sprint Goal:** Implement the user inactivity detector and hardware safety governor (AC power, battery %, GPU temp < 78°C, available RAM).
-
----
+- **Phase:** Phase 9 (Autonomous Idle Training)
+- **Sprint Goal:** Implement deterministic idle/resource state evaluation before any background job starts.
 
 ## User Stories & Acceptance Criteria
 
 ### Story 14.1: User Inactivity Detector
-* **As a** Scheduler,
-* **I want to** monitor system activity and detect when the user has been inactive for $\ge 20\text{ minutes}$,
-* **So that** autonomous background operations trigger only during idle periods.
-* **Acceptance Criteria:**
-  1. Detects mouse/keyboard idle duration on Windows via `win32api` / ctypes.
-  2. Idle threshold configurable in `config/scheduler.yaml`.
+- Detect Windows mouse/keyboard inactivity.
+- Default idle threshold: `20 minutes`.
+- Configure threshold in `config/scheduler.yaml`.
+- Expose a testable state machine.
 
-### Story 14.2: Hardware Resource & Thermal Governor
-* **As a** Safety Governor,
-* **I want to** verify hardware conditions before granting permission for heavy training tasks,
-* **So that** battery drainage, GPU overheating, or memory starvation are completely avoided.
-* **Acceptance Criteria:**
-  1. Checks AC power status (must be plugged in).
-  2. Checks battery percentage ($\ge 50\%$).
-  3. Checks GPU temperature via NVML / nvidia-smi (must be $< 78^\circ\text{C}$).
-  4. Checks available system RAM ($\ge 4\text{ GB}$).
+### Story 14.2: Resource Policy
+Initial defaults:
+- AC required;
+- battery minimum `50%`;
+- GPU temperature soft limit `78°C`;
+- free RAM minimum `4 GB`.
 
----
+These are policy defaults, not claims of universal hardware safety.
 
-## Dev Deliverables & File Changes
-* `src/nova/scheduler/idle_detector.py`: Windows user idle monitor.
-* `src/nova/scheduler/resource_manager.py`: Hardware & thermal safety validator.
-* `tests/unit/test_idle_governor.py`: Mocked telemetry and threshold enforcement tests.
+Add hysteresis with distinct pause/resume thresholds to prevent start/stop oscillation.
 
----
+### Story 14.3: Priority State
+User interaction must outrank all background jobs.
 
-## Definition of Done (DoD)
-- [ ] Inactivity detected accurately.
-- [ ] Safety checks block training if thermals exceed limits or AC is unplugged.
+Resource decision should return structured state:
+
+```text
+ACTIVE / IDLE_PENDING / READY / BLOCKED
+```
+
+with reasons for blocked conditions.
+
+## Dev Deliverables
+- `src/nova/scheduler/idle_detector.py`
+- `src/nova/scheduler/resource_manager.py`
+- `config/scheduler.yaml`
+- `tests/unit/test_idle_governor.py`
+
+## Definition of Done
+- [ ] Idle transitions are deterministic.
+- [ ] AC/battery/thermal/RAM policy is tested.
+- [ ] Hysteresis is tested.
+- [ ] Block reasons are observable.
+- [ ] User-active state prevents background training.
 - [ ] 100% test pass rate.

@@ -1,40 +1,61 @@
-# Sprint 17: Champion vs Candidate Model Registry & Promotion/Rollback
+# Sprint 17: Champion Registry, Canary Promotion & Rollback
 
 ## Sprint Metadata
-* **Phase:** Phase 10 (Model Evaluation & Rollback)
-* **Sprint Goal:** Implement the promotion and rollback controller that compares candidate metrics against the active champion, executing atomic file swaps on promotion or instant rollbacks on regression.
-
----
+- **Phase:** Phase 10 (Model Evaluation & Rollback)
+- **Sprint Goal:** Safely promote validated candidates through a versioned registry with recoverable rollback.
 
 ## User Stories & Acceptance Criteria
 
-### Story 17.1: Comparative Promotion Logic
-* **As a** Model Registry,
-* **I want to** evaluate candidate benchmark scores against the active champion model,
-* **So that** promotion only occurs if the candidate demonstrates measurable improvement without critical regressions.
-* **Acceptance Criteria:**
-  1. Promotion Rule: Overall score improvement $\ge +3.0\%$, Factuality regression $< 2.0\%$, Simulation separation = 100%.
-  2. If criteria are met, candidate is promoted; otherwise, candidate is archived/discarded.
+### Story 17.1: Comparative Promotion Policy
+Initial configurable policy:
+- overall improvement target: `>= +3%`;
+- maximum critical factual regression: `< 2%`;
+- simulation separation: hard requirement;
+- safety/hard-fail checks: must pass.
 
-### Story 17.2: Atomic Promotion & Instant Rollback Controller
-* **As a** DevOps Subsystem,
-* **I want to** perform atomic filesystem updates when promoting or rolling back models,
-* **So that** Ollama and the FastAPI server experience zero downtime or corrupted model states.
-* **Acceptance Criteria:**
-  1. Swaps `models/champion/` directory atomically.
-  2. Updates local Ollama Modelfile reference.
-  3. Reverts instantly to previous champion if runtime errors occur post-promotion.
+A candidate may be rejected even with a higher overall score.
 
----
+### Story 17.2: Versioned Registry
+Record:
+- candidate/base model ID and hash;
+- adapter hash;
+- dataset hash;
+- benchmark hash/version;
+- per-dimension metrics;
+- promotion decision;
+- previous champion;
+- timestamps;
+- rollback history.
 
-## Dev Deliverables & File Changes
-* `src/nova/training/promotion.py`: Promotion & rollback controller.
-* `src/nova/training/model_registry.py`: Ledger tracking model versions and benchmark metrics.
-* `tests/integration/test_promotion_rollback.py`: Tests simulating promotion pass and regression rollback.
+Prefer a version pointer/registry state over replacing the champion directory in place.
 
----
+### Story 17.3: Canary & Rollback
+Promotion sequence:
 
-## Definition of Done (DoD)
-- [ ] Promotion and rollback logic fully automated and verified.
-- [ ] Zero state corruption during simulated failures.
+```text
+validated candidate
+ → registry PROMOTABLE
+ → optional local canary/shadow test
+ → champion pointer update
+ → health check
+ → retain previous champion
+```
+
+On failure, restore the previous known-good pointer.
+
+Avoid claiming zero downtime unless the actual serving architecture proves it.
+
+## Dev Deliverables
+- `src/nova/training/promotion.py`
+- `src/nova/training/model_registry.py`
+- `tests/integration/test_promotion_rollback.py`
+
+## Definition of Done
+- [ ] Candidate regression is rejected.
+- [ ] Genuine improvement can be promoted.
+- [ ] Hard safety failures block promotion.
+- [ ] Promotion is recoverable.
+- [ ] Rollback restores previous champion.
+- [ ] Registry history is immutable/auditable.
+- [ ] No candidate promotion occurs in Phase 9.
 - [ ] 100% green test report.

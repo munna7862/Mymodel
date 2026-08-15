@@ -1,43 +1,51 @@
 # Sprint 02: Identity Engine & Asynchronous FastAPI Server
 
 ## Sprint Metadata
-* **Phase:** Phase 1 (Agent Core & Identity API)
-* **Sprint Goal:** Implement the YAML-based mutable Identity engine and FastAPI REST/WebSocket server for local conversational interaction.
-
----
+- **Phase:** Phase 1 (Agent Core & Identity API)
+- **Sprint Goal:** Implement validated identity configuration and a local conversational API.
 
 ## User Stories & Acceptance Criteria
 
-### Story 2.1: Identity & Persona Configuration
-* **As an** Agent Core,
-* **I want to** load and validate identity traits, principles, and communication drives from `config/identity.yaml`,
-* **So that** NOVA maintains a persistent, steerable personality outside model weights.
-* **Acceptance Criteria:**
-  1. `IdentityManager` parses YAML into validated Pydantic model (`curiosity`, `skepticism`, `drives`, `principles`).
-  2. Renders dynamic system prompt without moralizing preambles.
+### Story 2.1: Identity Configuration
+Load `config/identity.yaml` into a validated model containing:
+- stable principles;
+- drives/traits;
+- communication style;
+- uncertainty policy.
 
-### Story 2.2: FastAPI REST & WebSocket Endpoints
-* **As a** User / UI Client,
-* **I want to** interact with NOVA via `POST /api/v1/chat` and WebSocket `/ws/chat`,
-* **So that** I can send prompts and receive real-time streaming responses.
-* **Acceptance Criteria:**
-  1. `POST /api/v1/chat` accepts prompt and returns full generated reply with timing metrics.
-  2. WebSocket `/ws/chat` streams tokens in real time.
-  3. `GET /api/v1/health` returns GPU/Ollama/Identity health status.
+Keep core identity separate from memory, conversation state and mutable runtime state.
 
----
+### Story 2.2: Agent Orchestrator
+Implement `NovaAgent` with explicit boundaries:
 
-## Dev Deliverables & File Changes
-* `config/identity.yaml`: Personality traits, principles, and communication rules.
-* `src/nova/identity/manager.py`: `IdentityManager` and system prompt renderer.
-* `src/nova/agent/orchestrator.py`: `NovaAgent` core orchestrator.
-* `src/nova/api/routes.py`: FastAPI route definitions.
-* `src/nova/api/websocket.py`: WebSocket streaming handler.
-* `tests/integration/test_api_server.py`: Async integration tests using `httpx.AsyncClient`.
+```text
+Identity → ContextBuilder → ModelProvider
+```
 
----
+Do not embed long-term memory into identity configuration.
 
-## Definition of Done (DoD)
-- [ ] Identity YAML loaded and rendered into prompts.
-- [ ] REST and WebSocket endpoints tested and functional.
+### Story 2.3: FastAPI REST/WebSocket
+Endpoints:
+- `POST /api/v1/chat`
+- `GET /api/v1/health`
+- `GET /api/v1/status`
+- `GET /api/v1/identity`
+- `WS /api/v1/ws/chat`
+
+Support streaming and client cancellation.
+
+## Dev Deliverables
+- `config/identity.yaml`
+- `src/nova/identity/manager.py`
+- `src/nova/agent/orchestrator.py`
+- `src/nova/api/routes.py`
+- `src/nova/api/websocket.py`
+- `tests/integration/test_api_server.py`
+
+## Definition of Done
+- [ ] Identity schema validates.
+- [ ] Prompt rendering is deterministic.
+- [ ] REST and WebSocket APIs work.
+- [ ] Client cancellation is handled.
+- [ ] Mock-provider API tests run without GPU.
 - [ ] 100% green test suite.

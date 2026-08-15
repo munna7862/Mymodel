@@ -1,41 +1,42 @@
-# Sprint 11: Sequential Multi-Agent Roles (Researcher, Critic, Simulator, Verifier)
+# Sprint 11: Sequential Cognitive Roles
 
 ## Sprint Metadata
-* **Phase:** Phase 6 (Multi-Agent Cognitive Roles)
-* **Sprint Goal:** Implement the 4 specialized cognitive agent roles executed sequentially on the single Dolphin 3B model, strictly preserving the 6GB VRAM limit.
-
----
+- **Phase:** Phase 6 (Multi-Agent Cognitive Roles)
+- **Sprint Goal:** Implement Researcher, Critic, Simulator and Verifier as sequential role-conditioned executions of one local model.
 
 ## User Stories & Acceptance Criteria
 
-### Story 11.1: Specialized Agent Role Prompts
-* **As an** Orchestrator,
-* **I want to** configure distinct system prompts and behavioral logic for Researcher, Critic, Simulator, and Verifier,
-* **So that** each role evaluates claims from an orthogonal perspective.
-* **Acceptance Criteria:**
-  1. `Researcher`: Collects supporting facts and literature references.
-  2. `Critic`: Identifies logical flaws, weak evidence, and counterexamples.
-  3. `Simulator`: Explores edge-case consequences.
-  4. `Verifier`: Weighs all inputs and calculates consensus confidence.
+### Story 11.1: Role Contracts
+- **Researcher:** identifies relevant evidence and open questions.
+- **Critic:** attacks assumptions and identifies counterexamples.
+- **Simulator:** explores bounded counterfactual consequences.
+- **Verifier:** synthesizes evidence and assigns a verification state.
 
-### Story 11.2: Sequential Multi-Agent Coordinator
-* **As a** Resource Manager,
-* **I want to** execute roles sequentially on the single Ollama model context,
-* **So that** peak VRAM remains $\le 3.5\text{ GB}$ throughout the multi-agent consensus run.
-* **Acceptance Criteria:**
-  1. Context is compacted and cleared between role invocations.
-  2. Produces final JSON consensus report: `{ claim, status, evidence_score, consensus_level }`.
+Phase 6 must not require Phase 12 web search. Evidence comes through an abstract provider interface; external search can be added later.
 
----
+### Story 11.2: Structured Handoffs
+Do not pass entire raw role outputs.
 
-## Dev Deliverables & File Changes
-* `src/nova/agents/researcher.py`, `critic.py`, `simulator.py`, `verifier.py`: Role implementations.
-* `src/nova/agents/coordinator.py`: Sequential pipeline runner.
-* `tests/unit/test_multi_agent_roles.py`: Multi-agent consensus execution and VRAM boundary tests.
+Use compact objects containing:
+`claim`, `evidence_refs`, `critic_notes`, `alternatives`, `simulation_results`, `confidence`.
 
----
+### Story 11.3: Resource Control
+Only one model execution is active at a time.
 
-## Definition of Done (DoD)
-- [ ] 4-role sequential pipeline executes and produces valid consensus report.
-- [ ] VRAM remains safely within 6GB bounds during multi-agent run.
+VRAM limits are measured against the Phase 0/8 hardware envelope rather than a hard-coded 3.5 GB assumption.
+
+## Dev Deliverables
+- `src/nova/agents/researcher.py`
+- `src/nova/agents/critic.py`
+- `src/nova/agents/simulator.py`
+- `src/nova/agents/verifier.py`
+- `src/nova/agents/coordinator.py`
+- `tests/unit/test_multi_agent_roles.py`
+
+## Definition of Done
+- [ ] Four roles execute sequentially.
+- [ ] Structured handoffs work.
+- [ ] Unsupported consensus cannot become VERIFIED.
+- [ ] Context growth is bounded.
+- [ ] GPU telemetry is recorded.
 - [ ] 100% green test suite.

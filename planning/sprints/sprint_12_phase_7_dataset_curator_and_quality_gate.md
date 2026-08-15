@@ -1,40 +1,53 @@
-# Sprint 12: Training Dataset Curator & Quality Gate
+# Sprint 12: Training Dataset Curator, Provenance & Quality Gate
 
 ## Sprint Metadata
-* **Phase:** Phase 7 (Training Dataset Curation & Gate)
-* **Sprint Goal:** Build the candidate training data extractor, deduplication filter, quality gate, synthetic data ratio governor, and JSONL dataset builder.
-
----
+- **Phase:** Phase 7 (Training Dataset Curation & Gate)
+- **Sprint Goal:** Build a conservative, versioned training-data pipeline with provenance, privacy filtering, deduplication and protected evaluation splits.
 
 ## User Stories & Acceptance Criteria
 
-### Story 12.1: Candidate Data Collector & Quality Gate
-* **As a** Training Engine,
-* **I want to** filter conversation turns, verified error corrections, and reasoning chains,
-* **So that** only high-confidence ($\ge 0.85$), verified data enters the training queue.
-* **Acceptance Criteria:**
-  1. Deduplicates near-identical pairs using embedding similarity threshold ($\ge 0.92$).
-  2. Rejects any item marked as unverified or unconfirmed simulation.
+### Story 12.1: Candidate Collector & Provenance
+Eligible sources include:
+- verified corrections;
+- high-quality conversations;
+- validated tool traces;
+- research summaries with provenance;
+- structured reasoning conclusions;
+- simulation reflections only when explicitly labeled.
 
-### Story 12.2: Synthetic Data Cap & JSONL Exporter
-* **As an** AI Safety Architect,
-* **I want to** enforce a hard cap on model-generated synthetic data ($\le 20\%$ of training mixture),
-* **So that** recursive model collapse and error amplification are prevented.
-* **Acceptance Criteria:**
-  1. Exports validated records to `data/training/nova_vX.jsonl` in Alpaca/ShareGPT format.
-  2. Emits a data distribution report before every training run.
+Do not blindly collect hidden/raw chain-of-thought.
 
----
+### Story 12.2: Privacy & Quality Gate
+Before training:
+- filter credentials/secrets/PII according to project policy;
+- require provenance;
+- score quality;
+- reject unsupported or unresolved claims.
 
-## Dev Deliverables & File Changes
-* `src/nova/training/candidate_collector.py`: Candidate collector.
-* `src/nova/training/quality_gate.py`: Quality filter and deduplicator.
-* `src/nova/training/dataset.py`: JSONL dataset builder.
-* `tests/unit/test_dataset_curator.py`: Deduplication, quality gate, and synthetic cap tests.
+A fixed `confidence >= 0.85` is not sufficient by itself. Verification state and evidence must also satisfy the policy.
 
----
+### Story 12.3: Deduplication & Mixture Governor
+- Near-duplicate threshold starts at `0.92` and is configurable.
+- Synthetic data hard cap: `<=20%` of the final mixture.
+- Enforce the cap across the whole dataset, not per batch.
 
-## Definition of Done (DoD)
-- [ ] Clean JSONL dataset produced with provenances.
-- [ ] Synthetic cap strictly enforced.
+### Story 12.4: Protected Dataset Splits
+Create:
+`train`, `validation`, `test`.
+
+Validation/test manifests and hashes are protected from autonomous training.
+
+## Dev Deliverables
+- `src/nova/training/candidate_collector.py`
+- `src/nova/training/quality_gate.py`
+- `src/nova/training/dataset.py`
+- dataset manifest/versioning
+- `tests/unit/test_dataset_curator.py`
+
+## Definition of Done
+- [ ] Every sample has provenance.
+- [ ] Privacy/secrets filter is tested.
+- [ ] Synthetic cap cannot be bypassed.
+- [ ] Protected validation/test sets cannot enter training.
+- [ ] Dataset is reproducible from manifest/hash.
 - [ ] 100% test pass rate.
