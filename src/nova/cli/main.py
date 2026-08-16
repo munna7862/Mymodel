@@ -123,6 +123,18 @@ def build_parser() -> argparse.ArgumentParser:
     web_list.add_argument("--db-path", type=str, default="data/memory/nova_memory.db", help="SQLite memory DB path")
     web_list.add_argument("--json", action="store_true", help="Output documents list as JSON")
 
+    web_train = web_sub.add_parser("train", help="End-to-end web Q&A synthesis, curation & 4-bit QLoRA fine-tuning")
+    web_train.add_argument("--source", type=str, default=None, help="Target URL or arXiv topic/ID to ingest and train on")
+    web_train.add_argument("--arxiv", action="store_true", help="Treat source as arXiv academic repository")
+    web_train.add_argument("--max-steps", type=int, default=25, help="Maximum QLoRA training steps")
+    web_train.add_argument("--db-path", type=str, default="data/memory/nova_memory.db", help="SQLite memory DB path")
+    web_train.add_argument("--output-dir", type=str, default="models/candidates", help="Candidate adapter output directory")
+    web_train.add_argument("--export-dir", type=str, default="models/exported", help="Universal model export root directory")
+    web_train.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto", help="Model provider for synthesis")
+    web_train.add_argument("--model", type=str, default=None, help="Model name")
+    web_train.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama server URL")
+    web_train.add_argument("--json", action="store_true", help="Output train summary as JSON")
+
     return parser
 
 
@@ -289,21 +301,125 @@ async def run_web_command(args: argparse.Namespace) -> int:
         if as_json:
             print(json.dumps(docs, indent=2))
         else:
-            print(f"\nFound {len(docs)} ingested web documents in {db_path}:")
-            print("-" * 80)
-            print(f"{'TITLE':<35} | {'STATUS':<11} | {'CHARS':<8} | {'URL'}")
-            print("-" * 80)
-            for d in docs:
-                title = (d.get("title") or "Untitled")[:32]
-                status = (d.get("status") or "").upper()
-                chars = str(d.get("cleaned_char_count") or 0)
-                url = d.get("url") or ""
-                print(f"{title:<35} | {status:<11} | {chars:<8} | {url}")
-            print("-" * 80 + "\n")
+            if not docs:
+                print(f"\nNo web sources indexed in {db_path}.")
+                print("Tip: Run `nova web ingest <url_or_arxiv_id>` to ingest web knowledge.\n")
+            else:
+                print(f"\nFound {len(docs)} ingested web documents in {db_path}:")
+                print("-" * 80)
+                print(f"{'TITLE':<35} | {'STATUS':<11} | {'CHARS':<8} | {'URL'}")
+                print("-" * 80)
+                for d in docs:
+                    title = (d.get("title") or "Untitled")[:32]
+                    status = (d.get("status") or "").upper()
+                    chars = str(d.get("cleaned_char_count") or 0)
+                    url = d.get("url") or ""
+                    print(f"{title:<35} | {status:<11} | {chars:<8} | {url}")
+                print("-" * 80 + "\n")
         return 0
 
+    elif action == "train":
+        from nova.training.synthesis import InstructionPairSynthesizer, SynthesisConfig
+        from nova.training.web_curator import WebDatasetCurator, CuratedWebSample, WebCuratorConfig
+        from nova.training.web_trainer import WebQLoRATrainingPipeline, WebTrainingConfig
+        from nova.training.exporter import ModelExporter
+
+        source = getattr(args, "source", None)
+        is_arxiv = getattr(args, "arxiv", False)
+        max_steps = getattr(args, "max_steps", 25)
+        output_dir = getattr(args, "output_dir", "models/candidates")
+        export_dir = getattr(args, "export_dir", "models/exported")
+        as_json = getattr(args, "json", False)
+
+        pipeline = WebIngestionPipeline(db_path=db_path)
+        await pipeline.initialize()
+
+        # Step 1: Ingest source if provided
+        if source:
+            if not as_json:
+                print(f"\n[NOVA WEB TRAIN] Step 1/5: Ingesting source '{source}'...")
+            if is_arxiv:
+                await pipeline.ingest_arxiv(source)
+            else:
+                await pipeline.ingest_url(source)
+
+        chunks = await pipeline.get_all_chunks(limit=100)
+        if not chunks:
+            err_msg = "No document chunks available for training. Please specify `--source <url>` or ingest pages first."
+            if as_json:
+                print(json.dumps({"status": "failed", "error": err_msg}))
+            else:
+                print(f"[ERROR] {err_msg}", file=sys.stderr)
+            return 1
+
+        if not as_json:
+            print(f"[NOVA WEB TRAIN] Step 2/5: Synthesizing Q&A instruction pairs from {len(chunks)} chunks...")
+
+        provider = resolve_model_provider(args)
+        synthesizer = InstructionPairSynthesizer(provider=provider)
+        qa_pairs = await synthesizer.synthesize_from_chunks(chunks)
+
+        if not qa_pairs:
+            err_msg = "Failed to synthesize instruction pairs from available chunks."
+            if as_json:
+                print(json.dumps({"status": "failed", "error": err_msg}))
+            else:
+                print(f"[ERROR] {err_msg}", file=sys.stderr)
+            return 1
+
+        if not as_json:
+            print(f"[NOVA WEB TRAIN] Step 3/5: Curating & mixture-governing dataset ({len(qa_pairs)} raw pairs)...")
+
+        web_samples = [CuratedWebSample.from_qa_pair(p) for p in qa_pairs]
+        curator = WebDatasetCurator()
+        dataset = curator.curate(web_samples)
+        dataset_path = Path("data/training/web_curated_dataset.json")
+        dataset.save_to_json(dataset_path)
+
+        if not as_json:
+            print(f"[NOVA WEB TRAIN] Step 4/5: Executing 4-bit QLoRA training ({max_steps} steps, RTX 3050 bounds)...")
+
+        trainer = WebQLoRATrainingPipeline(
+            config=WebTrainingConfig(max_steps=max_steps, output_dir=output_dir)
+        )
+        report = trainer.train(dataset)
+
+        if not as_json:
+            print(f"[NOVA WEB TRAIN] Step 5/5: Exporting Ollama Modelfile & HF deployment bundle...")
+
+        exporter = ModelExporter(export_root=export_dir)
+        modelfile_path = exporter.export_ollama_modelfile(
+            adapter_dir=report.adapter_path,
+            model_name=report.candidate_id,
+        )
+        hf_bundle_path = exporter.export_hf_bundle(
+            adapter_dir=report.adapter_path,
+            model_name=report.candidate_id,
+        )
+
+        if as_json:
+            out = report.model_dump()
+            out["modelfile"] = str(modelfile_path)
+            out["hf_bundle"] = str(hf_bundle_path)
+            print(json.dumps(out, indent=2))
+        else:
+            print("\n" + "=" * 70)
+            print(f" WEB QLORA TRAINING & EXPORT COMPLETE: {report.candidate_id}")
+            print(f" Status:            {report.status.upper()}")
+            print(f" Total Steps:       {report.total_steps}")
+            print(f" Loss (Init/Final): {report.initial_loss:.4f} -> {report.final_loss:.4f} (-{report.loss_reduction_pct:.1f}%)")
+            print(f" Peak VRAM:         {report.peak_vram_mb:.1f} MB (Safety limit: 4000 MB)")
+            print(f" Benchmark Score:   {report.benchmark_score:.4f} (Passed: {report.benchmark_passed})")
+            print(f" Adapter Directory: {report.adapter_path}")
+            print(f" Ollama Modelfile:  {modelfile_path}")
+            print(f" HuggingFace Bundle:{hf_bundle_path}")
+            print(f" Duration:          {report.duration_seconds:.2f}s")
+            print("=" * 70 + "\n")
+
+        return 0 if report.status == "completed" else 1
+
     else:
-        print("Please specify a web action: ingest or list", file=sys.stderr)
+        print("Please specify a web action: ingest, list, or train", file=sys.stderr)
         return 1
 
 
