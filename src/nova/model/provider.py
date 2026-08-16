@@ -73,6 +73,11 @@ class ModelProvider(ABC):
         """
         pass
 
+    def set_model_name(self, model_name: str) -> None:
+        """Update active default model name atomically for zero-downtime hot-reloading."""
+        if hasattr(self, "_model_name"):
+            self._model_name = model_name
+
     async def close(self) -> None:
         """Clean up network sessions, client connection pools, and resources."""
         pass

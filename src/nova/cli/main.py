@@ -168,6 +168,50 @@ def build_parser() -> argparse.ArgumentParser:
     mem_export.add_argument("--format", choices=["json", "graphml"], default="json", help="Export file format")
     mem_export.add_argument("--db-path", type=str, default="data/memory/nova_memory.db", help="SQLite DB path")
 
+    # nova training (dpo)
+    training_p = subparsers.add_parser("training", help="Training pipelines and alignment governance")
+    training_sub = training_p.add_subparsers(dest="training_action", help="Training action")
+
+    train_dpo = training_sub.add_parser("dpo", help="Mine preference pairs and execute 4-bit DPO fine-tuning")
+    train_dpo.add_argument("--journal-path", type=str, default="data/metacognition/error_journal.json", help="Path to error journal records")
+    train_dpo.add_argument("--output-dir", type=str, default="models/dpo_adapter", help="DPO LoRA adapter output directory")
+    train_dpo.add_argument("--base-model", type=str, default="nchapman/dolphin3.0-qwen2.5:3b", help="Base model for alignment")
+    train_dpo.add_argument("--beta", type=float, default=0.1, help="DPO temperature beta parameter")
+    train_dpo.add_argument("--epochs", type=int, default=3, help="Training epochs")
+    train_dpo.add_argument("--vram-limit", type=float, default=4.0, help="Maximum allowed VRAM in GB")
+    train_dpo.add_argument("--json", action="store_true", help="Output metrics as JSON")
+
+    # nova model (hot-reload / canary)
+    model_p = subparsers.add_parser("model", help="Live model runtime hot-reloading and canary telemetry")
+    model_sub = model_p.add_subparsers(dest="model_action", help="Model runtime action")
+
+    model_hr = model_sub.add_parser("hot-reload", help="Hot-reload model adapter into live Ollama daemon")
+    model_hr.add_argument("--model-tag", type=str, required=True, help="Target model tag (e.g. nova-champion:latest)")
+    model_hr.add_argument("--base-model", type=str, default="nchapman/dolphin3.0-qwen2.5:3b", help="Base model")
+    model_hr.add_argument("--adapter-path", type=str, default=None, help="Path to LoRA adapter weights")
+    model_hr.add_argument("--system-prompt", type=str, default=None, help="Custom system prompt")
+    model_hr.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama daemon URL")
+    model_hr.add_argument("--json", action="store_true", help="Output hot-reload result as JSON")
+
+    model_canary = model_sub.add_parser("canary", help="Canary health monitoring and automated rollback")
+    canary_sub = model_canary.add_subparsers(dest="canary_action", help="Canary action")
+
+    canary_status = canary_sub.add_parser("status", help="Display canary telemetry and latency metrics")
+    canary_status.add_argument("--model-tag", type=str, default="nova-champion:latest", help="Model tag")
+    canary_status.add_argument("--baseline-latency", type=float, default=100.0, help="Baseline latency in ms")
+    canary_status.add_argument("--json", action="store_true", help="Output telemetry as JSON")
+
+    canary_probe = canary_sub.add_parser("probe", help="Run on-demand shadow health probe")
+    canary_probe.add_argument("--model-tag", type=str, default="nova-champion:latest", help="Model tag")
+    canary_probe.add_argument("--prompt", type=str, default="Diagnostic probe", help="Probe test prompt")
+    canary_probe.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama daemon URL")
+    canary_probe.add_argument("--json", action="store_true", help="Output probe result as JSON")
+
+    canary_rollback = canary_sub.add_parser("rollback", help="Manually trigger model rollback to previous champion")
+    canary_rollback.add_argument("--reason", type=str, default="Manual CLI rollback", help="Rollback reason")
+    canary_rollback.add_argument("--registry-dir", type=str, default="models/registry", help="Model registry path")
+    canary_rollback.add_argument("--json", action="store_true", help="Output rollback event as JSON")
+
     return parser
 
 
@@ -689,6 +733,165 @@ async def run_memory_command(args: argparse.Namespace) -> int:
         await kg_store.close()
 
 
+async def run_training_command(args: argparse.Namespace) -> int:
+    """Execute training subcommand."""
+    action = getattr(args, "training_action", None)
+    if action == "dpo":
+        from nova.metacognition.error_journal import ErrorCause, ErrorJournalEntry, ErrorJournalStore
+        from nova.training.dpo_dataset import DPOPreferencePairGenerator
+        from nova.training.dpo_trainer import DPOTrainer
+        from nova.training.models import DPODatasetConfig, DPOTrainingConfig
+
+        journal_path = Path(args.journal_path)
+        journal = ErrorJournalStore()
+
+        if journal_path.exists():
+            try:
+                data = json.loads(journal_path.read_text(encoding="utf-8"))
+                for item in data:
+                    journal.add_entry(ErrorJournalEntry.model_validate(item))
+            except Exception as e:
+                print(f"[WARNING] Could not load error journal from {journal_path}: {e}")
+
+        # If journal is empty, seed a sample pair for verification
+        if not journal.list_entries():
+            journal.add_entry(
+                ErrorJournalEntry(
+                    context="Explain how Python GIL works and how to bypass it for CPU-bound tasks.",
+                    wrong_answer="Python GIL cannot be bypassed. You must always use single-threaded synchronous code.",
+                    corrected_answer="Python GIL (Global Interpreter Lock) prevents multiple native threads from executing Python bytecodes simultaneously. For CPU-bound tasks, you can bypass it using multiprocessing, ProcessPoolExecutor, C-extensions (releasing GIL with Py_BEGIN_ALLOW_THREADS), or alternative runtimes like PyPy/Mojo.",
+                    cause=ErrorCause.FACTUAL_INCORRECTNESS,
+                )
+            )
+
+        generator = DPOPreferencePairGenerator(config=DPODatasetConfig())
+        pairs = generator.mine_from_error_journal(journal)
+
+        config = DPOTrainingConfig(
+            base_model_name_or_path=args.base_model,
+            output_dir=args.output_dir,
+            beta=args.beta,
+            epochs=args.epochs,
+            max_vram_gb=args.vram_limit,
+        )
+        trainer = DPOTrainer(config=config, output_dir=args.output_dir)
+        metrics = trainer.train(pairs)
+        out_dir, adapter_cfg = trainer.export_adapter("candidate_dpo_champion")
+
+        if getattr(args, "json", False):
+            out = {
+                "pairs_mined": len(pairs),
+                "epochs": args.epochs,
+                "final_loss": metrics[-1].loss if metrics else 0.0,
+                "final_reward_margin": metrics[-1].reward_margin if metrics else 0.0,
+                "adapter_dir": str(out_dir),
+                "adapter_config": adapter_cfg,
+            }
+            print(json.dumps(out, indent=2))
+        else:
+            print("=" * 80)
+            print(" DIRECT PREFERENCE OPTIMIZATION (DPO) 4-BIT PIPELINE")
+            print(f" Mined Preference Pairs: {len(pairs)}")
+            print(f" Epochs: {args.epochs} | Beta: {args.beta} | VRAM Limit: {args.vram_limit:.1f} GB")
+            print(f" Output Adapter: {out_dir}")
+            if metrics:
+                print(f" Final Loss: {metrics[-1].loss:.4f} | Reward Margin: {metrics[-1].reward_margin:.4f} | KL: {metrics[-1].kl_divergence:.4f}")
+            print("=" * 80 + "\n")
+
+        return 0
+    else:
+        print("Please specify a training action: dpo", file=sys.stderr)
+        return 1
+
+
+async def run_model_command(args: argparse.Namespace) -> int:
+    """Execute model subcommand."""
+    action = getattr(args, "model_action", None)
+    if action == "hot-reload":
+        from nova.training.hot_reloader import OllamaHotReloader
+        from nova.training.models import ModelfileConfig
+
+        config = ModelfileConfig(
+            base_model=args.base_model,
+            adapter_path=args.adapter_path,
+            system_prompt=args.system_prompt,
+        )
+        reloader = OllamaHotReloader(base_url=args.ollama_url)
+        try:
+            res = await reloader.hot_reload(
+                model_tag=args.model_tag,
+                modelfile_config=config,
+            )
+            if getattr(args, "json", False):
+                print(json.dumps(res.model_dump(), indent=2))
+            else:
+                if res.success:
+                    print(f"[OK] Model tag '{res.model_tag}' hot-reloaded successfully into Ollama in {res.probe_latency_ms:.1f}ms.")
+                else:
+                    print(f"[ERROR] Hot-reload failed for '{res.model_tag}': {res.error}", file=sys.stderr)
+            return 0 if res.success else 1
+        finally:
+            await reloader.close()
+
+    elif action == "canary":
+        from nova.training.canary_monitor import CanaryProbeMonitor
+        from nova.training.model_registry import ModelRegistry
+
+        canary_action = getattr(args, "canary_action", "status")
+        if canary_action == "status":
+            monitor = CanaryProbeMonitor(
+                model_tag=args.model_tag,
+                baseline_latency_ms=args.baseline_latency,
+            )
+            summary = monitor.get_summary()
+            if getattr(args, "json", False):
+                print(json.dumps(summary.model_dump(), indent=2))
+            else:
+                print("=" * 70)
+                print(f" CANARY TELEMETRY STATUS: {summary.model_tag}")
+                print(f" Status: {summary.status.upper()} | Probes: {summary.total_probes} | Error Rate: {summary.error_rate:.1%}")
+                print(f" Avg Latency: {summary.avg_latency_ms:.1f}ms (Baseline: {summary.baseline_latency_ms:.1f}ms, Spike: {summary.latency_spike_pct:.1f}%)")
+                print("=" * 70 + "\n")
+            return 0
+
+        elif canary_action == "probe":
+            monitor = CanaryProbeMonitor(
+                model_tag=args.model_tag,
+                base_url=args.ollama_url,
+            )
+            try:
+                metric = await monitor.run_probe(prompt=args.prompt)
+                if getattr(args, "json", False):
+                    print(json.dumps(metric.model_dump(), indent=2))
+                else:
+                    if not metric.error_occurred:
+                        print(f"[OK] Canary probe on '{metric.model_tag}' succeeded in {metric.total_latency_ms:.1f}ms (TTFT: {metric.ttft_ms:.1f}ms, {metric.tokens_per_sec:.1f} tok/s).")
+                    else:
+                        print(f"[ERROR] Canary probe failed: {metric.error_message}", file=sys.stderr)
+                return 0 if not metric.error_occurred else 1
+            finally:
+                await monitor.close()
+
+        elif canary_action == "rollback":
+            registry = ModelRegistry(registry_dir=args.registry_dir)
+            try:
+                restored = registry.rollback_champion(reason=args.reason, triggered_by="cli_operator")
+                if getattr(args, "json", False):
+                    print(json.dumps(restored.model_dump(), indent=2, default=str))
+                else:
+                    print(f"[OK] Successfully rolled back champion to version '{restored.version}' (model: '{restored.model_id}').")
+                return 0
+            except Exception as e:
+                print(f"[ERROR] Rollback failed: {e}", file=sys.stderr)
+                return 1
+        else:
+            print("Please specify a canary action: status, probe, or rollback", file=sys.stderr)
+            return 1
+    else:
+        print("Please specify a model action: hot-reload or canary", file=sys.stderr)
+        return 1
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """Main CLI entrypoint."""
     parser = build_parser()
@@ -710,6 +913,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         return asyncio.run(run_web_command(args))
     elif args.command == "memory":
         return asyncio.run(run_memory_command(args))
+    elif args.command == "training":
+        return asyncio.run(run_training_command(args))
+    elif args.command == "model":
+        return asyncio.run(run_model_command(args))
     elif args.command == "serve":
         import uvicorn
         from nova.api.app import create_app

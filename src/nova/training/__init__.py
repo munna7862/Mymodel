@@ -92,6 +92,34 @@ from nova.training.web_trainer import (
     WebTrainingReport,
 )
 
+from nova.training.models import (
+    CanaryProbeMetrics,
+    CanarySummary,
+    DPODatasetConfig,
+    DPOPreferencePair,
+    DPOTrainingConfig,
+    DPOTrainingMetrics,
+    HotReloadResult,
+    ModelfileConfig,
+    RollbackResult,
+    RollbackTriggerCondition,
+)
+from nova.training.hot_reloader import (
+    ModelfileGenerator,
+    OllamaHotReloader,
+)
+from nova.training.dpo_dataset import (
+    DPOPreferencePairGenerator,
+    DPOSafetyScrubber,
+)
+from nova.training.dpo_trainer import (
+    DPOTrainer,
+    compute_dpo_loss,
+)
+from nova.training.canary_monitor import (
+    CanaryProbeMonitor,
+)
+
 __all__ = [
     "EligibleSource",
     "ProvenanceRecord",
@@ -164,4 +192,22 @@ __all__ = [
     "WebQLoRATrainingPipeline",
     "ExportManifest",
     "ModelExporter",
+    # Sprint 25 additions: DPO, Hot-Reloading & Canary Rollback
+    "DPOPreferencePair",
+    "DPODatasetConfig",
+    "DPOTrainingConfig",
+    "DPOTrainingMetrics",
+    "ModelfileConfig",
+    "HotReloadResult",
+    "CanaryProbeMetrics",
+    "CanarySummary",
+    "RollbackTriggerCondition",
+    "RollbackResult",
+    "ModelfileGenerator",
+    "OllamaHotReloader",
+    "DPOSafetyScrubber",
+    "DPOPreferencePairGenerator",
+    "DPOTrainer",
+    "compute_dpo_loss",
+    "CanaryProbeMonitor",
 ]

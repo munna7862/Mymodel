@@ -42,6 +42,10 @@ class MockProvider(ModelProvider):
     def model_name(self) -> str:
         return self._model_name
 
+    def set_model_name(self, model_name: str) -> None:
+        """Update mock model name."""
+        self._model_name = model_name
+
     def _resolve_response(self, request: GenerationRequest) -> str:
         if self.error_to_raise is not None:
             raise self.error_to_raise

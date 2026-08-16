@@ -450,6 +450,15 @@ class ModelRegistry:
         self._update_pointer_file(target_version)
         return restored_champ
 
+    def rollback_champion(
+        self,
+        to_version: Optional[str] = None,
+        reason: str = "Automated rollback triggered due to canary metric degradation",
+        triggered_by: str = "canary_probe_monitor",
+    ) -> ChampionVersion:
+        """Alias for rollback() specifically designated for automated canary rollback orchestration."""
+        return self.rollback(to_version=to_version, reason=reason, triggered_by=triggered_by)
+
     # ------------------------------------------------------------------------
     # Getters & Queries
     # ------------------------------------------------------------------------
