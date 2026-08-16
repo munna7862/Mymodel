@@ -135,6 +135,18 @@ def build_parser() -> argparse.ArgumentParser:
     web_train.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama server URL")
     web_train.add_argument("--json", action="store_true", help="Output train summary as JSON")
 
+    web_search = web_sub.add_parser("search", help="Autonomous multi-engine web search, recursive citation crawling & synthesis")
+    web_search.add_argument("query", type=str, help="Search query or topic to investigate")
+    web_search.add_argument("--depth", type=int, default=1, help="Recursive citation crawl depth (0=search only, 1-2=crawl children)")
+    web_search.add_argument("--max-sources", type=int, default=5, help="Maximum search sources/pages to process")
+    web_search.add_argument("--provider", choices=["auto", "duckduckgo", "searxng", "mock"], default="auto", help="Search engine provider")
+    web_search.add_argument("--searxng-url", type=str, default="http://localhost:8080", help="SearXNG instance URL if using searxng")
+    web_search.add_argument("--dossier", action="store_true", help="Generate and save Markdown research dossier")
+    web_search.add_argument("--output-dir", type=str, default="data/research/dossiers", help="Directory to save research dossiers")
+    web_search.add_argument("--db-path", type=str, default="data/memory/nova_memory.db", help="SQLite memory DB path")
+    web_search.add_argument("--json", action="store_true", help="Output search and synthesis result as JSON")
+    web_search.add_argument("--no-crawl", action="store_true", help="Disable recursive citation crawling")
+
     return parser
 
 
@@ -418,8 +430,125 @@ async def run_web_command(args: argparse.Namespace) -> int:
 
         return 0 if report.status == "completed" else 1
 
+    elif action == "search":
+        from nova.search.providers import (
+            SearchEngineManager,
+            DuckDuckGoSearchProvider,
+            SearXNGSearchProvider,
+            MockSearchProvider,
+        )
+        from nova.search.crawler import RecursiveCitationCrawler
+        from nova.search.synthesizer import MultiDocumentResearchSynthesizer
+
+        query_str = getattr(args, "query", "").strip()
+        if not query_str:
+            print("[ERROR] Search query cannot be empty.", file=sys.stderr)
+            return 1
+
+        depth = getattr(args, "depth", 1)
+        max_sources = getattr(args, "max_sources", 5)
+        provider_choice = getattr(args, "provider", "auto")
+        searxng_url = getattr(args, "searxng_url", "http://localhost:8080")
+        generate_dossier = getattr(args, "dossier", False)
+        output_dir = getattr(args, "output_dir", "data/research/dossiers")
+        no_crawl = getattr(args, "no_crawl", False)
+        as_json = getattr(args, "json", False)
+
+        # Configure search provider
+        if provider_choice == "duckduckgo":
+            manager = SearchEngineManager(providers=[DuckDuckGoSearchProvider()])
+        elif provider_choice == "searxng":
+            manager = SearchEngineManager(providers=[SearXNGSearchProvider(base_url=searxng_url)])
+        elif provider_choice == "mock":
+            manager = SearchEngineManager(providers=[MockSearchProvider()])
+        else:
+            manager = SearchEngineManager(
+                providers=[DuckDuckGoSearchProvider()],
+                default_fallback=MockSearchProvider(),
+            )
+
+        if not as_json:
+            print(f"\n[NOVA WEB SEARCH] Searching for: '{query_str}' (Provider: {provider_choice})...")
+
+        # Step 1: Execute search
+        search_results = await manager.search(query=query_str, max_results=max_sources)
+
+        # Step 2: Crawl citations if depth > 0 and not no_crawl
+        documents_for_synth: List[Dict[str, Any]] = []
+
+        if depth > 0 and not no_crawl and search_results:
+            if not as_json:
+                print(f"[NOVA WEB SEARCH] Crawling citation graphs (depth={depth}, max_pages={max_sources})...")
+
+            crawler = RecursiveCitationCrawler(db_path=db_path, max_depth=depth, max_pages=max_sources)
+            for res in search_results[:max_sources]:
+                try:
+                    c_graph = await crawler.crawl_citation_graph(seed_url=res.url, max_depth=depth, max_pages=max_sources)
+                    for node_url, node in c_graph.nodes.items():
+                        documents_for_synth.append({
+                            "url": node.url,
+                            "title": node.title,
+                            "cleaned_content": node.cleaned_content or "",
+                            "snippet": res.snippet if node_url == res.url else "",
+                            "content_hash": node.content_hash,
+                        })
+                except Exception as e:
+                    documents_for_synth.append({
+                        "url": res.url,
+                        "title": res.title,
+                        "snippet": res.snippet,
+                        "content_hash": "",
+                    })
+        else:
+            for res in search_results:
+                documents_for_synth.append({
+                    "url": res.url,
+                    "title": res.title,
+                    "snippet": res.snippet,
+                    "content_hash": "",
+                })
+
+        # Step 3: Multi-document research synthesis
+        synthesizer = MultiDocumentResearchSynthesizer(output_dir=output_dir)
+        dossier = synthesizer.synthesize(query=query_str, documents=documents_for_synth)
+        dossier_path: Optional[Path] = None
+        if generate_dossier:
+            dossier_path = synthesizer.save_dossier(dossier)
+
+        # Step 4: Output
+        if as_json:
+            out_data = {
+                "query": query_str,
+                "search_results": [r.model_dump() for r in search_results],
+                "crawled_nodes": len(documents_for_synth),
+                "dossier": dossier.model_dump(),
+                "dossier_path": str(dossier_path) if dossier_path else None,
+            }
+            print(json.dumps(out_data, indent=2, default=str))
+        else:
+            print("=" * 80)
+            print(f" AUTONOMOUS WEB SEARCH & RESEARCH DOSSIER: '{query_str}'")
+            print(f" Search Results: {len(search_results)} | Crawled Documents: {len(documents_for_synth)}")
+            print("-" * 80)
+            print(f"{'RANK':<5} | {'ENGINE':<12} | {'TITLE':<30} | {'URL'}")
+            print("-" * 80)
+            for r in search_results:
+                print(f"{r.rank:<5} | {r.source_engine:<12} | {r.title[:28]:<30} | {r.url}")
+            print("-" * 80)
+            print("\nEXECUTIVE DOSSIER SUMMARY:")
+            print(dossier.executive_summary)
+            if dossier.consensus_points:
+                print("\nCONSENSUS FINDINGS:")
+                for cp in dossier.consensus_points:
+                    print(f" * {cp.statement} (Confidence: {int(cp.confidence * 100)}%)")
+            if dossier_path:
+                print(f"\n[OK] Dossier report saved to: {dossier_path}")
+            print("=" * 80 + "\n")
+
+        return 0
+
     else:
-        print("Please specify a web action: ingest, list, or train", file=sys.stderr)
+        print("Please specify a web action: ingest, list, train, or search", file=sys.stderr)
         return 1
 
 

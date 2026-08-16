@@ -63,6 +63,37 @@ class InMemoryEvidenceProvider:
         return self._items[:limit]
 
 
+class WebSearchEvidenceProvider:
+    """Autonomous search engine evidence provider for ResearcherRole."""
+
+    def __init__(self, search_manager: Optional[Any] = None):
+        if search_manager is None:
+            from nova.search.providers import SearchEngineManager
+            self.search_manager = SearchEngineManager()
+        else:
+            self.search_manager = search_manager
+
+    async def query_evidence(self, query: str, limit: int = 5) -> List[EvidenceItem]:
+        """Query web search provider and convert results to EvidenceItems."""
+        try:
+            results = await self.search_manager.search(query=query, max_results=limit)
+            items: List[EvidenceItem] = []
+            for r in results:
+                items.append(
+                    EvidenceItem(
+                        content=f"{r.title}: {r.snippet}" if r.snippet else r.title,
+                        source=r.url,
+                        confidence=r.score,
+                        relevance_score=r.score,
+                        metadata={"rank": r.rank, "engine": r.source_engine, "published_date": r.published_date},
+                    )
+                )
+            return items
+        except Exception as e:
+            logger.warning("Web search evidence retrieval failed: %s", e)
+            return []
+
+
 class ResearcherRole:
     """Researcher cognitive role conditioned for evidentiary inquiry and question decomposition."""
 
