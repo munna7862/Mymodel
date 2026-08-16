@@ -369,3 +369,8 @@ async def rebuild_vector_index(sqlite_store: Any, vector_store: VectorStore) -> 
 
     logger.info("Rebuilt vector index successfully with %d active memories.", len(batch_items))
     return len(batch_items)
+
+
+# Alias for type and architectural naming consistency
+CPUVectorStore = VectorStore
+

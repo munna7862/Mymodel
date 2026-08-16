@@ -296,3 +296,9 @@ class ErrorJournalStore:
             for item in data:
                 entry = ErrorJournalEntry.model_validate(item)
                 self._entries[entry.id] = entry
+
+
+# Aliases for architectural naming consistency
+ErrorJournal = ErrorJournalStore
+ErrorRecord = ErrorJournalEntry
+
