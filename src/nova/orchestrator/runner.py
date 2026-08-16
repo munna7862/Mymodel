@@ -81,6 +81,18 @@ class NovaOrchestrator:
         )
         logger.info("NovaOrchestrator initialized successfully.")
 
+    def update_model(self, model_name: str) -> None:
+        """Atomically hot-swap the active model pointer across provider and cognitive agents."""
+        logger.info("Hot-swapping active model pointer in NovaOrchestrator to '%s'", model_name)
+        if hasattr(self.provider, "set_model_name"):
+            self.provider.set_model_name(model_name)
+        elif hasattr(self.provider, "_model_name"):
+            self.provider._model_name = model_name
+
+        if hasattr(self.cognitive_coordinator, "model_provider"):
+            if hasattr(self.cognitive_coordinator.model_provider, "set_model_name"):
+                self.cognitive_coordinator.model_provider.set_model_name(model_name)
+
     async def shutdown(self) -> None:
         """Gracefully shut down runtime and release all resources."""
         if not self._running:

@@ -53,6 +53,11 @@ class OllamaProvider(ModelProvider):
     def model_name(self) -> str:
         return self._model_name
 
+    def set_model_name(self, model_name: str) -> None:
+        """Atomically update model name pointer without restarting client."""
+        logger.info("Updating OllamaProvider model_name pointer from '%s' to '%s'", self._model_name, model_name)
+        self._model_name = model_name
+
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
             self._client = httpx.AsyncClient(
