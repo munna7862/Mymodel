@@ -147,6 +147,27 @@ def build_parser() -> argparse.ArgumentParser:
     web_search.add_argument("--json", action="store_true", help="Output search and synthesis result as JSON")
     web_search.add_argument("--no-crawl", action="store_true", help="Disable recursive citation crawling")
 
+    # nova memory (graph / reconcile / export)
+    memory_p = subparsers.add_parser("memory", help="Authoritative Entity-Relation Knowledge Graph & Truth Maintenance")
+    memory_sub = memory_p.add_subparsers(dest="memory_action", help="Memory Knowledge Graph action")
+
+    mem_graph = memory_sub.add_parser("graph", help="Query and visualize entity-relation knowledge graph")
+    mem_graph.add_argument("--entity", type=str, default=None, help="Target center entity name to inspect")
+    mem_graph.add_argument("--hops", type=int, default=2, help="k-hop radius neighborhood distance")
+    mem_graph.add_argument("--format", choices=["ascii", "json", "graphml"], default="ascii", help="Output visualization format")
+    mem_graph.add_argument("--export", type=str, default=None, help="File path to save graph export")
+    mem_graph.add_argument("--db-path", type=str, default="data/memory/nova_memory.db", help="SQLite DB path")
+
+    mem_reconcile = memory_sub.add_parser("reconcile", help="Audit knowledge base and resolve belief contradictions")
+    mem_reconcile.add_argument("--dry-run", action="store_true", help="Preview contradictions without committing revisions")
+    mem_reconcile.add_argument("--db-path", type=str, default="data/memory/nova_memory.db", help="SQLite DB path")
+    mem_reconcile.add_argument("--json", action="store_true", help="Output reconciliation report as JSON")
+
+    mem_export = memory_sub.add_parser("export", help="Export full knowledge graph to JSON or GraphML")
+    mem_export.add_argument("--output", type=str, required=True, help="Destination output file path")
+    mem_export.add_argument("--format", choices=["json", "graphml"], default="json", help="Export file format")
+    mem_export.add_argument("--db-path", type=str, default="data/memory/nova_memory.db", help="SQLite DB path")
+
     return parser
 
 
@@ -552,6 +573,122 @@ async def run_web_command(args: argparse.Namespace) -> int:
         return 1
 
 
+async def run_memory_command(args: argparse.Namespace) -> int:
+    """Execute memory knowledge graph and truth maintenance subcommands."""
+    from nova.memory.knowledge_graph import KnowledgeGraphStore
+    from nova.memory.truth_maintenance import TruthMaintenanceEngine
+
+    db_path = getattr(args, "db_path", "data/memory/nova_memory.db")
+    action = getattr(args, "memory_action", None)
+
+    db_url = f"sqlite+aiosqlite:///{db_path}" if not str(db_path).startswith("sqlite") else str(db_path)
+    kg_store = KnowledgeGraphStore(db_url=db_url)
+    await kg_store.initialize()
+
+    try:
+        if action == "graph":
+            entity_name = getattr(args, "entity", None)
+            hops = getattr(args, "hops", 2)
+            fmt = getattr(args, "format", "ascii")
+            export_path = getattr(args, "export", None)
+
+            if entity_name:
+                subgraph = await kg_store.get_k_hop_neighborhood(entity_name=entity_name, max_hops=hops)
+                if fmt == "json":
+                    print(json.dumps(subgraph.model_dump(), indent=2, default=str))
+                else:
+                    print("=" * 80)
+                    print(f" KNOWLEDGE GRAPH SUBGRAPH: '{entity_name}' (Hops: {hops})")
+                    print(f" Total Entities: {len(subgraph.nodes)} | Total Relations: {len(subgraph.edges)}")
+                    print("-" * 80)
+                    if not subgraph.nodes:
+                        print(f"[!] No active entities found matching '{entity_name}'.")
+                    else:
+                        print("ENTITIES:")
+                        for n in subgraph.nodes:
+                            alias_str = f" (aliases: {', '.join(n.aliases)})" if n.aliases else ""
+                            print(f" * [{n.entity_type.upper()}] {n.name}{alias_str}")
+                        print("\nRELATIONS:")
+                        for e in subgraph.edges:
+                            print(f" * {e.subject_name} --({e.predicate}, conf: {e.confidence:.2f})--> {e.object_name}")
+                    print("=" * 80 + "\n")
+            else:
+                export_data = await kg_store.export_json()
+                if fmt == "json":
+                    print(json.dumps(export_data, indent=2, default=str))
+                else:
+                    print("=" * 80)
+                    print(" AUTHORITATIVE KNOWLEDGE GRAPH SUMMARY")
+                    print(f" Total Entities: {export_data['total_nodes']} | Total Relations: {export_data['total_edges']}")
+                    print("-" * 80)
+                    for edge in export_data["edges"][:25]:
+                        print(f" * {edge['subject']} --({edge.get('predicate', 'rel')})--> {edge['object']}")
+                    if len(export_data["edges"]) > 25:
+                        print(f" ... and {len(export_data['edges']) - 25} more relations.")
+                    print("=" * 80 + "\n")
+
+            if export_path:
+                if export_path.endswith(".graphml"):
+                    await kg_store.export_graphml(export_path)
+                else:
+                    out_data = await kg_store.export_json()
+                    Path(export_path).write_text(json.dumps(out_data, indent=2, default=str), encoding="utf-8")
+                print(f"[OK] Graph exported successfully to: {export_path}")
+
+            return 0
+
+        elif action == "reconcile":
+            dry_run = getattr(args, "dry_run", False)
+            as_json = getattr(args, "json", False)
+
+            tms = TruthMaintenanceEngine(kg_store=kg_store)
+            conflicts = await tms.reconcile_all(dry_run=dry_run)
+
+            if as_json:
+                out = {
+                    "dry_run": dry_run,
+                    "conflicts_detected": len(conflicts),
+                    "conflicts": [c.model_dump() for c in conflicts],
+                    "revisions_applied": len(tms.revision_logs),
+                }
+                print(json.dumps(out, indent=2, default=str))
+            else:
+                print("=" * 80)
+                mode_str = "DRY RUN AUDIT" if dry_run else "AUTOMATED BELIEF RECONCILIATION"
+                print(f" TRUTH MAINTENANCE SYSTEM: {mode_str}")
+                print(f" Conflicts Identified: {len(conflicts)}")
+                print("-" * 80)
+                if not conflicts:
+                    print("[OK] Knowledge Graph is completely coherent. Zero belief contradictions detected.")
+                else:
+                    for c in conflicts:
+                        print(f"[CONFLICT] Type: {c.conflict_type.value}")
+                        print(f"  Old Belief: {c.existing_relation.subject_name} --({c.existing_relation.predicate})--> {c.existing_relation.object_name} (conf: {c.existing_relation.confidence:.2f})")
+                        print(f"  New Fact:   {c.incoming_triplet.subject} --({c.incoming_triplet.predicate})--> {c.incoming_triplet.object} (conf: {c.incoming_triplet.confidence:.2f})")
+                        print(f"  Action:     {c.recommended_action.value} -> {c.explanation}\n")
+                print("=" * 80 + "\n")
+
+            return 0
+
+        elif action == "export":
+            out_path = Path(args.output)
+            fmt = getattr(args, "format", "json")
+            if fmt == "graphml" or str(out_path).endswith(".graphml"):
+                await kg_store.export_graphml(str(out_path))
+            else:
+                data = await kg_store.export_json()
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+            print(f"[OK] Exported Knowledge Graph to: {out_path}")
+            return 0
+
+        else:
+            print("Please specify a memory action: graph, reconcile, or export", file=sys.stderr)
+            return 1
+    finally:
+        await kg_store.close()
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """Main CLI entrypoint."""
     parser = build_parser()
@@ -571,6 +708,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return asyncio.run(run_chat_command(args))
     elif args.command == "web":
         return asyncio.run(run_web_command(args))
+    elif args.command == "memory":
+        return asyncio.run(run_memory_command(args))
     elif args.command == "serve":
         import uvicorn
         from nova.api.app import create_app
