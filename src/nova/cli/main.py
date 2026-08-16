@@ -212,6 +212,18 @@ def build_parser() -> argparse.ArgumentParser:
     canary_rollback.add_argument("--registry-dir", type=str, default="models/registry", help="Model registry path")
     canary_rollback.add_argument("--json", action="store_true", help="Output rollback event as JSON")
 
+    # nova plan <goal>
+    plan_p = subparsers.add_parser("plan", help="Autonomous ReAct multi-step tool planning and DAG execution")
+    plan_p.add_argument("goal", type=str, help="High-level goal or objective to decompose and execute")
+    plan_p.add_argument("--interactive", action="store_true", help="Prompt for interactive step approval before each tool execution")
+    plan_p.add_argument("--dry-run", action="store_true", help="Generate and visualize DAG plan without executing tools")
+    plan_p.add_argument("--max-steps", type=int, default=10, help="Maximum allowed plan steps")
+    plan_p.add_argument("--workspace-dir", type=str, default=".", help="Workspace directory to monitor and snapshot")
+    plan_p.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto", help="Model provider")
+    plan_p.add_argument("--model", type=str, default=None, help="Model name")
+    plan_p.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama server URL")
+    plan_p.add_argument("--json", action="store_true", help="Output plan or execution result as JSON")
+
     return parser
 
 
@@ -917,6 +929,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         return asyncio.run(run_training_command(args))
     elif args.command == "model":
         return asyncio.run(run_model_command(args))
+    elif args.command == "plan":
+        from nova.cli.plan_cmd import run_plan_command
+        provider = resolve_model_provider(args)
+        return asyncio.run(run_plan_command(args, provider=provider))
     elif args.command == "serve":
         import uvicorn
         from nova.api.app import create_app
