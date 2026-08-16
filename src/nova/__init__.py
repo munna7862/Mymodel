@@ -1,5 +1,3 @@
-"""Nova Agent Core & Cognitive Architecture Package."""
-
 from nova.orchestrator import (
     EventBus,
     EventType,
@@ -9,6 +7,13 @@ from nova.orchestrator import (
     NovaOrchestrator,
     ResearchMissionRunner,
     TelemetryEvent,
+)
+from nova.scraping import (
+    ContentCleanser,
+    SemanticTextChunker,
+    URLDocumentFetcher,
+    WebIngestionPipeline,
+    WebSecuritySanitizer,
 )
 from nova.ui import TerminalDashboard
 
@@ -24,4 +29,10 @@ __all__ = [
     "MissionResult",
     "MissionStatus",
     "TerminalDashboard",
+    "WebIngestionPipeline",
+    "URLDocumentFetcher",
+    "ContentCleanser",
+    "WebSecuritySanitizer",
+    "SemanticTextChunker",
 ]
+

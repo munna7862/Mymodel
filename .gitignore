@@ -22,7 +22,8 @@ scratch/
 .system_generated/
 
 # Local Model Weights & Adapters
-models/candidates/
+models/
+
 *.safetensors
 *.bin
 *.pt

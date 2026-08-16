@@ -105,7 +105,26 @@ def build_parser() -> argparse.ArgumentParser:
     serve_p.add_argument("--host", type=str, default="127.0.0.1")
     serve_p.add_argument("--port", type=int, default=8000)
 
+    # nova web (ingest / list)
+    web_p = subparsers.add_parser("web", help="Autonomous web scraping, cleansing & ingestion pipeline")
+    web_sub = web_p.add_subparsers(dest="web_action", help="Web ingestion action")
+
+    web_ingest = web_sub.add_parser("ingest", help="Scrape, sanitize, chunk, and index a webpage or arXiv paper")
+    web_ingest.add_argument("target", type=str, help="Target URL or arXiv topic/ID")
+    web_ingest.add_argument("--arxiv", action="store_true", help="Ingest from arXiv academic repository")
+    web_ingest.add_argument("--force", action="store_true", help="Force refresh even if content already indexed")
+    web_ingest.add_argument("--db-path", type=str, default="data/memory/nova_memory.db", help="SQLite memory DB path")
+    web_ingest.add_argument("--chunk-size", type=int, default=512, help="Token chunk size")
+    web_ingest.add_argument("--overlap", type=int, default=64, help="Token overlap size")
+    web_ingest.add_argument("--json", action="store_true", help="Output result as JSON")
+
+    web_list = web_sub.add_parser("list", help="List ingested web documents")
+    web_list.add_argument("--limit", type=int, default=20, help="Maximum documents to display")
+    web_list.add_argument("--db-path", type=str, default="data/memory/nova_memory.db", help="SQLite memory DB path")
+    web_list.add_argument("--json", action="store_true", help="Output documents list as JSON")
+
     return parser
+
 
 
 async def run_status_command(args: argparse.Namespace) -> int:
@@ -210,6 +229,84 @@ async def run_chat_command(args: argparse.Namespace) -> int:
     return 0
 
 
+async def run_web_command(args: argparse.Namespace) -> int:
+    """Execute web scraping and ingestion subcommand."""
+    from nova.scraping.pipeline import WebIngestionPipeline
+    from nova.scraping.chunker import SemanticTextChunker
+
+    action = getattr(args, "web_action", None)
+    db_path = getattr(args, "db_path", "data/memory/nova_memory.db")
+
+    if action == "ingest":
+        target = args.target
+        is_arxiv = getattr(args, "arxiv", False)
+        force = getattr(args, "force", False)
+        chunk_size = getattr(args, "chunk_size", 512)
+        overlap = getattr(args, "overlap", 64)
+        as_json = getattr(args, "json", False)
+
+        chunker = SemanticTextChunker(chunk_size_tokens=chunk_size, overlap_tokens=overlap)
+        pipeline = WebIngestionPipeline(db_path=db_path, chunker=chunker)
+        await pipeline.initialize()
+
+        if not as_json:
+            print(f"\n[NOVA] Ingesting {'arXiv paper' if is_arxiv else 'web document'}: '{target}'...")
+
+        if is_arxiv:
+            result = await pipeline.ingest_arxiv(target, force_refresh=force)
+        else:
+            result = await pipeline.ingest_url(target, force_refresh=force)
+
+        if as_json:
+            print(result.model_dump_json(indent=2))
+        else:
+            print("=" * 70)
+            print(f" WEB INGESTION REPORT: {result.document_id}")
+            print(f" Target URL / Topic: {result.url}")
+            print(f" Title:             {result.title or '(None)'}")
+            print(f" Status:            {result.status.value.upper()}")
+            print(f" Chunks Generated:  {result.chunks_count} ({result.total_tokens} total tokens)")
+            print(f" Risk Score:        {result.security_audit.risk_score:.2f} (Safe: {result.security_audit.is_safe})")
+            if result.security_audit.pii_redacted_count > 0:
+                print(f" PII Scrubbed:      {result.security_audit.pii_redacted_count} entities")
+            if result.security_audit.detected_patterns:
+                print(f" Injections Caught: {', '.join(result.security_audit.detected_patterns)}")
+            print(f" Execution Time:    {result.duration_seconds:.2f}s")
+            if result.error_message:
+                print(f" Notice/Error:      {result.error_message}")
+            print("=" * 70 + "\n")
+
+        return 0 if result.status.value in ("completed", "skipped") else 1
+
+    elif action == "list":
+        as_json = getattr(args, "json", False)
+        limit = getattr(args, "limit", 20)
+
+        pipeline = WebIngestionPipeline(db_path=db_path)
+        await pipeline.initialize()
+        docs = await pipeline.list_documents(limit=limit)
+
+        if as_json:
+            print(json.dumps(docs, indent=2))
+        else:
+            print(f"\nFound {len(docs)} ingested web documents in {db_path}:")
+            print("-" * 80)
+            print(f"{'TITLE':<35} | {'STATUS':<11} | {'CHARS':<8} | {'URL'}")
+            print("-" * 80)
+            for d in docs:
+                title = (d.get("title") or "Untitled")[:32]
+                status = (d.get("status") or "").upper()
+                chars = str(d.get("cleaned_char_count") or 0)
+                url = d.get("url") or ""
+                print(f"{title:<35} | {status:<11} | {chars:<8} | {url}")
+            print("-" * 80 + "\n")
+        return 0
+
+    else:
+        print("Please specify a web action: ingest or list", file=sys.stderr)
+        return 1
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """Main CLI entrypoint."""
     parser = build_parser()
@@ -227,6 +324,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return run_backup_command(args)
     elif args.command == "chat":
         return asyncio.run(run_chat_command(args))
+    elif args.command == "web":
+        return asyncio.run(run_web_command(args))
     elif args.command == "serve":
         import uvicorn
         from nova.api.app import create_app
@@ -240,3 +339,4 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
