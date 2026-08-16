@@ -202,31 +202,27 @@ class MultiDocumentResearchSynthesizer:
         if len(sources) < 2:
             return consensus
 
-        # Extract meaningful sentence assertions
-        sentences_by_source: Dict[int, List[str]] = {}
+        # Extract meaningful tokens per source (excluding common stop words)
+        stopwords = {"this", "that", "with", "from", "have", "more", "also", "into", "been", "which", "their", "will"}
+        token_sets: Dict[int, Set[str]] = {}
         for src in sources:
-            text = doc_texts.get(src.url, src.snippet)
-            raw_sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+', text) if len(s.strip()) > 25]
-            sentences_by_source[src.index] = raw_sents
+            text = (doc_texts.get(src.url) or src.snippet or "").lower()
+            words = set(w for w in re.findall(r'\b[a-z0-9_-]{3,}\b', text) if w not in stopwords)
+            token_sets[src.index] = words
 
-        # Compare entity overlap across sources
-        token_sets: Dict[int, Set[str]] = {
-            src.index: set(re.findall(r'\b[A-Za-z]{4,}\b', doc_texts.get(src.url, src.snippet).lower()))
-            for src in sources
-        }
-
-        # Find intersecting core topics
-        all_pairs = []
+        # Find overlapping topics across pairs
+        shared_indices: Set[int] = set()
         for i in range(len(sources)):
             for j in range(i + 1, len(sources)):
                 s1, s2 = sources[i], sources[j]
                 overlap = token_sets[s1.index] & token_sets[s2.index]
-                if len(overlap) >= 3:
-                    all_pairs.append((s1, s2, overlap))
+                if len(overlap) >= 2:
+                    shared_indices.add(s1.index)
+                    shared_indices.add(s2.index)
 
-        if all_pairs:
-            supporting_urls = [s.url for s in sources[:3]]
-            supporting_indices = [s.index for s in sources[:3]]
+        if shared_indices:
+            supporting_indices = sorted(list(shared_indices))
+            supporting_urls = [s.url for s in sources if s.index in supporting_indices]
             consensus.append(
                 ConsensusPoint(
                     statement=f"Multiple authoritative sources confirm the core architectural and factual framework of '{query.title()}'.",
@@ -249,14 +245,13 @@ class MultiDocumentResearchSynthesizer:
         if len(sources) < 2:
             return discrepancies
 
-        # Check for explicit conflict indicators (e.g. however, contrary, unlike, disputed, vs)
         conflict_keywords = {"however", "dispute", "unlike", "contrary", "diverge", "conflict", "alternative", "differs"}
 
         for i in range(len(sources)):
             for j in range(i + 1, len(sources)):
                 s1, s2 = sources[i], sources[j]
-                t1 = doc_texts.get(s1.url, s1.snippet).lower()
-                t2 = doc_texts.get(s2.url, s2.snippet).lower()
+                t1 = (doc_texts.get(s1.url) or s1.snippet or "").lower()
+                t2 = (doc_texts.get(s2.url) or s2.snippet or "").lower()
 
                 has_conflict_terms = any(kw in t1 or kw in t2 for kw in conflict_keywords)
                 if has_conflict_terms:

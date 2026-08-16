@@ -219,7 +219,7 @@ class RecursiveCitationCrawler:
 
         # 3. DOI references
         for match in self.DOI_PATTERN.finditer(markdown_text):
-            doi_val = match.group(1).strip()
+            doi_val = match.group(1).strip().rstrip(".,;:)]}")
             doi_url = f"https://doi.org/{doi_val}"
             if self.is_ssrf_safe_url(doi_url) and doi_url not in seen_targets and doi_url != base_url:
                 seen_targets.add(doi_url)
@@ -227,7 +227,7 @@ class RecursiveCitationCrawler:
 
         # 4. arXiv references
         for match in self.ARXIV_PATTERN.finditer(markdown_text):
-            arxiv_val = match.group(1).strip()
+            arxiv_val = match.group(1).strip().rstrip(".,;:)]}")
             arxiv_url = f"https://arxiv.org/abs/{arxiv_val}"
             if self.is_ssrf_safe_url(arxiv_url) and arxiv_url not in seen_targets and arxiv_url != base_url:
                 seen_targets.add(arxiv_url)
@@ -310,19 +310,23 @@ class RecursiveCitationCrawler:
                         raw_content=seed_content,
                         content_type="text/markdown",
                     )
-                    cleaned = self.cleanser.clean_markdown(seed_content, url=seed_url, title="Seed Document")
+                    cleaned = self.cleanser.clean_document(scraped_doc)
                     audit = self.sanitizer.audit_content(cleaned.plain_text)
                     ingest_status = IngestionStatus.COMPLETED if audit.is_safe else IngestionStatus.QUARANTINED
                 else:
                     ingest_res: IngestionResult = await self.pipeline.ingest_url(current_url)
                     ingest_status = ingest_res.status
                     audit = ingest_res.security_audit
-                    # Fetch cleaned plain text from storage or pipeline if completed
-                    cleaned = self.cleanser.clean_markdown(
-                        markdown_text=audit.sanitized_text or "",
+                    # Create ScrapedDocument from sanitized text
+                    doc_for_clean = ScrapedDocument(
                         url=current_url,
-                        title=ingest_res.title,
+                        status_code=200,
+                        raw_content=audit.sanitized_text or "",
+                        content_type="text/markdown",
                     )
+                    cleaned = self.cleanser.clean_document(doc_for_clean)
+                    if ingest_res.title and not cleaned.title:
+                        cleaned.title = ingest_res.title
 
                 node = CitationNode(
                     url=current_url,
