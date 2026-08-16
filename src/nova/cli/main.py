@@ -105,6 +105,17 @@ def build_parser() -> argparse.ArgumentParser:
     serve_p.add_argument("--host", type=str, default="127.0.0.1")
     serve_p.add_argument("--port", type=int, default=8000)
 
+    # nova dashboard / nova ui
+    for cmd_name in ["dashboard", "ui"]:
+        dash_p = subparsers.add_parser(cmd_name, help="Launch modern Web GUI Dashboard & Telemetry Visualizer")
+        dash_p.add_argument("--host", type=str, default="127.0.0.1", help="Host binding address")
+        dash_p.add_argument("--port", type=int, default=8000, help="Port to listen on")
+        dash_p.add_argument("--no-browser", action="store_true", help="Do not automatically open web browser")
+        dash_p.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto", help="Model provider")
+        dash_p.add_argument("--model", type=str, default=None, help="Model name")
+        dash_p.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama server URL")
+
+
     # nova web (ingest / list)
     web_p = subparsers.add_parser("web", help="Autonomous web scraping, cleansing & ingestion pipeline")
     web_sub = web_p.add_subparsers(dest="web_action", help="Web ingestion action")
@@ -939,9 +950,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         app = create_app()
         uvicorn.run(app, host=args.host, port=args.port)
         return 0
+    elif args.command in ("dashboard", "ui"):
+        from nova.cli.dashboard_cmd import handle_dashboard_command
+        return handle_dashboard_command(args)
     else:
         parser.print_help()
         return 1
+
 
 
 if __name__ == "__main__":

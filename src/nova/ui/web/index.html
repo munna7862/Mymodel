@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Project NOVA | Cognitive Agent Dashboard & Telemetry Visualizer</title>
+  <meta name="description" content="Real-time web command center and telemetry visualizer for Project NOVA 2.0 cognitive agent.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/dashboard.css">
+</head>
+<body>
+
+  <!-- Top App Header -->
+  <header class="dashboard-header" id="dashboard-header">
+    <div class="brand-section">
+      <div class="brand-logo" id="brand-logo">N</div>
+      <span class="brand-title">NOVA COGNITIVE COMMAND</span>
+      <span class="brand-badge" id="agent-version-badge">v2.0</span>
+    </div>
+
+    <div class="header-status-bar">
+      <div class="status-indicator">
+        <span class="status-dot" id="ws-status-dot"></span>
+        <span id="ws-status-text">Connecting...</span>
+      </div>
+      <div class="stat-pill" id="stat-model-pill">
+        <span>Model:</span>
+        <strong id="active-model-name">dolphin3.0-3b</strong>
+      </div>
+      <div class="stat-pill" id="stat-uptime-pill">
+        <span>Uptime:</span>
+        <strong id="server-uptime-val">0s</strong>
+      </div>
+      <div class="stat-pill" id="stat-latency-pill">
+        <span>Ping:</span>
+        <strong id="ws-latency-val">-- ms</strong>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container with Sidebar Navigation -->
+  <div class="app-container">
+    <aside class="app-sidebar" id="app-sidebar">
+      <nav style="display: flex; flex-direction: column; gap: 0.5rem;">
+        <a class="nav-item active" data-tab="tab-stream" id="nav-tab-stream">
+          <span class="nav-icon">⚡</span>
+          <span>Cognitive Stream</span>
+          <span class="nav-badge" id="stream-event-count">0</span>
+        </a>
+        <a class="nav-item" data-tab="tab-graph" id="nav-tab-graph">
+          <span class="nav-icon">🧠</span>
+          <span>Knowledge Graph</span>
+          <span class="nav-badge" id="graph-node-count">11</span>
+        </a>
+        <a class="nav-item" data-tab="tab-telemetry" id="nav-tab-telemetry">
+          <span class="nav-icon">📊</span>
+          <span>Hardware & Loss</span>
+        </a>
+        <a class="nav-item" data-tab="tab-missions" id="nav-tab-missions">
+          <span class="nav-icon">🚀</span>
+          <span>Mission Control</span>
+        </a>
+        <a class="nav-item" data-tab="tab-chat" id="nav-tab-chat">
+          <span class="nav-icon">💬</span>
+          <span>Agent Chat</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div>Project NOVA 2.0</div>
+        <div>FastAPI &amp; PyTorch Engine</div>
+      </div>
+    </aside>
+
+    <!-- Main Viewport Area -->
+    <main class="main-content" id="main-content">
+
+      <!-- View 1: Real-Time Cognitive Stream -->
+      <section class="tab-view active" id="tab-stream">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">⚡ Live Cognitive Stream</h1>
+            <p class="view-subtitle">Real-time thought loops, metacognitive critiques, dream simulations, and verification traces</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-secondary" id="btn-stream-autoscroll">Auto-scroll: ON</button>
+            <button class="btn btn-secondary" id="btn-stream-clear">Clear Stream</button>
+            <button class="btn btn-primary" id="btn-stream-simulate">Simulate Event</button>
+          </div>
+        </div>
+
+        <div class="filter-bar" id="stream-filter-bar">
+          <button class="filter-pill active" data-filter="all" id="filter-all">All Events</button>
+          <button class="filter-pill" data-filter="thought" id="filter-thought">Thoughts</button>
+          <button class="filter-pill" data-filter="critique" id="filter-critique">Critiques</button>
+          <button class="filter-pill" data-filter="dream" id="filter-dream">Dreams</button>
+          <button class="filter-pill" data-filter="verification" id="filter-verification">Verifications</button>
+          <button class="filter-pill" data-filter="mission" id="filter-mission">Missions</button>
+        </div>
+
+        <div class="glass-panel stream-container">
+          <div class="stream-feed" id="stream-feed">
+            <!-- Dynamic stream event cards inserted here -->
+          </div>
+        </div>
+      </section>
+
+      <!-- View 2: 2D Cognitive Knowledge Graph & Memory Explorer -->
+      <section class="tab-view" id="tab-graph">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">🧠 Cognitive Knowledge Graph &amp; Memory Explorer</h1>
+            <p class="view-subtitle">Interactive 2D force-directed semantic network and epistemic memory cluster inspector</p>
+          </div>
+          <div class="view-actions">
+            <input type="text" class="form-input" id="input-graph-search" placeholder="Search entities or relations..." style="width: 220px;">
+            <button class="btn btn-secondary" id="btn-graph-reset">Reset View</button>
+            <button class="btn btn-primary" id="btn-graph-refresh">Refresh Graph</button>
+          </div>
+        </div>
+
+        <div class="graph-viewport" id="graph-viewport">
+          <canvas id="graph-canvas"></canvas>
+
+          <div class="graph-controls">
+            <button class="graph-btn" id="btn-graph-zoom-in" title="Zoom In">+</button>
+            <button class="graph-btn" id="btn-graph-zoom-out" title="Zoom Out">−</button>
+            <button class="graph-btn" id="btn-graph-fit" title="Fit to Screen">⛶</button>
+          </div>
+
+          <div class="graph-legend" id="graph-legend">
+            <div class="legend-item"><span class="legend-color" style="background: #38bdf8;"></span><span>Agent / System</span></div>
+            <div class="legend-item"><span class="legend-color" style="background: #a855f7;"></span><span>Metacognition / Memory</span></div>
+            <div class="legend-item"><span class="legend-color" style="background: #10b981;"></span><span>Security / Guards</span></div>
+            <div class="legend-item"><span class="legend-color" style="background: #f59e0b;"></span><span>Learning / Tools</span></div>
+          </div>
+
+          <!-- Inspector Modal -->
+          <div class="inspector-modal" id="node-inspector-modal">
+            <div class="inspector-header">
+              <span class="inspector-title" id="inspector-node-label">Entity Name</span>
+              <button class="inspector-close" id="btn-close-inspector">&times;</button>
+            </div>
+            <div class="inspector-row">
+              <span class="inspector-label">Type:</span>
+              <span class="inspector-val" id="inspector-node-type">concept</span>
+            </div>
+            <div class="inspector-row">
+              <span class="inspector-label">Confidence:</span>
+              <span class="inspector-val" id="inspector-node-confidence">100%</span>
+            </div>
+            <div class="inspector-row">
+              <span class="inspector-label">Entity ID:</span>
+              <span class="inspector-val" id="inspector-node-id">nova_core</span>
+            </div>
+            <div style="margin-top: 0.75rem;">
+              <span class="inspector-label">Attributes:</span>
+              <div id="inspector-node-attrs" style="font-size: 0.75rem; font-family: var(--font-mono); margin-top: 0.25rem; color: var(--text-secondary); background: rgba(0,0,0,0.3); padding: 0.5rem; border-radius: 4px;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 3: Hardware Telemetry & Loss Curves -->
+      <section class="tab-view" id="tab-telemetry">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">📊 Hardware Telemetry &amp; Training Loss Curves</h1>
+            <p class="view-subtitle">Real-time NVIDIA RTX 3050 VRAM monitoring, system thermals, and QLoRA / DPO convergence curves</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-primary" id="btn-telemetry-refresh">Poll Telemetry</button>
+          </div>
+        </div>
+
+        <!-- Telemetry Gauges Grid -->
+        <div class="telemetry-grid">
+          <!-- VRAM Dial -->
+          <div class="glass-panel gauge-card">
+            <div class="gauge-header">
+              <span class="gauge-title">RTX 3050 VRAM</span>
+              <span class="category-tag" id="vram-device-badge">CUDA 6GB</span>
+            </div>
+            <div class="gauge-ring-container">
+              <svg class="gauge-svg" viewBox="0 0 120 120">
+                <circle class="gauge-bg-circle" cx="60" cy="60" r="54"></circle>
+                <circle class="gauge-progress-circle" id="vram-progress-circle" cx="60" cy="60" r="54"></circle>
+              </svg>
+              <div class="gauge-value-text" id="vram-val-text">0%</div>
+            </div>
+            <div class="gauge-subtext" id="vram-subtext">0 MB / 6144 MB</div>
+          </div>
+
+          <!-- GPU Temp Dial -->
+          <div class="glass-panel gauge-card">
+            <div class="gauge-header">
+              <span class="gauge-title">GPU Temperature</span>
+              <span class="category-tag" style="background: rgba(16, 185, 129, 0.15); color: #10b981;" id="temp-status-badge">OPTIMAL</span>
+            </div>
+            <div class="gauge-ring-container">
+              <svg class="gauge-svg" viewBox="0 0 120 120">
+                <circle class="gauge-bg-circle" cx="60" cy="60" r="54"></circle>
+                <circle class="gauge-progress-circle" id="temp-progress-circle" style="stroke: #f59e0b;" cx="60" cy="60" r="54"></circle>
+              </svg>
+              <div class="gauge-value-text" id="temp-val-text">48°C</div>
+            </div>
+            <div class="gauge-subtext">Thermal Guard Limit: 82°C</div>
+          </div>
+
+          <!-- System RAM Dial -->
+          <div class="glass-panel gauge-card">
+            <div class="gauge-header">
+              <span class="gauge-title">Host RAM Usage</span>
+              <span class="category-tag">System</span>
+            </div>
+            <div class="gauge-ring-container">
+              <svg class="gauge-svg" viewBox="0 0 120 120">
+                <circle class="gauge-bg-circle" cx="60" cy="60" r="54"></circle>
+                <circle class="gauge-progress-circle" id="ram-progress-circle" style="stroke: #a855f7;" cx="60" cy="60" r="54"></circle>
+              </svg>
+              <div class="gauge-value-text" id="ram-val-text">46%</div>
+            </div>
+            <div class="gauge-subtext" id="ram-subtext">7.4 GB / 16.0 GB</div>
+          </div>
+
+          <!-- Host CPU Dial -->
+          <div class="glass-panel gauge-card">
+            <div class="gauge-header">
+              <span class="gauge-title">CPU Utilization</span>
+              <span class="category-tag">Cores</span>
+            </div>
+            <div class="gauge-ring-container">
+              <svg class="gauge-svg" viewBox="0 0 120 120">
+                <circle class="gauge-bg-circle" cx="60" cy="60" r="54"></circle>
+                <circle class="gauge-progress-circle" id="cpu-progress-circle" style="stroke: #38bdf8;" cx="60" cy="60" r="54"></circle>
+              </svg>
+              <div class="gauge-value-text" id="cpu-val-text">14%</div>
+            </div>
+            <div class="gauge-subtext">Multi-threaded scheduler</div>
+          </div>
+        </div>
+
+        <!-- Training Loss Interactive Chart -->
+        <div class="glass-panel chart-container">
+          <div class="chart-header">
+            <div>
+              <span style="font-size: 1.05rem; font-weight: 700;">QLoRA 4-bit &amp; DPO Training Loss History</span>
+              <span style="font-size: 0.8rem; color: var(--text-muted); margin-left: 0.75rem;" id="training-run-info">Run: run-qlora-dpo-latest</span>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--text-secondary); display: flex; gap: 1rem;">
+              <span>● <span style="color: #38bdf8;">Training Loss</span></span>
+              <span>● <span style="color: #a855f7;">Validation Perplexity</span></span>
+            </div>
+          </div>
+          <canvas id="training-chart-canvas"></canvas>
+        </div>
+      </section>
+
+      <!-- View 4: Mission Command Center -->
+      <section class="tab-view" id="tab-missions">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">🚀 Autonomous Mission Command Center</h1>
+            <p class="view-subtitle">Deconstruct high-level research investigations into autonomous ReAct DAG execution plans</p>
+          </div>
+        </div>
+
+        <div class="mission-layout">
+          <!-- Mission Input Panel -->
+          <div class="glass-panel mission-form">
+            <h2 style="font-size: 1.1rem; font-weight: 700;">Launch Research Mission</h2>
+            <div class="form-group">
+              <label class="form-label" for="mission-goal-input">Research Goal / Investigation Query:</label>
+              <textarea class="form-textarea" id="mission-goal-input" placeholder="e.g. Investigate latest transformer scaling laws and synthesize benchmarks..."></textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="mission-max-steps">Max Execution Steps:</label>
+              <input type="number" class="form-input" id="mission-max-steps" value="4" min="1" max="20">
+            </div>
+            <div style="display: flex; gap: 0.5rem;">
+              <button class="btn btn-primary" id="btn-launch-mission" style="flex: 1;">Launch Mission</button>
+              <button class="btn btn-danger" id="btn-stop-mission" style="display: none;">Abort</button>
+            </div>
+
+            <div style="margin-top: 1rem; border-top: 1px solid var(--border-glass); padding-top: 1rem;">
+              <h3 style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.5rem;">Recent Mission Runs</h3>
+              <div id="mission-history-list" style="display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.8rem;"></div>
+            </div>
+          </div>
+
+          <!-- Live Mission DAG Execution View -->
+          <div class="glass-panel" style="padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <span style="font-size: 1.05rem; font-weight: 700;" id="active-mission-title">Active Mission DAG Pipeline</span>
+                <span class="category-tag" id="active-mission-status" style="margin-left: 0.5rem;">READY</span>
+              </div>
+              <span style="font-size: 0.8rem; font-family: var(--font-mono); color: var(--text-muted);" id="active-mission-id">--</span>
+            </div>
+
+            <div class="dag-step-list" id="dag-step-list">
+              <div style="text-align: center; padding: 2rem; color: var(--text-muted);">No active mission running. Launch a new mission from the left panel.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 5: Interactive Chat Console -->
+      <section class="tab-view" id="tab-chat">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">💬 Interactive Agent Chat &amp; Introspection</h1>
+            <p class="view-subtitle">Direct WebSocket token streaming conversation with full identity principles and reasoning trace</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-secondary" id="btn-chat-clear">Clear Conversation</button>
+          </div>
+        </div>
+
+        <div class="glass-panel chat-container">
+          <div class="chat-history" id="chat-history">
+            <div class="chat-msg assistant">
+              <strong>Nova:</strong> Greetings. I am Nova, your local autonomous cognitive research agent. How can I assist your investigation today?
+            </div>
+          </div>
+
+          <div class="chat-input-row">
+            <input type="text" class="form-input" id="chat-input-box" placeholder="Ask Nova a question or type a command..." style="flex: 1;">
+            <button class="btn btn-primary" id="btn-chat-send">Send</button>
+            <button class="btn btn-danger" id="btn-chat-abort" style="display: none;">Abort</button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Global Toast Notifications -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- JavaScript Modules -->
+  <script type="module" src="/static/js/websocket_client.js"></script>
+  <script type="module" src="/static/js/cognitive_stream.js"></script>
+  <script type="module" src="/static/js/knowledge_graph.js"></script>
+  <script type="module" src="/static/js/telemetry.js"></script>
+  <script type="module" src="/static/js/mission_control.js"></script>
+  <script type="module" src="/static/js/chat_console.js"></script>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

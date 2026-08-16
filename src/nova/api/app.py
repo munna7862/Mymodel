@@ -169,8 +169,37 @@ def create_app(
     app.include_router(router)
     app.include_router(ws_router)
 
+    # Direct top-level WebSocket /ws/live route
+    from nova.api.websocket import websocket_live_endpoint
+    app.add_api_websocket_route("/ws/live", websocket_live_endpoint)
+
+    # Static file mounting & SPA Web GUI Dashboard routing
+    from pathlib import Path
+    from fastapi.responses import FileResponse, HTMLResponse
+    from fastapi.staticfiles import StaticFiles
+
+    web_dir = Path(__file__).resolve().parent.parent / "ui" / "web"
+    if web_dir.exists():
+        app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")
+
+        @app.get("/dashboard", include_in_schema=False)
+        @app.get("/dashboard/{full_path:path}", include_in_schema=False)
+        async def serve_dashboard(full_path: str = "") -> FileResponse:
+            index_file = web_dir / "index.html"
+            if index_file.exists():
+                return FileResponse(str(index_file), media_type="text/html")
+            return HTMLResponse("<h1>Nova Dashboard is initializing...</h1>", status_code=200)
+
+        @app.get("/", include_in_schema=False)
+        async def serve_root() -> FileResponse:
+            index_file = web_dir / "index.html"
+            if index_file.exists():
+                return FileResponse(str(index_file), media_type="text/html")
+            return HTMLResponse("<h1>Project NOVA Cognitive Agent API</h1><p>Visit <a href='/docs'>/docs</a> or <a href='/dashboard'>/dashboard</a></p>", status_code=200)
+
     return app
 
 
 # Default app instance
 app = create_app()
+
