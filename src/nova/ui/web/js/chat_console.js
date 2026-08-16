@@ -1,6 +1,6 @@
 /**
  * Project NOVA 2.0 - Interactive Agent Chat Console
- * Handles token-by-token WebSocket chat streaming with latency timing and cancellation.
+ * Handles multi-turn conversational history and token-by-token WebSocket chat streaming.
  */
 
 import { NovaWebSocketClient } from "./websocket_client.js";
@@ -16,7 +16,11 @@ export class AgentChatConsole {
 
     this.wsClient = new NovaWebSocketClient("/api/v1/ws/chat");
     this.currentResponseEl = null;
+    this.currentBubbleEl = null;
     this.isStreaming = false;
+    this.streamWatchdog = null;
+    this.lastSentMessage = "";
+    this.conversationHistory = []; // Multi-turn history buffer: [{role: "user"|"assistant", content: "..."}]
 
     this._bindEvents();
     this.wsClient.connect();
@@ -42,6 +46,7 @@ export class AgentChatConsole {
 
     if (this.btnClear) {
       this.btnClear.addEventListener("click", () => {
+        this.conversationHistory = [];
         if (this.historyEl) {
           this.historyEl.innerHTML = `
             <div class="chat-msg assistant">
@@ -64,14 +69,20 @@ export class AgentChatConsole {
     this.wsClient.on("done", (data) => {
       this._clearStreamWatchdog();
       const responseEl = this.currentResponseEl;
-      if (data.metadata && responseEl && responseEl.parentElement) {
-        const meta = document.createElement("div");
-        meta.style.fontSize = "0.75rem";
-        meta.style.color = "var(--text-muted)";
-        meta.style.marginTop = "0.3rem";
-        meta.style.fontFamily = "var(--font-mono)";
-        meta.textContent = `${data.metadata.total_tokens || 0} tokens · ${data.metadata.elapsed_ms || 0}ms · ${data.metadata.model || "dolphin3.0"}`;
-        responseEl.parentElement.appendChild(meta);
+      if (responseEl) {
+        const fullText = responseEl.textContent || "";
+        if (fullText) {
+          this.conversationHistory.push({ role: "assistant", content: fullText });
+        }
+        if (data.metadata && responseEl.parentElement) {
+          const meta = document.createElement("div");
+          meta.style.fontSize = "0.75rem";
+          meta.style.color = "var(--text-muted)";
+          meta.style.marginTop = "0.3rem";
+          meta.style.fontFamily = "var(--font-mono)";
+          meta.textContent = `${data.metadata.total_tokens || 0} tokens · ${data.metadata.elapsed_ms || 0}ms · ${data.metadata.model || "dolphin3.0"}`;
+          responseEl.parentElement.appendChild(meta);
+        }
       }
       this._finishStreaming();
     });
@@ -80,6 +91,8 @@ export class AgentChatConsole {
       this._clearStreamWatchdog();
       if (this.currentResponseEl) {
         this.currentResponseEl.textContent += " [Generation Aborted]";
+        const fullText = this.currentResponseEl.textContent || "";
+        this.conversationHistory.push({ role: "assistant", content: fullText });
       }
       this._finishStreaming();
     });
@@ -108,8 +121,13 @@ export class AgentChatConsole {
     this.isStreaming = false;
     this.lastSentMessage = text;
 
+    // Capture history before appending current user message
+    const historyPayload = this.conversationHistory.slice(-12);
+
+    // Append to UI and history buffer
     this.inputBox.value = "";
     this._appendMessage("user", text);
+    this.conversationHistory.push({ role: "user", content: text });
 
     // Create container for assistant answer
     const assistantBubble = this._appendMessage("assistant", "");
@@ -123,13 +141,14 @@ export class AgentChatConsole {
     // Set watchdog timer for 12 seconds
     this._setStreamWatchdog(text, responseEl, assistantBubble);
 
-    // Attempt WebSocket send if ready
+    // Attempt WebSocket send with conversation history
     let sent = false;
     if (this.wsClient.socket && this.wsClient.socket.readyState === WebSocket.OPEN) {
       try {
         sent = this.wsClient.send({
           action: "chat",
           message: text,
+          history: historyPayload,
         });
       } catch (e) {
         sent = false;
@@ -139,7 +158,7 @@ export class AgentChatConsole {
     if (!sent) {
       console.log("[Chat] WebSocket not open; executing direct HTTP POST.");
       this._clearStreamWatchdog();
-      await this._fallbackHttpChat(text, responseEl, assistantBubble);
+      await this._fallbackHttpChat(text, responseEl, assistantBubble, historyPayload);
     }
   }
 
@@ -148,7 +167,7 @@ export class AgentChatConsole {
     this.streamWatchdog = setTimeout(async () => {
       if (this.isStreaming && responseEl && !responseEl.textContent) {
         console.warn("[Chat] WebSocket stream watchdog timed out; executing fallback HTTP POST.");
-        await this._fallbackHttpChat(text, responseEl, bubbleEl);
+        await this._fallbackHttpChat(text, responseEl, bubbleEl, this.conversationHistory.slice(0, -1));
       }
     }, 10000);
   }
@@ -160,14 +179,15 @@ export class AgentChatConsole {
     }
   }
 
-  async _fallbackHttpChat(text, targetEl = null, parentEl = null) {
+  async _fallbackHttpChat(text, targetEl = null, parentEl = null, historyPayload = null) {
     const el = targetEl || this.currentResponseEl;
     const parent = parentEl || (el ? el.parentElement : null);
+    const history = historyPayload || this.conversationHistory.slice(0, -1);
     try {
       const res = await fetch("/api/v1/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, stream: false }),
+        body: JSON.stringify({ message: text, history: history, stream: false }),
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -176,6 +196,7 @@ export class AgentChatConsole {
       const data = await res.json();
       if (el) {
         el.textContent = data.response || "No response received.";
+        this.conversationHistory.push({ role: "assistant", content: data.response || "" });
       }
       if (parent && data.usage) {
         const meta = document.createElement("div");
