@@ -60,6 +60,9 @@ Phase 12 → Capability-Based Tools + Future Embodiment Interfaces
 | 17 | 10 | Registry & Promotion | Immutable champion reference, candidate registry, canary/shadow validation, promotion pointer, rollback |
 | 18 | 11 | Self-Improvement | Proposal engine, prompt/retrieval experiments, isolated code candidates, protected evaluation, approval tiers |
 | 19 | 12 | Tools & Embodiment | Default-deny capabilities, filesystem/test/shell tools, optional network tools, audit logging, future interfaces |
+| 20 | 13 | Orchestrator & Missions | Unified orchestrator, research missions, telemetry streaming, CLI suite, backup/restore |
+| 21 | 14 | Web Ingestion & Cleansing | Asynchronous web crawler, boilerplate cleaner, prompt-injection defense, SQLite knowledge indexing |
+| 22 | 14 | Web Q&A & QLoRA Fine-Tuning | Instruction pair synthesizer, mixture governor, 4-bit QLoRA web training, unified CLI workflow |
 
 ## Sprint Plan Files
 
@@ -84,6 +87,9 @@ sprint_16_phase_10_evaluation_benchmark_suite.md
 sprint_17_phase_10_model_registry_promotion_rollback.md
 sprint_18_phase_11_controlled_self_improvement.md
 sprint_19_phase_12_sandboxed_tools_and_embodiment.md
+sprint_20_phase_13_orchestrator_and_dashboard.md
+sprint_21_phase_14_web_ingestion_and_cleansing.md
+sprint_22_phase_14_web_qa_synthesis_and_qlora_training.md
 ```
 
 ## Model Strategy

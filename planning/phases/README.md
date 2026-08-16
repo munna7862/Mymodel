@@ -40,6 +40,10 @@ Phase 10 Evaluation + Promotion + Rollback
 Phase 11 Controlled Self-Improvement
    ↓
 Phase 12 Sandboxed Tools + Embodiment Interfaces
+   ↓
+Phase 13 Production Orchestrator & Live Dashboard
+   ↓
+Phase 14 Internet & Web Ingestion Training Pipeline
 ```
 
 # Phase Index
@@ -59,6 +63,8 @@ Phase 12 Sandboxed Tools + Embodiment Interfaces
 | 10 | Evaluation | 16-17 | Champion/candidate lifecycle |
 | 11 | Self-Improvement | 18 | Controlled system optimization |
 | 12 | Tools & Embodiment | 19 | Audited capabilities + future interfaces |
+| 13 | Production Orchestrator | 20 | Unified runtime, research missions, dashboard & CLI |
+| 14 | Web Ingestion & Training | 21-22 | Autonomous web crawling, Q&A synthesis & 4-bit QLoRA web training |
 
 # Non-Negotiable Engineering Rules
 
