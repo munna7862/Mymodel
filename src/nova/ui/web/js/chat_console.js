@@ -54,6 +54,7 @@ export class AgentChatConsole {
 
     // Handle WebSocket token events
     this.wsClient.on("token", (data) => {
+      this._clearStreamWatchdog();
       if (this.currentResponseEl && data.delta !== undefined && data.delta !== null) {
         this.currentResponseEl.textContent += data.delta;
         if (this.historyEl) this.historyEl.scrollTop = this.historyEl.scrollHeight;
@@ -61,6 +62,7 @@ export class AgentChatConsole {
     });
 
     this.wsClient.on("done", (data) => {
+      this._clearStreamWatchdog();
       const responseEl = this.currentResponseEl;
       if (data.metadata && responseEl && responseEl.parentElement) {
         const meta = document.createElement("div");
@@ -75,22 +77,36 @@ export class AgentChatConsole {
     });
 
     this.wsClient.on("aborted", () => {
+      this._clearStreamWatchdog();
       if (this.currentResponseEl) {
         this.currentResponseEl.textContent += " [Generation Aborted]";
       }
       this._finishStreaming();
     });
 
-    this.wsClient.on("error", (err) => {
-      this.showToast(err.message || "Chat stream error.", "error");
-      this._finishStreaming();
+    this.wsClient.on("error", async (err) => {
+      this._clearStreamWatchdog();
+      const targetEl = this.currentResponseEl;
+      const targetBubble = this.currentBubbleEl;
+      const lastText = this.lastSentMessage;
+
+      if (this.isStreaming && targetEl && !targetEl.textContent && lastText) {
+        console.warn("[Chat] WebSocket error; triggering HTTP POST fallback...");
+        await this._fallbackHttpChat(lastText, targetEl, targetBubble);
+      } else {
+        this._finishStreaming();
+      }
     });
   }
 
   async sendMessage() {
     if (!this.inputBox) return;
     const text = this.inputBox.value.trim();
-    if (!text || this.isStreaming) return;
+    if (!text) return;
+
+    // Reset stream state if previous was stuck
+    this.isStreaming = false;
+    this.lastSentMessage = text;
 
     this.inputBox.value = "";
     this._appendMessage("user", text);
@@ -99,22 +115,48 @@ export class AgentChatConsole {
     const assistantBubble = this._appendMessage("assistant", "");
     const responseEl = assistantBubble.querySelector(".msg-content");
     this.currentResponseEl = responseEl;
+    this.currentBubbleEl = assistantBubble;
     this.isStreaming = true;
 
     if (this.btnAbort) this.btnAbort.style.display = "inline-flex";
 
+    // Set watchdog timer for 12 seconds
+    this._setStreamWatchdog(text, responseEl, assistantBubble);
+
     // Attempt WebSocket send if ready
     let sent = false;
     if (this.wsClient.socket && this.wsClient.socket.readyState === WebSocket.OPEN) {
-      sent = this.wsClient.send({
-        action: "chat",
-        message: text,
-      });
+      try {
+        sent = this.wsClient.send({
+          action: "chat",
+          message: text,
+        });
+      } catch (e) {
+        sent = false;
+      }
     }
 
     if (!sent) {
-      // Direct REST fallback
+      console.log("[Chat] WebSocket not open; executing direct HTTP POST.");
+      this._clearStreamWatchdog();
       await this._fallbackHttpChat(text, responseEl, assistantBubble);
+    }
+  }
+
+  _setStreamWatchdog(text, responseEl, bubbleEl) {
+    this._clearStreamWatchdog();
+    this.streamWatchdog = setTimeout(async () => {
+      if (this.isStreaming && responseEl && !responseEl.textContent) {
+        console.warn("[Chat] WebSocket stream watchdog timed out; executing fallback HTTP POST.");
+        await this._fallbackHttpChat(text, responseEl, bubbleEl);
+      }
+    }, 10000);
+  }
+
+  _clearStreamWatchdog() {
+    if (this.streamWatchdog) {
+      clearTimeout(this.streamWatchdog);
+      this.streamWatchdog = null;
     }
   }
 
@@ -156,14 +198,17 @@ export class AgentChatConsole {
 
   abortGeneration() {
     if (!this.isStreaming) return;
+    this._clearStreamWatchdog();
     this.wsClient.send({ action: "abort" });
     this._finishStreaming();
   }
 
   _finishStreaming() {
+    this._clearStreamWatchdog();
     this.isStreaming = false;
     if (this.btnAbort) this.btnAbort.style.display = "none";
     this.currentResponseEl = null;
+    this.currentBubbleEl = null;
   }
 
   _appendMessage(role, text) {
