@@ -77,7 +77,7 @@ class WebQLoRATrainingPipeline:
         registry: Optional[CandidateAdapterRegistry] = None,
     ) -> None:
         self.config = config or WebTrainingConfig()
-        self.registry = registry or CandidateAdapterRegistry(candidates_dir=self.config.output_dir)
+        self.registry = registry or CandidateAdapterRegistry(base_dir=self.config.output_dir)
 
     def _prepare_training_data(self, dataset: CuratedWebDataset) -> List[Dict[str, str]]:
         """Extract training samples formatted for the tokenizer / trainer."""
@@ -157,26 +157,30 @@ class WebQLoRATrainingPipeline:
         benchmark_passed = benchmark_score >= self.config.min_benchmark_score
 
         # 4. Register in CandidateAdapterRegistry
-        metadata = CandidateMetadata(
+        manifest_data = {
+            "total_steps": total_steps,
+            "initial_loss": initial_loss,
+            "final_loss": final_loss,
+            "peak_vram_mb": peak_vram_mb,
+            "total_training_time_sec": time.time() - start_time,
+            "eval_loss": final_loss * 1.05,
+            "perplexity": math.exp(final_loss),
+            "manifest_checksum": dataset.manifest.dataset_checksum,
+            "benchmark_score": benchmark_score,
+            "benchmark_passed": benchmark_passed,
+        }
+        (candidate_dir / "training_run_manifest.json").write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
+
+        self.registry.register_candidate(
             candidate_id=c_id,
+            adapter_source_dir=candidate_dir,
             base_model_name_or_path=self.config.base_model,
-            status=CandidateStatus.EVALUATING if benchmark_passed else CandidateStatus.REJECTED,
-            total_steps=total_steps,
-            initial_loss=initial_loss,
-            final_loss=final_loss,
-            peak_vram_mb=peak_vram_mb,
-            total_training_time_sec=time.time() - start_time,
-            eval_loss=final_loss * 1.05,
-            perplexity=math.exp(final_loss),
-            custom_metrics={
-                "benchmark_score": benchmark_score,
-                "benchmark_passed": benchmark_passed,
-                "manifest_checksum": dataset.manifest.dataset_checksum,
-                "web_ratio": dataset.manifest.web_ratio,
-                "samples_count": len(training_samples),
-            },
+            training_manifest=manifest_data,
+            tags=["web_qlora"],
+            overwrite=True,
         )
-        self.registry.register_candidate(candidate_dir, metadata, overwrite=True)
+        if not benchmark_passed:
+            self.registry.update_status(c_id, CandidateStatus.REJECTED)
 
         duration = time.time() - start_time
         return WebTrainingReport(

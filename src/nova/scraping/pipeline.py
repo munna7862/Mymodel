@@ -168,6 +168,29 @@ class WebIngestionPipeline:
                 error_message=str(e),
             )
 
+    async def ingest_scraped_document(
+        self,
+        doc: ScrapedDocument,
+        force_refresh: bool = False,
+    ) -> IngestionResult:
+        """Process and ingest an in-memory ScrapedDocument directly."""
+        if not self._initialized:
+            await self.initialize()
+
+        start_time = time.time()
+        try:
+            return await self._process_and_store_document(doc, force_refresh, start_time)
+        except Exception as e:
+            duration = time.time() - start_time
+            logger.error(f"Ingestion failed for document '{doc.url}': {e}")
+            return IngestionResult(
+                url=doc.url,
+                title="",
+                status=IngestionStatus.FAILED,
+                duration_seconds=round(duration, 3),
+                error_message=str(e),
+            )
+
     async def _process_and_store_document(
         self,
         doc: ScrapedDocument,
