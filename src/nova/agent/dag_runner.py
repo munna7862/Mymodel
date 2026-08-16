@@ -24,6 +24,27 @@ from nova.tools.registry import ToolRegistry
 logger = logging.getLogger("nova.agent.dag_runner")
 
 
+TOOL_ALIASES = {
+    "filesystem_read": "workspace_read_file",
+    "read_file": "workspace_read_file",
+    "filesystem_write": "workspace_write_file",
+    "write_file": "workspace_write_file",
+    "filesystem_list": "workspace_list_dir",
+    "list_dir": "workspace_list_dir",
+    "shell_exec": "sandboxed_shell",
+    "python_exec": "sandboxed_shell",
+}
+
+DEFAULT_GRANTED_CAPABILITIES: Set[str] = {
+    "workspace.read",
+    "workspace.write",
+    "workspace.execute_python",
+    "workspace.execute_tests",
+    "network.search",
+    "network.http",
+}
+
+
 class ToolDAGRunner:
     """Orchestrates concurrent and dependency-ordered execution of tool action DAGs."""
 
@@ -33,6 +54,7 @@ class ToolDAGRunner:
         circuit_breaker: Optional[LoopCircuitBreaker] = None,
         snapshot_manager: Optional[WorkspaceSnapshotManager] = None,
         planner: Optional[ReActPlanner] = None,
+        granted_capabilities: Optional[Set[str]] = None,
         concurrency_limit: int = 4,
         enable_rollback_on_failure: bool = True,
         max_replans: int = 2,
@@ -41,6 +63,11 @@ class ToolDAGRunner:
         self.circuit_breaker = circuit_breaker or LoopCircuitBreaker()
         self.snapshot_manager = snapshot_manager
         self.planner = planner
+        self.granted_capabilities = (
+            granted_capabilities
+            if granted_capabilities is not None
+            else DEFAULT_GRANTED_CAPABILITIES
+        )
         self.concurrency_limit = max(1, concurrency_limit)
         self.enable_rollback_on_failure = enable_rollback_on_failure
         self.max_replans = max_replans
@@ -63,6 +90,8 @@ class ToolDAGRunner:
                     dep_out = completed_outputs.get(dep_step_id)
                     if subkey and isinstance(dep_out, dict):
                         resolved[key] = dep_out.get(subkey, "")
+                    elif subkey == "content" and isinstance(dep_out, str):
+                        resolved[key] = dep_out
                     else:
                         resolved[key] = dep_out if dep_out is not None else value
                 else:
@@ -72,6 +101,8 @@ class ToolDAGRunner:
                         dep_out = completed_outputs.get(dep_step_id)
                         if subkey and isinstance(dep_out, dict):
                             return str(dep_out.get(subkey, ""))
+                        elif subkey == "content" and isinstance(dep_out, str):
+                            return str(dep_out)
                         return str(dep_out) if dep_out is not None else m.group(0)
 
                     resolved[key] = re.sub(
@@ -120,19 +151,27 @@ class ToolDAGRunner:
             # 2. Record invocation in circuit breaker
             self.circuit_breaker.record_invocation(step.tool_name, resolved_params)
 
-            # 3. Execute tool via ToolRegistry
-            tool = self.tool_registry.get_tool(step.tool_name)
+            # 3. Resolve tool name (exact or alias)
+            actual_tool_name = step.tool_name
+            tool = self.tool_registry.get_tool(actual_tool_name)
+            if not tool and actual_tool_name in TOOL_ALIASES:
+                actual_tool_name = TOOL_ALIASES[actual_tool_name]
+                tool = self.tool_registry.get_tool(actual_tool_name)
+
             if not tool:
-                # If tool registry doesn't have it, check if we have built-in mock/fallback
                 raise KeyError(f"Tool '{step.tool_name}' is not registered in ToolRegistry.")
 
             try:
-                # Support both async and sync tools
-                if asyncio.iscoroutinefunction(tool.run):
-                    result = await tool.run(**resolved_params)
-                else:
-                    loop = asyncio.get_running_loop()
-                    result = await loop.run_in_executor(None, lambda: self.tool_registry.execute(step.tool_name, resolved_params))
+                # Support execution via ToolRegistry policy check
+                loop = asyncio.get_running_loop()
+                result = await loop.run_in_executor(
+                    None,
+                    lambda: self.tool_registry.execute(
+                        actual_tool_name,
+                        resolved_params,
+                        granted_capabilities=self.granted_capabilities,
+                    ),
+                )
 
                 step.duration_ms = (time.perf_counter() - start_time) * 1000.0
                 step.output = result

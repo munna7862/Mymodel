@@ -23,6 +23,18 @@ class ToolNotFoundError(Exception):
     pass
 
 
+TOOL_ALIASES = {
+    "filesystem_read": "workspace_read_file",
+    "read_file": "workspace_read_file",
+    "filesystem_write": "workspace_write_file",
+    "write_file": "workspace_write_file",
+    "filesystem_list": "workspace_list_dir",
+    "list_dir": "workspace_list_dir",
+    "shell_exec": "sandboxed_shell",
+    "python_exec": "sandboxed_shell",
+}
+
+
 class ReActPlanner:
     """Cognitive ReAct planner that decomposes goals into dependency-ordered tool DAGs."""
 
@@ -103,10 +115,12 @@ class ReActPlanner:
             if not parsed_steps:
                 parsed_steps = self._generate_heuristic_plan(goal)
 
+            registered_tools = set(self.tool_registry.list_tool_names())
+
             for step_data in parsed_steps[: self.max_steps]:
                 step_id = str(step_data.get("step_id", f"step_{len(plan.steps) + 1}"))
                 title = str(step_data.get("title", f"Execute {step_data.get('tool_name', 'tool')}"))
-                tool_name = str(step_data.get("tool_name", "filesystem_read"))
+                tool_name = str(step_data.get("tool_name", "workspace_read_file"))
                 tool_params = step_data.get("tool_parameters", {})
                 if not isinstance(tool_params, dict):
                     tool_params = {"query": str(tool_params)}
@@ -124,6 +138,19 @@ class ReActPlanner:
                     expected_output=expected_str,
                 )
 
+                # Resolve alias if needed
+                canonical_name = TOOL_ALIASES.get(tool_name, tool_name)
+                if registered_tools and tool_name not in registered_tools:
+                    if canonical_name in registered_tools:
+                        tool_name = canonical_name
+                    else:
+                        logger.warning(
+                            "Tool '%s' not found in registry. Fallback to '%s'.",
+                            tool_name,
+                            list(registered_tools)[0],
+                        )
+                        tool_name = list(registered_tools)[0]
+
                 step = PlanStep(
                     step_id=step_id,
                     title=title,
@@ -133,16 +160,6 @@ class ReActPlanner:
                     dependencies=deps,
                     status=StepStatus.PENDING,
                 )
-
-                # Validate tool against registry if tools registered
-                registered_tools = self.tool_registry.list_tool_names()
-                if registered_tools and tool_name not in registered_tools:
-                    logger.warning(
-                        "Tool '%s' not found in registry. Fallback to '%s'.",
-                        tool_name,
-                        registered_tools[0],
-                    )
-                    step.tool_name = registered_tools[0]
 
                 plan.steps[step_id] = step
 
@@ -169,17 +186,17 @@ class ReActPlanner:
                 },
                 {
                     "step_id": "step_2",
-                    "title": "Analyze and extract key findings",
-                    "tool_name": "filesystem_read",
-                    "tool_parameters": {"path": "data/research/findings.txt"},
-                    "thought": "Examine relevant local context or recorded findings.",
-                    "expected_output": "Text content of findings file.",
+                    "title": "Inspect workspace context",
+                    "tool_name": "workspace_list_dir",
+                    "tool_parameters": {"path": "."},
+                    "thought": "Examine local workspace structure for research output targets.",
+                    "expected_output": "Directory listings.",
                     "dependencies": [],
                 },
                 {
                     "step_id": "step_3",
                     "title": "Synthesize and write finalized research report",
-                    "tool_name": "filesystem_write",
+                    "tool_name": "workspace_write_file",
                     "tool_parameters": {
                         "path": "data/research/synthesis.md",
                         "content": f"# Research Report: {goal}\n\nEvidence synthesized from step_1 and step_2.",
@@ -194,7 +211,7 @@ class ReActPlanner:
                 {
                     "step_id": "step_1",
                     "title": "Inspect workspace state",
-                    "tool_name": "filesystem_list",
+                    "tool_name": "workspace_list_dir",
                     "tool_parameters": {"path": "."},
                     "thought": "Explore directory structure to identify relevant files.",
                     "expected_output": "Directory file listings.",
@@ -203,7 +220,7 @@ class ReActPlanner:
                 {
                     "step_id": "step_2",
                     "title": "Execute operation and record output",
-                    "tool_name": "filesystem_write",
+                    "tool_name": "workspace_write_file",
                     "tool_parameters": {
                         "path": "data/output/result.txt",
                         "content": f"Completed task: {goal}",
