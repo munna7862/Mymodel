@@ -67,6 +67,31 @@ from nova.training.quality_gate import (
     QualityScoreBreakdown,
 )
 
+from nova.training.exporter import (
+    ExportManifest,
+    ModelExporter,
+)
+from nova.training.synthesis import (
+    FactualAlignmentValidator,
+    InstructionPairSynthesizer,
+    QAPair,
+    SynthesisConfig,
+    SynthesisPerspective,
+)
+from nova.training.web_curator import (
+    CuratedWebDataset,
+    CuratedWebSample,
+    WebCuratorConfig,
+    WebDatasetCurator,
+    WebDatasetManifest,
+    WebSampleSource,
+)
+from nova.training.web_trainer import (
+    WebQLoRATrainingPipeline,
+    WebTrainingConfig,
+    WebTrainingReport,
+)
+
 __all__ = [
     "EligibleSource",
     "ProvenanceRecord",
@@ -122,4 +147,21 @@ __all__ = [
     "ModelRegistryManifest",
     "ActiveChampionPointer",
     "ModelRegistry",
+    # Sprint 22 additions
+    "SynthesisPerspective",
+    "SynthesisConfig",
+    "QAPair",
+    "FactualAlignmentValidator",
+    "InstructionPairSynthesizer",
+    "WebSampleSource",
+    "CuratedWebSample",
+    "WebCuratorConfig",
+    "WebDatasetManifest",
+    "CuratedWebDataset",
+    "WebDatasetCurator",
+    "WebTrainingConfig",
+    "WebTrainingReport",
+    "WebQLoRATrainingPipeline",
+    "ExportManifest",
+    "ModelExporter",
 ]

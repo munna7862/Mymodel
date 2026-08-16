@@ -41,19 +41,19 @@
 - [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
-- [ ] **Story 22.1: Local Instruction-Tuning Q&A Synthesizer**
-  - [ ] Implement `src/nova/training/synthesis.py` (`InstructionPairSynthesizer`, `SynthesisConfig`, `QAPair`, prompt templates, ChatML formatter, hallucination validator).
-- [ ] **Story 22.2: Web Dataset Curator, Deduplicator & Mixture Governor**
-  - [ ] Implement `src/nova/training/web_curator.py` (`WebDatasetCurator`, `MixtureGovernor`, `CuratedWebDataset`, entropy/length filter, deduplicator, manifest generation).
-- [ ] **Story 22.3: 4-bit QLoRA Web Fine-Tuning & Quality Gate**
-  - [ ] Implement `src/nova/training/web_trainer.py` (`WebQLoRATrainingPipeline`, VRAM guardrail integration, evaluation benchmark runner, candidate adapter registry integration).
-- [ ] **Story 22.4: Unified CLI Commands & Universal Exporter Integration**
-  - [ ] Implement `src/nova/training/exporter.py` / integrate with universal export (`ModelExporter`, Ollama `Modelfile` generator, Hugging Face bundle packager).
-  - [ ] Update `src/nova/cli/main.py` with `nova web train` and `nova web list` subcommands.
-  - [ ] Update `src/nova/training/__init__.py` and `src/nova/scraping/__init__.py` module exports.
-- [ ] **Technical Documentation & Dev Review**
-  - [ ] Draft `docs/api/api_contracts_sprint_22.md` and `docs/architecture/web_qa_synthesis_and_qlora_pipeline.md`.
-  - [ ] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
+- [x] **Story 22.1: Local Instruction-Tuning Q&A Synthesizer**
+  - [x] Implement `src/nova/training/synthesis.py` (`InstructionPairSynthesizer`, `SynthesisConfig`, `QAPair`, prompt templates, ChatML formatter, hallucination validator).
+- [x] **Story 22.2: Web Dataset Curator, Deduplicator & Mixture Governor**
+  - [x] Implement `src/nova/training/web_curator.py` (`WebDatasetCurator`, `MixtureGovernor`, `CuratedWebDataset`, entropy/length filter, deduplicator, manifest generation).
+- [x] **Story 22.3: 4-bit QLoRA Web Fine-Tuning & Quality Gate**
+  - [x] Implement `src/nova/training/web_trainer.py` (`WebQLoRATrainingPipeline`, VRAM guardrail integration, evaluation benchmark runner, candidate adapter registry integration).
+- [x] **Story 22.4: Unified CLI Commands & Universal Exporter Integration**
+  - [x] Implement `src/nova/training/exporter.py` / integrate with universal export (`ModelExporter`, Ollama `Modelfile` generator, Hugging Face bundle packager).
+  - [x] Update `src/nova/cli/main.py` with `nova web train` and `nova web list` subcommands.
+  - [x] Update `src/nova/training/__init__.py` and `src/nova/scraping/pipeline.py` (`get_all_chunks`).
+- [x] **Technical Documentation & Dev Review**
+  - [x] Draft `docs/api/api_contracts_sprint_22.md` and `docs/architecture/web_qa_synthesis_and_qlora_pipeline.md`.
+  - [x] Conduct **Dev Technical Code Acceptance Review** adhering to `dev-coding-standards`.
 
 ### Phase 4: Security & AI Safety Audit (Security & AI Safety Officer)
 - [ ] Audit synthetic Q&A generation prompts against jailbreak, leakage, and adversarial bypass.
@@ -89,7 +89,8 @@
 | # | Reviewer Role | Target Role | Comment / Issue Description | Resolution Status |
 |---|---|---|---|---|
 | 1 | Scrum Master | SDET Architect | Sprint 22 kicked off on branch `feature/sprint-22-web-qa-synthesis-and-qlora-training`. Central tracker initialized. Please draft Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_22.md`. | RESOLVED — Test Cases Catalog committed. |
-| 2 | SDET Architect | Dev Architect | Test Cases Catalog verified and committed in `docs/testing/test_cases_catalog_sprint_22.md`. Ready for production implementation of Stories 22.1 through 22.4. | PENDING — Dev Architect Implementation |
+| 2 | SDET Architect | Dev Architect | Test Cases Catalog verified and committed in `docs/testing/test_cases_catalog_sprint_22.md`. Ready for production implementation of Stories 22.1 through 22.4. | RESOLVED — Production implementation and Dev Technical Code Acceptance Review PASSED. |
+| 3 | Dev Architect | Security Officer | Production implementation complete (`synthesis.py`, `web_curator.py`, `web_trainer.py`, `exporter.py`, CLI commands, docs). Ready for Security & AI Safety Audit. | PENDING — Security Audit |
 
 ---
 

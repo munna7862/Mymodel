@@ -382,3 +382,30 @@ class WebIngestionPipeline:
             ) as cursor:
                 rows = await cursor.fetchall()
                 return [dict(r) for r in rows]
+
+    async def get_all_chunks(self, limit: int = 500) -> List[DocumentChunk]:
+        """Retrieve all semantic chunks across all ingested documents."""
+        if not self._initialized:
+            await self.initialize()
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT * FROM document_chunks ORDER BY created_at DESC LIMIT ?", (limit,)
+            ) as cursor:
+                rows = await cursor.fetchall()
+                chunks: List[DocumentChunk] = []
+                for r in rows:
+                    chunks.append(
+                        DocumentChunk(
+                            chunk_id=r["chunk_id"],
+                            document_url=r["document_url"],
+                            chunk_index=r["chunk_index"],
+                            total_chunks=r["total_chunks"],
+                            text=r["text"],
+                            token_count=r["token_count"],
+                            char_start=0,
+                            char_end=len(r["text"]),
+                            chunk_hash=r["chunk_hash"],
+                        )
+                    )
+                return chunks
