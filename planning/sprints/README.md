@@ -63,6 +63,11 @@ Phase 12 → Capability-Based Tools + Future Embodiment Interfaces
 | 20 | 13 | Orchestrator & Missions | Unified orchestrator, research missions, telemetry streaming, CLI suite, backup/restore |
 | 21 | 14 | Web Ingestion & Cleansing | Asynchronous web crawler, boilerplate cleaner, prompt-injection defense, SQLite knowledge indexing |
 | 22 | 14 | Web Q&A & QLoRA Fine-Tuning | Instruction pair synthesizer, mixture governor, 4-bit QLoRA web training, unified CLI workflow |
+| 23 | 15 | Autonomous Web Search & Citations | Multi-engine search provider (DuckDuckGo/SearXNG), recursive citation crawler, research dossier engine |
+| 24 | 16 | Knowledge Graph & Belief Revision | SQLite relational triplet store, NetworkX query engine, Truth Maintenance System, conflict resolution |
+| 25 | 17 | Ollama Hot-Reload & DPO Alignment | Zero-downtime Ollama hot-reloader, 4-bit DPO preference fine-tuning, live canary latency/loss rollback |
+| 26 | 18 | Autonomous ReAct Tool Planner | Multi-step dynamic ReAct task planner, tool execution DAG, intermediate validation, workspace rollback |
+| 27 | 19 | Modern Web GUI Dashboard | SPA web dashboard (HTML5/CSS3/JS), live cognitive WebSocket stream, interactive 2D graph, telemetry |
 
 ## Sprint Plan Files
 
@@ -90,6 +95,11 @@ sprint_19_phase_12_sandboxed_tools_and_embodiment.md
 sprint_20_phase_13_orchestrator_and_dashboard.md
 sprint_21_phase_14_web_ingestion_and_cleansing.md
 sprint_22_phase_14_web_qa_synthesis_and_qlora_training.md
+sprint_23_phase_15_autonomous_web_search_and_citation_graph.md
+sprint_24_phase_16_knowledge_graph_and_belief_revision.md
+sprint_25_phase_17_ollama_hot_reloading_and_dpo_alignment.md
+sprint_26_phase_18_autonomous_react_tool_planner_and_dag.md
+sprint_27_phase_19_modern_web_gui_dashboard_and_telemetry.md
 ```
 
 ## Model Strategy

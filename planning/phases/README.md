@@ -44,6 +44,16 @@ Phase 12 Sandboxed Tools + Embodiment Interfaces
 Phase 13 Production Orchestrator & Live Dashboard
    ↓
 Phase 14 Internet & Web Ingestion Training Pipeline
+   ↓
+Phase 15 Autonomous Web Search, Recursive Crawling & Deep Research Synthesis
+   ↓
+Phase 16 Entity-Relation Knowledge Graph & Automated Belief Revision
+   ↓
+Phase 17 Zero-Downtime Ollama Hot-Reloading, DPO Alignment & Automated Canary Rollback
+   ↓
+Phase 18 Autonomous ReAct Multi-Step Tool Planner & Execution DAG
+   ↓
+Phase 19 Universal Real-Time Web GUI Dashboard & Mission Telemetry Visualizer
 ```
 
 # Phase Index
@@ -65,6 +75,11 @@ Phase 14 Internet & Web Ingestion Training Pipeline
 | 12 | Tools & Embodiment | 19 | Audited capabilities + future interfaces |
 | 13 | Production Orchestrator | 20 | Unified runtime, research missions, dashboard & CLI |
 | 14 | Web Ingestion & Training | 21-22 | Autonomous web crawling, Q&A synthesis & 4-bit QLoRA web training |
+| 15 | Autonomous Web Search | 23 | Multi-engine search, recursive citation crawling & dossiers |
+| 16 | Knowledge Graph & Beliefs | 24 | Relational knowledge graph & Truth Maintenance System |
+| 17 | Ollama Hot-Reload & DPO | 25 | Zero-downtime model deployment, DPO & canary rollback |
+| 18 | Autonomous ReAct Planner | 26 | Multi-step tool planner, execution DAG & workspace rollback |
+| 19 | Web GUI Dashboard | 27 | SPA dashboard, live cognitive stream & hardware gauges |
 
 # Non-Negotiable Engineering Rules
 
