@@ -32,7 +32,7 @@ def launch_web_dashboard(
 
     dashboard_url = f"http://{host}:{port}/dashboard"
     print(f"\n========================================================")
-    print(f"🚀 Project NOVA 2.0 - Web GUI Dashboard & Mission Center")
+    print(f"[*] Project NOVA 2.0 - Web GUI Dashboard & Mission Center")
     print(f"========================================================")
     print(f"[*] Dashboard URL:       {dashboard_url}")
     print(f"[*] REST API Docs:       http://{host}:{port}/docs")
@@ -66,11 +66,9 @@ def handle_dashboard_command(args: argparse.Namespace) -> int:
     host = getattr(args, "host", "127.0.0.1")
     port = getattr(args, "port", 8000)
     no_browser = getattr(args, "no_browser", False)
-    provider_choice = getattr(args, "provider", "auto")
 
-    provider: Optional[ModelProvider] = None
-    if provider_choice == "mock":
-        provider = MockProvider(model_name="mock-dolphin-3b")
+    from nova.cli.main import resolve_model_provider
+    provider = resolve_model_provider(args)
 
     return launch_web_dashboard(
         host=host,
@@ -78,3 +76,4 @@ def handle_dashboard_command(args: argparse.Namespace) -> int:
         open_browser=not no_browser,
         provider=provider,
     )
+

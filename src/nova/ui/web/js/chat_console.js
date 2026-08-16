@@ -54,41 +54,40 @@ export class AgentChatConsole {
 
     // Handle WebSocket token events
     this.wsClient.on("token", (data) => {
-      if (this.currentResponseEl && data.delta) {
+      if (this.currentResponseEl && data.delta !== undefined && data.delta !== null) {
         this.currentResponseEl.textContent += data.delta;
         if (this.historyEl) this.historyEl.scrollTop = this.historyEl.scrollHeight;
       }
     });
 
     this.wsClient.on("done", (data) => {
-      this._finishStreaming();
-      if (data.metadata) {
+      const responseEl = this.currentResponseEl;
+      if (data.metadata && responseEl && responseEl.parentElement) {
         const meta = document.createElement("div");
         meta.style.fontSize = "0.75rem";
         meta.style.color = "var(--text-muted)";
         meta.style.marginTop = "0.3rem";
         meta.style.fontFamily = "var(--font-mono)";
         meta.textContent = `${data.metadata.total_tokens || 0} tokens · ${data.metadata.elapsed_ms || 0}ms · ${data.metadata.model || "dolphin3.0"}`;
-        if (this.currentResponseEl && this.currentResponseEl.parentElement) {
-          this.currentResponseEl.parentElement.appendChild(meta);
-        }
+        responseEl.parentElement.appendChild(meta);
       }
+      this._finishStreaming();
     });
 
     this.wsClient.on("aborted", () => {
-      this._finishStreaming();
       if (this.currentResponseEl) {
         this.currentResponseEl.textContent += " [Generation Aborted]";
       }
+      this._finishStreaming();
     });
 
     this.wsClient.on("error", (err) => {
-      this._finishStreaming();
       this.showToast(err.message || "Chat stream error.", "error");
+      this._finishStreaming();
     });
   }
 
-  sendMessage() {
+  async sendMessage() {
     if (!this.inputBox) return;
     const text = this.inputBox.value.trim();
     if (!text || this.isStreaming) return;
@@ -98,38 +97,58 @@ export class AgentChatConsole {
 
     // Create container for assistant answer
     const assistantBubble = this._appendMessage("assistant", "");
-    this.currentResponseEl = assistantBubble.querySelector(".msg-content");
+    const responseEl = assistantBubble.querySelector(".msg-content");
+    this.currentResponseEl = responseEl;
     this.isStreaming = true;
 
     if (this.btnAbort) this.btnAbort.style.display = "inline-flex";
 
-    const sent = this.wsClient.send({
-      action: "chat",
-      message: text,
-    });
+    // Attempt WebSocket send if ready
+    let sent = false;
+    if (this.wsClient.socket && this.wsClient.socket.readyState === WebSocket.OPEN) {
+      sent = this.wsClient.send({
+        action: "chat",
+        message: text,
+      });
+    }
 
     if (!sent) {
-      // Fallback to HTTP POST /api/v1/chat
-      this._fallbackHttpChat(text);
+      // Direct REST fallback
+      await this._fallbackHttpChat(text, responseEl, assistantBubble);
     }
   }
 
-  async _fallbackHttpChat(text) {
+  async _fallbackHttpChat(text, targetEl = null, parentEl = null) {
+    const el = targetEl || this.currentResponseEl;
+    const parent = parentEl || (el ? el.parentElement : null);
     try {
       const res = await fetch("/api/v1/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: text, stream: false }),
       });
-      if (!res.ok) throw new Error("HTTP chat failed");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || errData.message || `HTTP ${res.status}`);
+      }
       const data = await res.json();
-      if (this.currentResponseEl) {
-        this.currentResponseEl.textContent = data.response;
+      if (el) {
+        el.textContent = data.response || "No response received.";
+      }
+      if (parent && data.usage) {
+        const meta = document.createElement("div");
+        meta.style.fontSize = "0.75rem";
+        meta.style.color = "var(--text-muted)";
+        meta.style.marginTop = "0.3rem";
+        meta.style.fontFamily = "var(--font-mono)";
+        meta.textContent = `${data.usage.completion_tokens || 0} tokens · ${data.timing?.total_duration_ms || 0}ms · ${data.model || "dolphin3.0"}`;
+        parent.appendChild(meta);
       }
     } catch (e) {
-      if (this.currentResponseEl) {
-        this.currentResponseEl.textContent = `Error: ${e.message}`;
+      if (el) {
+        el.textContent = `Error: ${e.message}`;
       }
+      this.showToast(`Chat error: ${e.message}`, "error");
     } finally {
       this._finishStreaming();
     }

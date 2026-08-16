@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Project NOVA 2.0 | Complete Web GUI User Guide & End-to-End Walkthroughs</title>
+  <meta name="description" content="Comprehensive interactive guide to Project NOVA Web GUI Dashboard, Live Cognitive Graph, Hardware Telemetry, Training Visualizer, and Mission Command Center.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base: #0a0d14;
+      --bg-surface: #101524;
+      --bg-glass: rgba(16, 21, 36, 0.75);
+      --bg-card: rgba(22, 29, 50, 0.65);
+      --bg-card-hover: rgba(30, 41, 69, 0.85);
+      --border-glass: rgba(255, 255, 255, 0.08);
+      --border-glow: rgba(56, 189, 248, 0.35);
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-cyan: #38bdf8;
+      --accent-blue: #3b82f6;
+      --accent-purple: #a855f7;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-rose: #f43f5e;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', Consolas, monospace;
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      line-height: 1.6;
+      background-image: 
+        radial-gradient(circle at 10% 10%, rgba(56, 189, 248, 0.06) 0%, transparent 45%),
+        radial-gradient(circle at 90% 90%, rgba(168, 85, 247, 0.06) 0%, transparent 45%);
+      background-attachment: fixed;
+      padding-bottom: 4rem;
+    }
+
+    /* Layout */
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+
+    /* Hero Banner */
+    .hero {
+      background: linear-gradient(135deg, rgba(16, 21, 36, 0.9), rgba(22, 29, 50, 0.7));
+      border: 1px solid var(--border-glow);
+      border-radius: var(--radius-lg);
+      padding: 3rem 2.5rem;
+      margin-bottom: 3rem;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: "";
+      position: absolute;
+      top: -50%;
+      right: -20%;
+      width: 400px;
+      height: 400px;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.2) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.3rem 0.85rem;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid var(--border-glow);
+      border-radius: 9999px;
+      color: var(--accent-cyan);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 1.25rem;
+    }
+
+    .hero-title {
+      font-size: 2.4rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      margin-bottom: 1rem;
+      background: linear-gradient(90deg, #ffffff, #38bdf8 60%, #a855f7);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-subtitle {
+      font-size: 1.1rem;
+      color: var(--text-secondary);
+      max-width: 800px;
+      margin-bottom: 1.75rem;
+    }
+
+    .quick-launch-box {
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-sm);
+      padding: 1rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      color: var(--accent-cyan);
+    }
+
+    /* Table of Contents Nav */
+    .toc-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 3.5rem;
+    }
+
+    .toc-card {
+      background: var(--bg-card);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-md);
+      padding: 1.25rem;
+      text-decoration: none;
+      color: inherit;
+      transition: all 0.25s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .toc-card:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--accent-cyan);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.15);
+    }
+
+    .toc-icon {
+      font-size: 1.8rem;
+    }
+
+    .toc-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .toc-desc {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+    }
+
+    /* Use Case Section */
+    .usecase-section {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-lg);
+      padding: 2.5rem;
+      margin-bottom: 3rem;
+      scroll-margin-top: 2rem;
+      position: relative;
+    }
+
+    .usecase-section:hover {
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .section-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-bottom: 1.75rem;
+      border-bottom: 1px solid var(--border-glass);
+      padding-bottom: 1.25rem;
+    }
+
+    .section-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .section-icon {
+      font-size: 2rem;
+    }
+
+    .section-title {
+      font-size: 1.6rem;
+      font-weight: 800;
+      color: var(--text-primary);
+    }
+
+    .section-badge {
+      font-size: 0.75rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 9999px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .badge-stream { background: rgba(56, 189, 248, 0.15); color: var(--accent-cyan); border: 1px solid rgba(56, 189, 248, 0.3); }
+    .badge-graph { background: rgba(168, 85, 247, 0.15); color: var(--accent-purple); border: 1px solid rgba(168, 85, 247, 0.3); }
+    .badge-telemetry { background: rgba(16, 185, 129, 0.15); color: var(--accent-emerald); border: 1px solid rgba(16, 185, 129, 0.3); }
+    .badge-mission { background: rgba(245, 158, 11, 0.15); color: var(--accent-amber); border: 1px solid rgba(245, 158, 11, 0.3); }
+    .badge-chat { background: rgba(59, 130, 246, 0.15); color: var(--accent-blue); border: 1px solid rgba(59, 130, 246, 0.3); }
+
+    /* Step Breakdown */
+    .steps-container {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      margin-bottom: 2rem;
+    }
+
+    .step-card {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-md);
+      padding: 1.25rem 1.5rem;
+      display: flex;
+      gap: 1.25rem;
+      align-items: flex-start;
+    }
+
+    .step-number {
+      width: 32px;
+      height: 32px;
+      background: rgba(56, 189, 248, 0.15);
+      border: 1px solid var(--accent-cyan);
+      color: var(--accent-cyan);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 0.9rem;
+      flex-shrink: 0;
+    }
+
+    .step-body {
+      flex: 1;
+    }
+
+    .step-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-bottom: 0.35rem;
+      color: var(--text-primary);
+    }
+
+    .step-desc {
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    /* End-to-End Walkthrough Box */
+    .e2e-box {
+      background: linear-gradient(135deg, rgba(22, 29, 50, 0.9), rgba(16, 21, 36, 0.95));
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: var(--radius-md);
+      padding: 1.75rem;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    .e2e-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 1rem;
+      color: var(--accent-cyan);
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+
+    .e2e-scenario {
+      background: rgba(0, 0, 0, 0.35);
+      border-left: 4px solid var(--accent-cyan);
+      padding: 0.85rem 1.1rem;
+      border-radius: 4px;
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+      margin-bottom: 1.25rem;
+    }
+
+    .e2e-timeline {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .timeline-item {
+      display: flex;
+      gap: 0.75rem;
+      font-size: 0.88rem;
+    }
+
+    .timeline-pill {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-primary);
+      height: fit-content;
+      white-space: nowrap;
+    }
+
+    .timeline-text {
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .timeline-text strong {
+      color: var(--text-primary);
+    }
+
+    /* Code block */
+    pre, code {
+      font-family: var(--font-mono);
+    }
+
+    pre {
+      background: rgba(0, 0, 0, 0.5);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-sm);
+      padding: 0.85rem 1rem;
+      overflow-x: auto;
+      font-size: 0.82rem;
+      color: #e2e8f0;
+      margin: 0.5rem 0;
+    }
+
+    /* Footer */
+    footer {
+      text-align: center;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-top: 4rem;
+      border-top: 1px solid var(--border-glass);
+      padding-top: 2rem;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+
+    <!-- Hero Header -->
+    <header class="hero">
+      <div class="hero-badge">Project NOVA 2.0 • Web GUI User Guide</div>
+      <h1 class="hero-title">Mission Command Center &amp; Telemetry Guide</h1>
+      <p class="hero-subtitle">
+        Comprehensive interactive operations manual for Project NOVA's Real-Time Single-Page Application. Master the live cognitive stream, 2D force-directed knowledge graph, hardware telemetry monitors, and autonomous ReAct mission planning.
+      </p>
+
+      <div class="quick-launch-box">
+        <span>▶ Start Web GUI Server:</span>
+        <code>.venv\Scripts\python -m nova.cli.main dashboard --port 8000</code>
+      </div>
+    </header>
+
+    <!-- Table of Contents -->
+    <nav class="toc-grid">
+      <a href="#usecase-1" class="toc-card">
+        <span class="toc-icon">⚡</span>
+        <span class="toc-title">1. Live Cognitive Stream</span>
+        <span class="toc-desc">Real-time thought loop introspection, dream reflection, and critique traces.</span>
+      </a>
+      <a href="#usecase-2" class="toc-card">
+        <span class="toc-icon">🧠</span>
+        <span class="toc-title">2. 2D Knowledge Graph</span>
+        <span class="toc-desc">Interactive semantic network navigation, node inspector &amp; temporal validity.</span>
+      </a>
+      <a href="#usecase-3" class="toc-card">
+        <span class="toc-icon">📊</span>
+        <span class="toc-title">3. Hardware &amp; Loss Curves</span>
+        <span class="toc-desc">RTX 3050 VRAM dials, GPU temperature monitoring &amp; QLoRA loss curves.</span>
+      </a>
+      <a href="#usecase-4" class="toc-card">
+        <span class="toc-icon">🚀</span>
+        <span class="toc-title">4. Mission Command Center</span>
+        <span class="toc-desc">Launch autonomous ReAct DAG investigations with live step inspection.</span>
+      </a>
+      <a href="#usecase-5" class="toc-card">
+        <span class="toc-icon">💬</span>
+        <span class="toc-title">5. Agent Chat &amp; Introspection</span>
+        <span class="toc-desc">Direct WebSocket token streaming conversation with timing diagnostics.</span>
+      </a>
+      <a href="#usecase-6" class="toc-card">
+        <span class="toc-icon">🌐</span>
+        <span class="toc-title">6. REST &amp; WebSocket Integration</span>
+        <span class="toc-desc">Programmatic API automation via FastAPI endpoints and OpenAPI schemas.</span>
+      </a>
+    </nav>
+
+
+    <!-- USE CASE 1 -->
+    <section class="usecase-section" id="usecase-1">
+      <div class="section-header">
+        <div class="section-title-wrap">
+          <span class="section-icon">⚡</span>
+          <div>
+            <h2 class="section-title">Use Case 1: Live Cognitive Stream Introspection</h2>
+            <p style="font-size: 0.9rem; color: var(--text-secondary);">Monitor real-time cognitive cycles, epistemic thoughts, dream simulations, and verification audits.</p>
+          </div>
+        </div>
+        <span class="section-badge badge-stream">Live WebSocket /ws/live</span>
+      </div>
+
+      <div class="steps-container">
+        <div class="step-card">
+          <div class="step-number">1</div>
+          <div class="step-body">
+            <h3 class="step-title">Connect &amp; Check Stream Status</h3>
+            <p class="step-desc">Open the dashboard at <code>http://127.0.0.1:8000/dashboard</code>. The top header shows a green pulsing status dot with <strong>"Live Stream Active"</strong> and ping latency.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">2</div>
+          <div class="step-body">
+            <h3 class="step-title">Apply Category Filters</h3>
+            <p class="step-desc">Use the filter pills (<strong>Thoughts</strong>, <strong>Critiques</strong>, <strong>Dreams</strong>, <strong>Verifications</strong>, <strong>Missions</strong>) to isolate specific cognitive layers.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">3</div>
+          <div class="step-body">
+            <h3 class="step-title">Control Auto-Scroll &amp; Inspect Traces</h3>
+            <p class="step-desc">Toggle <code>Auto-scroll: ON/OFF</code> to freeze live updates while reading lengthy research reports or mathematical notation rendered in safe Markdown.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- End-to-End Example -->
+      <div class="e2e-box">
+        <div class="e2e-header">
+          <span>🎯 End-to-End Example: Tracing Epistemic Contradiction Resolution</span>
+        </div>
+        <div class="e2e-scenario">
+          <strong>Scenario:</strong> You want to observe Nova autonomously detecting and resolving a factual contradiction between an old belief and a newly ingested scientific document.
+        </div>
+        <div class="e2e-timeline">
+          <div class="timeline-item">
+            <span class="timeline-pill" style="color: var(--accent-cyan);">14:50:01 [THOUGHT]</span>
+            <div class="timeline-text"><strong>Goal Deconstruction:</strong> Ingested new paper on <em>Llama 3 architecture</em>. Extracting relation triplets: <code>(Llama3, uses_attention, GQA)</code>.</div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill" style="color: var(--accent-purple);">14:50:02 [CRITIQUE]</span>
+            <div class="timeline-text"><strong>Metacognitive Verification:</strong> Flagged potential contradiction with legacy node: <code>(Llama1, uses_attention, MHA)</code>. Confidence threshold: <code>0.94</code>.</div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill" style="color: var(--accent-emerald);">14:50:03 [VERIFY]</span>
+            <div class="timeline-text"><strong>Truth Maintenance System:</strong> Verified non-conflicting model versions. Assigned temporal validity: <code>valid_from: 2024-04-18</code>. 0 graph cycles detected.</div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill" style="color: #ec4899;">14:50:04 [DREAM]</span>
+            <div class="timeline-text"><strong>Synthetic Consolidation:</strong> Distilled 14 high-confidence triplets into authoritative SQLite Knowledge Graph.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- USE CASE 2 -->
+    <section class="usecase-section" id="usecase-2">
+      <div class="section-header">
+        <div class="section-title-wrap">
+          <span class="section-icon">🧠</span>
+          <div>
+            <h2 class="section-title">Use Case 2: 2D Knowledge Graph &amp; Epistemic Memory Explorer</h2>
+            <p style="font-size: 0.9rem; color: var(--text-secondary);">Explore entities, semantic relationships, confidence ratings, and temporal bounds in an interactive physics network.</p>
+          </div>
+        </div>
+        <span class="section-badge badge-graph">Canvas Physics 2D</span>
+      </div>
+
+      <div class="steps-container">
+        <div class="step-card">
+          <div class="step-number">1</div>
+          <div class="step-body">
+            <h3 class="step-title">Navigate to Knowledge Graph View</h3>
+            <p class="step-desc">Click the <strong>🧠 Knowledge Graph</strong> item in the left sidebar. The 2D force-directed canvas immediately calculates node repulsion and edge springs.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">2</div>
+          <div class="step-body">
+            <h3 class="step-title">Interactive Physics &amp; Navigation</h3>
+            <p class="step-desc">Drag nodes to reorganize clusters. Use the scroll wheel or <code>+</code> / <code>−</code> / <code>⛶</code> buttons to zoom and pan across subgraphs.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">3</div>
+          <div class="step-body">
+            <h3 class="step-title">Search &amp; Inspect Node Metadata</h3>
+            <p class="step-desc">Type in the search bar (e.g. <code>react</code> or <code>memory</code>) to highlight matching concepts. Click any node to open the <strong>Node Inspector Modal</strong> showing epistemic confidence and metadata.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- End-to-End Example -->
+      <div class="e2e-box">
+        <div class="e2e-header">
+          <span>🎯 End-to-End Example: Auditing the ReAct Planner Subgraph</span>
+        </div>
+        <div class="e2e-scenario">
+          <strong>Scenario:</strong> You want to verify that the ReAct Planner is bound to the Loop Circuit Breaker and Snapshot Manager before running multi-step tools.
+        </div>
+        <div class="e2e-timeline">
+          <div class="timeline-item">
+            <span class="timeline-pill">Action 1</span>
+            <div class="timeline-text">Enter <code>react</code> into the search box in the top-right corner. The <code>react_planner</code> node pulses in bright cyan glow.</div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill">Action 2</span>
+            <div class="timeline-text">Click directly on the <code>react_planner</code> node. The Inspector modal slides out with:
+              <pre>{ "id": "react_planner", "confidence": 0.98, "attributes": { "max_steps": 10, "strategy": "DAG" } }</pre>
+            </div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill">Action 3</span>
+            <div class="timeline-text">Trace the directed outgoing edges to confirm connections: <code>react_planner --governed_by--> circuit_breaker</code> and <code>react_planner --secured_by--> snapshot_mgr</code>.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- USE CASE 3 -->
+    <section class="usecase-section" id="usecase-3">
+      <div class="section-header">
+        <div class="section-title-wrap">
+          <span class="section-icon">📊</span>
+          <div>
+            <h2 class="section-title">Use Case 3: Hardware Telemetry &amp; Training Loss Curves</h2>
+            <p style="font-size: 0.9rem; color: var(--text-secondary);">Real-time NVIDIA RTX 3050 VRAM gauge, die thermals, system RAM, CPU load, and QLoRA / DPO convergence curves.</p>
+          </div>
+        </div>
+        <span class="section-badge badge-telemetry">Hardware Guardrails</span>
+      </div>
+
+      <div class="steps-container">
+        <div class="step-card">
+          <div class="step-number">1</div>
+          <div class="step-body">
+            <h3 class="step-title">Open Hardware &amp; Loss View</h3>
+            <p class="step-desc">Click <strong>📊 Hardware &amp; Loss</strong> in the sidebar. Telemetry dials poll <code>GET /api/v1/telemetry/hardware</code> every 4 seconds.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">2</div>
+          <div class="step-body">
+            <h3 class="step-title">Inspect VRAM Guardrails &amp; Thermals</h3>
+            <p class="step-desc">Check active VRAM usage (MB allocated vs. 6144 MB total limit). Verify GPU temperature status (<code>OPTIMAL</code> &lt; 70°C, <code>WARM</code> 70-80°C, <code>THROTTLED</code> &gt; 80°C).</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">3</div>
+          <div class="step-body">
+            <h3 class="step-title">Analyze Training Convergence Curves</h3>
+            <p class="step-desc">Inspect the interactive 2D Canvas chart displaying training loss (cyan spline) and validation perplexity (purple line) across global fine-tuning steps.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- End-to-End Example -->
+      <div class="e2e-box">
+        <div class="e2e-header">
+          <span>🎯 End-to-End Example: Validating GPU Headroom During Fine-Tuning</span>
+        </div>
+        <div class="e2e-scenario">
+          <strong>Scenario:</strong> You run an autonomous web training run and want to ensure 4-bit QLoRA stays within 6GB VRAM bounds without thermal degradation.
+        </div>
+        <div class="e2e-timeline">
+          <div class="timeline-item">
+            <span class="timeline-pill">Metric 1</span>
+            <div class="timeline-text"><strong>VRAM Gauge:</strong> Reads <code>1,420 MB / 6,144 MB (23%)</code>, confirming ample headroom for micro-batch size 1 with gradient accumulation.</div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill">Metric 2</span>
+            <div class="timeline-text"><strong>Thermal Gauge:</strong> Reads <code>48.5°C [OPTIMAL]</code>, well below the 82°C safety threshold.</div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill">Curve 3</span>
+            <div class="timeline-text"><strong>Loss Chart:</strong> Step 0 (Loss: <code>2.45</code>) $\rightarrow$ Step 25 (Loss: <code>0.89</code>, Validation Perplexity: <code>4.12</code>), confirming successful convergence.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- USE CASE 4 -->
+    <section class="usecase-section" id="usecase-4">
+      <div class="section-header">
+        <div class="section-title-wrap">
+          <span class="section-icon">🚀</span>
+          <div>
+            <h2 class="section-title">Use Case 4: Autonomous Mission Command Center</h2>
+            <p style="font-size: 0.9rem; color: var(--text-secondary);">Deconstruct research inquiries into Directed Acyclic Graphs (DAG) of sandboxed tool executions with live step tracking.</p>
+          </div>
+        </div>
+        <span class="section-badge badge-mission">ReAct DAG Engine</span>
+      </div>
+
+      <div class="steps-container">
+        <div class="step-card">
+          <div class="step-number">1</div>
+          <div class="step-body">
+            <h3 class="step-title">Enter Research Goal</h3>
+            <p class="step-desc">Click <strong>🚀 Mission Control</strong> in the sidebar. Type an investigation goal in the text area (e.g. <code>Investigate transformer scaling laws and synthesize empirical benchmarks</code>).</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">2</div>
+          <div class="step-body">
+            <h3 class="step-title">Configure Execution Parameters</h3>
+            <p class="step-desc">Set max steps (1–20) and click <strong>Launch Mission</strong> (sends <code>POST /api/v1/missions</code>).</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">3</div>
+          <div class="step-body">
+            <h3 class="step-title">Monitor Live DAG Steps &amp; Stop Control</h3>
+            <p class="step-desc">The right panel displays the DAG step cards with live status badges (<code>RUNNING</code>, <code>COMPLETED</code>, <code>PENDING</code>). Click the red <strong>Abort</strong> button anytime to halt execution.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- End-to-End Example -->
+      <div class="e2e-box">
+        <div class="e2e-header">
+          <span>🎯 End-to-End Example: Researching Academic Scaling Laws</span>
+        </div>
+        <div class="e2e-scenario">
+          <strong>Scenario:</strong> You launch an autonomous research mission to collect, verify, and summarize compute-optimal training laws.
+        </div>
+        <div class="e2e-timeline">
+          <div class="timeline-item">
+            <span class="timeline-pill" style="color: var(--accent-emerald);">Step 1 [web_search]</span>
+            <div class="timeline-text"><strong>Deconstruct goal &amp; query academic indices:</strong> Queries arXiv repository. Output: <em>"Found 4 relevant sources: Kaplan et al., Chinchilla Hoffmann et al."</em></div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill" style="color: var(--accent-cyan);">Step 2 [retrieval]</span>
+            <div class="timeline-text"><strong>Ground entities in Knowledge Graph:</strong> Links tokens-to-parameters ratio (20:1) to epistemic memory nodes.</div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill" style="color: var(--accent-purple);">Step 3 [critic]</span>
+            <div class="timeline-text"><strong>Metacognitive verification:</strong> Performs truth maintenance audit against conflicting legacy estimates.</div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill" style="color: var(--accent-amber);">Step 4 [synthesizer]</span>
+            <div class="timeline-text"><strong>Synthesize research report:</strong> Generates structured Markdown research dossier saved to <code>docs/research/mission_mis-1771147200.md</code>.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- USE CASE 5 -->
+    <section class="usecase-section" id="usecase-5">
+      <div class="section-header">
+        <div class="section-title-wrap">
+          <span class="section-icon">💬</span>
+          <div>
+            <h2 class="section-title">Use Case 5: Interactive Agent Chat &amp; Introspection</h2>
+            <p style="font-size: 0.9rem; color: var(--text-secondary);">Direct token-by-token streaming chat with live generation metrics and client-side cancellation.</p>
+          </div>
+        </div>
+        <span class="section-badge badge-chat">WebSocket /api/v1/ws/chat</span>
+      </div>
+
+      <div class="steps-container">
+        <div class="step-card">
+          <div class="step-number">1</div>
+          <div class="step-body">
+            <h3 class="step-title">Open Chat Console</h3>
+            <p class="step-desc">Click <strong>💬 Agent Chat</strong> in the sidebar to open the conversational interface.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">2</div>
+          <div class="step-body">
+            <h3 class="step-title">Submit Prompt</h3>
+            <p class="step-desc">Type your question in the input box and press <code>Enter</code> or click <code>Send</code>.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">3</div>
+          <div class="step-body">
+            <h3 class="step-title">Token Streaming &amp; Abort</h3>
+            <p class="step-desc">Tokens stream in real time. Click the red <strong>Abort</strong> button to halt streaming immediately. Generation metrics (tokens, latency in ms, model tag) appear under the answer.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- End-to-End Example -->
+      <div class="e2e-box">
+        <div class="e2e-header">
+          <span>🎯 End-to-End Example: Introspecting Epistemic Memory Principles</span>
+        </div>
+        <div class="e2e-scenario">
+          <strong>Scenario:</strong> You ask Nova to explain its truth maintenance principles and verify real-time latency diagnostics.
+        </div>
+        <div class="e2e-timeline">
+          <div class="timeline-item">
+            <span class="timeline-pill">User Input</span>
+            <div class="timeline-text"><em>"What principles govern how you resolve contradictions in your knowledge graph?"</em></div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill">Assistant Stream</span>
+            <div class="timeline-text"><em>"I use a defeasible truth maintenance system with four core principles: (1) Epistemic Confidence Scoring, (2) Temporal Validity Bounds, (3) Provenance Traceability, and (4) Non-destructive Rollback Snapshots..."</em></div>
+          </div>
+          <div class="timeline-item">
+            <span class="timeline-pill">Diagnostics</span>
+            <div class="timeline-text"><code>142 tokens · 318.4ms · dolphin3.0-qwen2.5:3b</code></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- USE CASE 6 -->
+    <section class="usecase-section" id="usecase-6">
+      <div class="section-header">
+        <div class="section-title-wrap">
+          <span class="section-icon">🌐</span>
+          <div>
+            <h2 class="section-title">Use Case 6: Programmatic REST &amp; WebSocket Integration</h2>
+            <p style="font-size: 0.9rem; color: var(--text-secondary);">Integrate external scripts, CI/CD webhooks, and third-party dashboards with Nova's FastAPI endpoints.</p>
+          </div>
+        </div>
+        <span class="section-badge badge-stream">OpenAPI v1</span>
+      </div>
+
+      <div class="steps-container">
+        <div class="step-card">
+          <div class="step-number">1</div>
+          <div class="step-body">
+            <h3 class="step-title">Interactive OpenAPI Swagger UI</h3>
+            <p class="step-desc">Open <code>http://127.0.0.1:8000/docs</code> in your browser to view all documented endpoints, schemas, and try out live requests.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-number">2</div>
+          <div class="step-body">
+            <h3 class="step-title">Programmatic Python / Curl Client</h3>
+            <p class="step-desc">Easily trigger research missions, query graph subgraphs, or fetch hardware metrics via standard HTTP requests:</p>
+            <pre>curl -X POST http://127.0.0.1:8000/api/v1/missions \
+  -H "Content-Type: application/json" \
+  -d '{"goal": "Synthesize empirical benchmarks", "max_steps": 4}'</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer>
+      <p>Project NOVA 2.0 • Autonomous Cognitive Research Agent • Built with FastAPI, PyTorch &amp; Vanilla ES Modules</p>
+      <p style="margin-top: 0.5rem; color: var(--text-muted);">Documentation generated for Sprint 27 (Phase 19)</p>
+    </footer>
+
+  </div>
+
+</body>
+</html>

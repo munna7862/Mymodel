@@ -59,6 +59,7 @@ class MockProvider(ModelProvider):
 
         return self.default_response
 
+
     async def generate(self, request: GenerationRequest) -> GenerationResult:
         """Generate response deterministically with accurate token and timing accounting."""
         start_time = time.perf_counter()

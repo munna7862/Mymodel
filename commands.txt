@@ -19,3 +19,8 @@ uv run python scripts/train.py --dataset-path data/training/curated.json --max-s
 
 uv run python scripts/curate_dataset.py
 uv run python scripts/train.py --dataset-path data/training/curated_dataset.json --max-steps 20 --grad-accum 4
+
+.venv\Scripts\python -m nova.cli.main dashboard
+
+# Launch on port 8000 with mock model provider
+.venv\Scripts\python -m nova.cli.main dashboard --port 8000 --provider mock

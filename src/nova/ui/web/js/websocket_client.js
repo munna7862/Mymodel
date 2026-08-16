@@ -95,6 +95,10 @@ export class NovaWebSocketClient {
 
   _startPing() {
     this._stopPing();
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.lastPingSent = performance.now();
+      this.send({ action: "ping" });
+    }
     this.pingTimer = setInterval(() => {
       if (this.socket && this.socket.readyState === WebSocket.OPEN) {
         this.lastPingSent = performance.now();

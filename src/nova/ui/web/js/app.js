@@ -237,7 +237,12 @@ class NovaDashboardApp {
 }
 
 // Instantiate on DOM ready
-document.addEventListener("DOMContentLoaded", () => {
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => {
+    window.novaApp = new NovaDashboardApp();
+    window.novaApp.init();
+  });
+} else {
   window.novaApp = new NovaDashboardApp();
   window.novaApp.init();
-});
+}
