@@ -43,9 +43,13 @@ def test_dpo_pair_mining_from_error_journal():
     pairs = generator.mine_from_error_journal(store)
 
     assert len(pairs) == 2
-    assert pairs[0].prompt == "What is the capital of Australia?"
-    assert pairs[0].rejected == "The capital of Australia is Sydney."
-    assert pairs[0].chosen == "The capital of Australia is Canberra."
+    prompts = {p.prompt for p in pairs}
+    assert "What is the capital of Australia?" in prompts
+    assert "How do you declare a constant in Rust?" in prompts
+    for p in pairs:
+        if p.prompt == "What is the capital of Australia?":
+            assert p.rejected == "The capital of Australia is Sydney."
+            assert p.chosen == "The capital of Australia is Canberra."
 
 
 def test_dpo_pair_filters_identical_responses():

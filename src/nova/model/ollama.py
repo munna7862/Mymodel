@@ -84,7 +84,7 @@ class OllamaProvider(ModelProvider):
             "stream": stream,
             "options": options,
         }
-        if request.system:
+        if request.system and not request.prompt.startswith("<|im_start|>"):
             payload["system"] = request.system
 
         return payload
