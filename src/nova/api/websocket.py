@@ -187,48 +187,189 @@ async def websocket_chat_endpoint(websocket: WebSocket) -> None:
             current_streaming_task.cancel()
 
 
-@ws_router.websocket("/telemetry")
-async def websocket_telemetry_endpoint(websocket: WebSocket) -> None:
-    """Stream live telemetry events from EventBus to connected dashboard client."""
+class LiveBroadcastHub:
+    """Centralized manager for real-time WebSocket cognitive and mission event broadcasts."""
+
+    def __init__(self, max_history: int = 100) -> None:
+        self._clients: Dict[WebSocket, Optional[set[str]]] = {}
+        self._history: List[Dict[str, Any]] = []
+        self._max_history = max_history
+        self._lock = asyncio.Lock()
+
+    async def register(self, websocket: WebSocket, categories: Optional[List[str]] = None) -> None:
+        async with self._lock:
+            filter_set = set(c.lower() for c in categories) if categories else None
+            self._clients[websocket] = filter_set
+
+    async def unregister(self, websocket: WebSocket) -> None:
+        async with self._lock:
+            self._clients.pop(websocket, None)
+
+    async def update_filter(self, websocket: WebSocket, categories: Optional[List[str]]) -> None:
+        async with self._lock:
+            if websocket in self._clients:
+                self._clients[websocket] = set(c.lower() for c in categories) if categories else None
+
+    async def broadcast(self, event: Dict[str, Any]) -> int:
+        """Broadcast event to all connected clients respecting category filters."""
+        if "timestamp" not in event:
+            event["timestamp"] = time.time()
+        category = str(event.get("category", "thought")).lower()
+
+        async with self._lock:
+            self._history.append(event)
+            if len(self._history) > self._max_history:
+                self._history.pop(0)
+
+            disconnected: List[WebSocket] = []
+            sent_count = 0
+            for ws, filter_set in list(self._clients.items()):
+                if filter_set is not None and category not in filter_set:
+                    continue
+                try:
+                    await ws.send_json({
+                        "type": "live_event",
+                        "event": event,
+                    })
+                    sent_count += 1
+                except Exception:
+                    disconnected.append(ws)
+
+            for ws in disconnected:
+                self._clients.pop(ws, None)
+
+            return sent_count
+
+    def get_history(self, limit: int = 50) -> List[Dict[str, Any]]:
+        return list(self._history[-limit:])
+
+
+# Global broadcast hub instance
+live_hub = LiveBroadcastHub()
+
+
+async def broadcast_live_event(
+    category: str,
+    title: str,
+    content: str,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> int:
+    """Convenience helper to broadcast a live cognitive or system event."""
+    event = {
+        "id": f"evt-{int(time.time()*1000)}",
+        "category": category,
+        "title": title,
+        "content": content,
+        "metadata": metadata or {},
+        "timestamp": time.time(),
+    }
+    return await live_hub.broadcast(event)
+
+
+@ws_router.websocket("/live")
+async def websocket_live_endpoint(websocket: WebSocket) -> None:
+    """Stream live thought loops, metacognitive critiques, dreams, verifications, and mission events."""
     await websocket.accept()
 
-    event_queue: asyncio.Queue[Dict[str, Any]] = asyncio.Queue(maxsize=100)
+    agent: Optional[NovaAgent] = getattr(websocket.app.state, "agent", None)
+    agent_name = agent.identity.config.name if agent else "Nova"
+    agent_ver = agent.identity.config.version if agent else "2.0"
 
-    async def telemetry_listener(event: Any) -> None:
-        try:
-            event_dict = event.to_dict() if hasattr(event, "to_dict") else dict(event)
-            if not event_queue.full():
-                await event_queue.put(event_dict)
-        except Exception:
-            pass
+    await live_hub.register(websocket)
 
-    # Attach listener to app state event bus if available
-    event_bus = getattr(websocket.app.state, "event_bus", None)
-    if event_bus is not None:
-        event_bus.subscribe(telemetry_listener)
-
+    # Initial handshake frame
     await websocket.send_json({
-        "type": "telemetry_connected",
+        "type": "connected",
+        "message": f"Connected to Nova Live Cognitive Stream ({agent_name} v{agent_ver}).",
+        "history": live_hub.get_history(limit=20),
         "timestamp": time.time(),
     })
 
     try:
         while True:
-            # Check for queued events or ping from client
             try:
-                event_data = await asyncio.wait_for(event_queue.get(), timeout=1.0)
-                await websocket.send_json({
-                    "type": "event",
-                    "data": event_data,
-                })
+                # Wait for client frame with heartbeat timeout
+                raw_text = await asyncio.wait_for(websocket.receive_text(), timeout=15.0)
+                try:
+                    data = json.loads(raw_text)
+                except json.JSONDecodeError:
+                    await websocket.send_json({
+                        "type": "error",
+                        "code": "INVALID_JSON",
+                        "message": "Payload must be valid JSON.",
+                    })
+                    continue
+
+                if not isinstance(data, dict):
+                    await websocket.send_json({
+                        "type": "error",
+                        "code": "INVALID_FRAME",
+                        "message": "Root payload must be a JSON object.",
+                    })
+                    continue
+
+                action = data.get("action")
+
+                if action == "ping":
+                    await websocket.send_json({
+                        "type": "pong",
+                        "timestamp": time.time(),
+                    })
+
+                elif action == "subscribe":
+                    cats = data.get("categories")
+                    if cats is not None and not isinstance(cats, list):
+                        await websocket.send_json({
+                            "type": "error",
+                            "code": "INVALID_CATEGORIES",
+                            "message": "'categories' must be a list of strings or null.",
+                        })
+                        continue
+                    await live_hub.update_filter(websocket, cats)
+                    await websocket.send_json({
+                        "type": "subscribed",
+                        "categories": cats,
+                    })
+
+                elif action == "get_history":
+                    limit = int(data.get("limit", 50))
+                    await websocket.send_json({
+                        "type": "history",
+                        "events": live_hub.get_history(limit=limit),
+                    })
+
+                elif action == "emit":
+                    # Allow client or test harnesses to push an event
+                    evt = data.get("event", {})
+                    if isinstance(evt, dict) and "category" in evt and "content" in evt:
+                        await live_hub.broadcast(evt)
+                        await websocket.send_json({"type": "emitted", "status": "ok"})
+                    else:
+                        await websocket.send_json({
+                            "type": "error",
+                            "code": "INVALID_EVENT",
+                            "message": "Event must contain 'category' and 'content'.",
+                        })
+
+                else:
+                    await websocket.send_json({
+                        "type": "error",
+                        "code": "UNKNOWN_ACTION",
+                        "message": f"Action '{action}' is not supported on /ws/live.",
+                    })
+
             except asyncio.TimeoutError:
-                # Heartbeat
-                await websocket.send_json({"type": "heartbeat", "timestamp": time.time()})
+                # Send periodic heartbeat ping
+                await websocket.send_json({
+                    "type": "heartbeat",
+                    "timestamp": time.time(),
+                })
+
     except WebSocketDisconnect:
-        logger.info("WebSocket telemetry client disconnected cleanly.")
+        logger.info("WebSocket live stream client disconnected.")
     except Exception as err:
-        logger.error("Telemetry WebSocket error: %s", err, exc_info=True)
+        logger.error("Live stream WebSocket error: %s", err, exc_info=True)
     finally:
-        if event_bus is not None:
-            event_bus.unsubscribe(telemetry_listener)
+        await live_hub.unregister(websocket)
+
 
