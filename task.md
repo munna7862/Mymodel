@@ -19,7 +19,7 @@
 - [x] Formally hand off sprint execution to SDET Architect for Pre-Development Test Cases Catalog
 
 ### Phase 2: Pre-Development Test Cases Catalog (SDET Architect)
-- [ ] Draft `docs/testing/test_cases_catalog_sprint_22.md` covering:
+- [x] Draft `docs/testing/test_cases_catalog_sprint_22.md` covering:
   - **Story 22.1: Local Instruction-Tuning Q&A Synthesizer:**
     - Factual Q&A synthesis from web semantic chunks using local LLM model provider.
     - ChatML prompt-response formatting (`<|im_start|>user\n...<|im_end|>\n<|im_start|>assistant\n...<|im_end|>`).
@@ -38,7 +38,7 @@
     - CLI subcommand `nova web train --source <url_or_topic> --max-steps 25` for end-to-end execution.
     - CLI subcommand `nova web list` displaying indexed web sources, chunk counts, and curation statuses.
     - Universal exporter integration for Ollama `Modelfile` and Hugging Face deployment bundles in `models/exported/`.
-- [ ] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
+- [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
 - [ ] **Story 22.1: Local Instruction-Tuning Q&A Synthesizer**
@@ -88,7 +88,8 @@
 
 | # | Reviewer Role | Target Role | Comment / Issue Description | Resolution Status |
 |---|---|---|---|---|
-| 1 | Scrum Master | SDET Architect | Sprint 22 kicked off on branch `feature/sprint-22-web-qa-synthesis-and-qlora-training`. Central tracker initialized. Please draft Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_22.md`. | PENDING — Awaiting SDET Architect Catalog |
+| 1 | Scrum Master | SDET Architect | Sprint 22 kicked off on branch `feature/sprint-22-web-qa-synthesis-and-qlora-training`. Central tracker initialized. Please draft Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_22.md`. | RESOLVED — Test Cases Catalog committed. |
+| 2 | SDET Architect | Dev Architect | Test Cases Catalog verified and committed in `docs/testing/test_cases_catalog_sprint_22.md`. Ready for production implementation of Stories 22.1 through 22.4. | PENDING — Dev Architect Implementation |
 
 ---
 
