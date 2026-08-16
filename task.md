@@ -19,7 +19,7 @@
 - [x] Formally hand off sprint execution to SDET Architect for Pre-Development Test Cases Catalog
 
 ### Phase 2: Pre-Development Test Cases Catalog (SDET Architect)
-- [/] Draft `docs/testing/test_cases_catalog_sprint_24.md` covering:
+- [x] Draft `docs/testing/test_cases_catalog_sprint_24.md` covering:
   - **Story 24.1: SQLite Triplet Knowledge Graph Engine:**
     - SQLite schema (`kg_entities`, `kg_relations`), foreign keys, constraints, and multi-column indexes.
     - CRUD operations for entities and directed relation edges with metadata, timestamps, and confidence scores.
@@ -37,10 +37,10 @@
   - **Story 24.4: Knowledge Graph Traversal, Reconciliation & CLI:**
     - CLI subcommands: `nova memory graph` (ASCII & JSON view), `nova memory reconcile` (audit & resolve).
     - GraphML and JSON export/import utilities.
-- [ ] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
+- [x] Hand over verified Test Cases Catalog to Dev Architect / Senior SDE
 
 ### Phase 3: Production Implementation (Dev Architect & Senior SDE)
-- [ ] **Story 24.1: SQLite Triplet Knowledge Graph Engine**
+- [/] **Story 24.1: SQLite Triplet Knowledge Graph Engine**
   - [ ] Update `src/nova/memory/models.py` with `EntityDBModel`, `RelationDBModel`, Pydantic models `EntityNode`, `RelationEdge`, `KnowledgeGraphQuery`.
   - [ ] Implement `src/nova/memory/knowledge_graph.py` (`KnowledgeGraphStore`, SQLite storage, NetworkX graph bridge, k-hop queries, path search, vector grounding).
 - [ ] **Story 24.2: Entity-Relation Extractor & Triplet Parser**
@@ -88,7 +88,8 @@
 
 | # | Reviewer Role | Target Role | Comment / Issue Description | Resolution Status |
 |---|---|---|---|---|
-| 1 | Scrum Master | SDET Architect | Sprint 24 kicked off on branch `feature/sprint-24-entity-relation-knowledge-graph-and-belief-revision`. Central tracker initialized in `task.md`. Please draft Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_24.md`. | IN PROGRESS |
+| 1 | Scrum Master | SDET Architect | Sprint 24 kicked off on branch `feature/sprint-24-entity-relation-knowledge-graph-and-belief-revision`. Central tracker initialized in `task.md`. Please draft Pre-Development Test Cases Catalog in `docs/testing/test_cases_catalog_sprint_24.md`. | RESOLVED — Test Cases Catalog committed. |
+| 2 | SDET Architect | Dev Architect | Test Cases Catalog verified and committed in `docs/testing/test_cases_catalog_sprint_24.md`. Ready for production implementation of Stories 24.1 through 24.4. | IN PROGRESS |
 
 ---
 
