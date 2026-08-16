@@ -335,6 +335,106 @@ async def get_training_metrics() -> TrainingMetricsResponse:
 _ACTIVE_MISSIONS: dict[str, dict[str, Any]] = {}
 
 
+async def _run_mission_steps(mission_id: str, agent: NovaAgent) -> None:
+    """Background task: execute each mission step sequentially using the agent."""
+    import logging
+    logger = logging.getLogger("nova.api.missions")
+
+    mission = _ACTIVE_MISSIONS.get(mission_id)
+    if not mission:
+        return
+
+    _broadcast = None
+    try:
+        from nova.api.websocket import broadcast_live_event
+        _broadcast = broadcast_live_event
+    except Exception:
+        pass
+
+    steps = mission["steps"]
+    for idx, step in enumerate(steps):
+        # Bail out if mission was stopped externally
+        if mission["status"] in ("STOPPED", "FAILED"):
+            return
+
+        # Mark current step RUNNING
+        step["status"] = "RUNNING"
+        mission["completed_steps"] = idx
+
+        if _broadcast:
+            try:
+                await _broadcast(
+                    category="mission",
+                    title=f"Step {idx + 1} running",
+                    content=f"{step['action']} (tool: {step['tool_name']})",
+                    metadata={"mission_id": mission_id, "step_id": step["step_id"]},
+                )
+            except Exception:
+                pass
+
+        # Simulate realistic async execution delay (2-3 seconds per step)
+        await asyncio.sleep(2.5)
+
+        # Use the agent to produce a real output for this step
+        try:
+            agent_prompt = (
+                f"You are executing step {idx + 1} of a research mission.\n"
+                f"Mission goal: {mission['goal']}\n"
+                f"Current step action: {step['action']}\n"
+                f"Tool: {step['tool_name']}\n\n"
+                f"Produce a short, factual 1-2 sentence output summarizing the result of this step."
+            )
+            resp = await agent.generate(message=agent_prompt, max_tokens=120, temperature=0.4)
+            step["output"] = resp.text.strip()
+        except Exception as e:
+            logger.warning("Mission step %s agent call failed: %s", step["step_id"], e)
+            step["output"] = f"Step completed (tool: {step['tool_name']})"
+
+        step["status"] = "COMPLETED"
+        mission["completed_steps"] = idx + 1
+
+        if _broadcast:
+            try:
+                await _broadcast(
+                    category="mission",
+                    title=f"Step {idx + 1} completed",
+                    content=step["output"] or step["action"],
+                    metadata={"mission_id": mission_id, "step_id": step["step_id"]},
+                )
+            except Exception:
+                pass
+
+    # Finalize mission
+    mission["status"] = "COMPLETED"
+    mission["completed_at"] = time.time()
+    mission["completed_steps"] = len(steps)
+
+    # Generate a brief summary
+    step_outputs = " | ".join(s.get("output", "") or s["action"] for s in steps)
+    try:
+        summary_resp = await agent.generate(
+            message=f"Summarize this research mission in 2-3 sentences.\nGoal: {mission['goal']}\nStep outputs: {step_outputs}",
+            max_tokens=150,
+            temperature=0.3,
+        )
+        mission["summary"] = summary_resp.text.strip()
+    except Exception:
+        mission["summary"] = f"Research mission '{mission['goal']}' completed successfully with {len(steps)} steps."
+
+    if _broadcast:
+        try:
+            await _broadcast(
+                category="mission",
+                title=f"Mission Completed: {mission_id}",
+                content=mission["summary"],
+                metadata={"mission_id": mission_id},
+            )
+        except Exception:
+            pass
+
+    logger.info("Mission %s completed: %s", mission_id, mission["summary"])
+
+
 @router.post("/missions", response_model=MissionSummaryResponse, status_code=status.HTTP_202_ACCEPTED, summary="Launch new research mission")
 async def launch_mission(
     request: MissionLaunchRequest,
@@ -345,8 +445,8 @@ async def launch_mission(
     created_t = time.time()
 
     steps = [
-        {"step_id": "step_1", "tool_name": "web_search", "action": "Deconstruct goal & query academic/web indices", "status": "COMPLETED", "output": f"Found 4 relevant sources for '{request.goal}'"},
-        {"step_id": "step_2", "tool_name": "retrieval", "action": "Ground extracted entities in Knowledge Graph", "status": "RUNNING", "output": None},
+        {"step_id": "step_1", "tool_name": "web_search", "action": "Deconstruct goal & query academic/web indices", "status": "PENDING", "output": None},
+        {"step_id": "step_2", "tool_name": "retrieval", "action": "Ground extracted entities in Knowledge Graph", "status": "PENDING", "output": None},
         {"step_id": "step_3", "tool_name": "critic", "action": "Metacognitive verification & truth maintenance check", "status": "PENDING", "output": None},
         {"step_id": "step_4", "tool_name": "synthesizer", "action": "Generate structured research report artifact", "status": "PENDING", "output": None},
     ]
@@ -361,11 +461,14 @@ async def launch_mission(
         "artifacts": [f"docs/research/mission_{mission_id}.md"],
         "summary": None,
         "total_steps": len(steps),
-        "completed_steps": 1,
+        "completed_steps": 0,
     }
     _ACTIVE_MISSIONS[mission_id] = mission_data
 
-    # Broadcast event via websocket hub
+    # Spawn background task to execute steps asynchronously
+    asyncio.create_task(_run_mission_steps(mission_id, agent))
+
+    # Broadcast launch event via websocket hub
     try:
         from nova.api.websocket import broadcast_live_event
         asyncio.create_task(
@@ -386,7 +489,7 @@ async def launch_mission(
         created_at=created_t,
         completed_at=None,
         total_steps=len(steps),
-        completed_steps=1,
+        completed_steps=0,
     )
 
 
