@@ -121,7 +121,14 @@
 
 [Plan and test catalog](planning/sprints/sprint_28_plan.md) · [Review](docs/reviews/nova-review-0d70ed6.md)
 
-- [ ] Verify clean installation and mock startup.
-- [ ] Protect workspace and SQLite recovery.
-- [ ] Correct mission status, provider selection and evidence reporting.
-- [ ] Replace dashboard sample state and run non-hardware checks.
+- [x] Verify clean installation and mock startup.
+- [x] Protect workspace and SQLite recovery.
+- [x] Correct mission status, provider selection and evidence reporting.
+- [x] Replace dashboard sample state and run non-hardware checks.
+
+### Sprint review comments and refinement loop
+
+- [Engineering] Recovery tests reproduced deletion of unchanged files and loss of the live path on a failed rename. The new checks pass with shared scan scope and staged replacement.
+- [Quality] Fixed expectations that awarded high confidence to unsupported mock output. Unverified research samples now fail the default training gate.
+- [QA] Clean Python 3.12 install and mock startup passed. The non-hardware suite recorded 619 passes, 8 hardware exclusions and 4 warnings. All nine original regression checks passed independently.
+- [Release] [PR #36](https://github.com/munna7862/Mymodel/pull/36) is open for review. Live GPU and Ollama validation remain outstanding.
