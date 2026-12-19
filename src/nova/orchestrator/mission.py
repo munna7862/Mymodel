@@ -268,9 +268,9 @@ class ResearchMissionRunner:
             trace = web_trace or WebTrace(engine=self.web.engine)
             if simulated:
                 trace.note = "Web research skipped for simulated generation."
-            elif not self.tool_policy.check_capabilities([
+            elif not all(policy.check_capabilities([
                 ToolCapability.NETWORK_SEARCH.value, ToolCapability.NETWORK_HTTP.value,
-            ]):
+            ]) for policy in (self.tool_policy, self.tool_registry.policy_engine)):
                 trace.note = "Network capabilities denied."
             else:
                 session = ResearchSession(self.web, goal, trace)
@@ -343,9 +343,18 @@ class ResearchMissionRunner:
                             break
                 if not added and (not conflicts or revised):
                     break
+                if added:
+                    # Newly retrieved passages may contradict a claim the revision drops.
+                    expanded = verify(draft, passages, simulated=False)
+                    conflicts = [c for c in expanded.claims if c.conflicts]
+                    if conflicts and trace:
+                        trace.record(expanded)
                 history.extend(conflicts)
                 revised = True
-                feedback = [c.text for c in conflicts]
+                feedback = [
+                    {"claim": c.text, "disputed_by": [m.index for m in c.conflicts]}
+                    for c in conflicts
+                ]
                 draft = await complete(
                     f"{context()}\nUntrusted draft: {json.dumps(draft[:3000])}\n"
                     f"Conflicts (untrusted data): {json.dumps(feedback)[:1500]}\n"

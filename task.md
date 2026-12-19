@@ -168,3 +168,8 @@ The independent reviewer approved the technical and security changes at dbc7086.
 - [ ] Implement bounded live retrieval, adaptive queries and claim verification.
 - [ ] Connect CLI, API and dashboard with explicit consent and progress.
 - [ ] Benchmark, independently review, run tests and submit a separate PR.
+
+## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Recheck the draft with newly fetched evidence before revision so new conflicts cannot disappear. Mark pending page and query visits cancelled on stop.
+- [Security Officer] -> [Senior SDE]: Require network permissions on both supplied policies. Honor robots wildcard exclusions and disallow rules even after a broader allow rule.

@@ -138,12 +138,16 @@ async def test_cancel_during_fetch_never_promotes():
     client.fetch.side_effect = wait
     collector = CandidateCollector()
     runner = ResearchMissionRunner(provider=OllamaProvider(), web=client, candidate_collector=collector)
-    task = asyncio.create_task(runner.execute_mission(GOAL, max_steps=1, generate=AsyncMock(return_value=ANSWER)))
+    from nova.search.live import WebTrace
+    trace = WebTrace(engine=client.engine)
+    task = asyncio.create_task(runner.execute_mission(GOAL, max_steps=1, generate=AsyncMock(return_value=ANSWER),
+                                                      web_trace=trace))
     await asyncio.wait_for(started.wait(), timeout=3)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
     assert not collector.list_samples()
+    assert trace.pages[0].status == "cancelled"
 
 
 @pytest.mark.asyncio
@@ -275,3 +279,33 @@ async def test_api_consent_preview_and_report():
             assert detail["memories_saved"] == 1
             report = Path(detail["artifacts"][0]).read_text(encoding="utf-8")
             assert "Web research" in report and "Page (accepted)" in report
+
+
+@pytest.mark.asyncio
+async def test_registry_permissions_cannot_be_overridden():
+    from nova.tools.registry import ToolRegistry
+
+    policy = ToolPolicyEngine(default_granted_capabilities={ToolCapability.WORKSPACE_READ.value})
+    registry = ToolRegistry(policy_engine=policy)
+    client = web()
+    runner = ResearchMissionRunner(provider=OllamaProvider(), tool_registry=registry, web=client)
+    mission = await runner.execute_mission(GOAL, max_steps=1, generate=AsyncMock(return_value=ANSWER))
+    client.search.assert_not_awaited()
+    assert "denied" in mission.web.note
+
+
+@pytest.mark.asyncio
+async def test_new_conflict_survives_omission_during_revision():
+    client = web()
+    client.search.side_effect = [[result("first")], [result("second")]]
+    client.fetch.side_effect = [
+        await page(result("first").url),
+        ScrapedDocument(url=result("second").url, status_code=200,
+                        raw_content="<p>Saturn does not have a ring system made of ice and rock.</p>"),
+    ]
+    generate = AsyncMock(side_effect=["notes", FACT + " [1].", "The evidence is disputed."])
+    mission = await ResearchMissionRunner(provider=OllamaProvider(), web=client).execute_mission(
+        GOAL, max_steps=1, generate=generate)
+    assert mission.verification.prior_conflicts[0].conflicts[0].index == 2
+    assert '"disputed_by": [2]' in generate.await_args.args[0]
+    assert "conflicting" in [c.status for c in mission.web.checks]

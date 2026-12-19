@@ -120,3 +120,16 @@ def test_decomposition_is_focused_and_bounded():
     assert focused_queries("Saturn rings and Jupiter moons") == ["Saturn rings", "Jupiter moons"]
     assert len(focused_queries("first; second; third")) == 2
     assert len(focused_queries("x" * 4096)[0]) <= 450
+
+
+@pytest.mark.parametrize("rules,expected", [
+    ("Disallow: /private/*", False),
+    ("Disallow: /*.pdf$", False),
+    ("Allow: /\nDisallow: /private/", False),
+    ("Disallow: /private/$", True),
+    ("Disallow: /other/\nUser-agent: NovaResearch\nDisallow: /private", False),
+    ("Disallow: /other/\nUser-agent: DifferentBot\nDisallow: /private", True),
+])
+def test_robots_patterns_and_rule_order(rules, expected):
+    url = public_url("https://example.org/private/file.pdf")
+    assert web_access.robots_allowed("User-agent: *\n" + rules, url) is expected

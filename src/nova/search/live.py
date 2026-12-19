@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
 import re
 import time
@@ -24,7 +23,6 @@ from nova.search.providers import (
 from nova.search.web_access import PageRejected, bounded_client, fetch_public, public_url
 from nova.tools.local_research import _STOP_WORDS, _WORD, _best_excerpt
 
-logger = logging.getLogger(__name__)
 Engine = Literal["duckduckgo", "searxng"]
 MAX_QUERIES = 3
 MAX_PAGES = 6
@@ -33,12 +31,12 @@ NETWORK_SECONDS = 45.0
 
 class QueryVisit(BaseModel):
     query: str
-    status: Literal["searching", "empty", "failed", "found", "timed out"] = "searching"
+    status: Literal["searching", "empty", "failed", "found", "timed out", "cancelled"] = "searching"
 
 
 class PageVisit(BaseModel):
     url: str
-    status: Literal["fetching", "accepted", "rejected", "duplicate", "failed", "timed out"] = "fetching"
+    status: Literal["fetching", "accepted", "rejected", "duplicate", "failed", "timed out", "cancelled"] = "fetching"
     source_id: int | None = None
     final_url: str | None = None
 
@@ -145,15 +143,19 @@ class ResearchSession:
                     if len(self.trace.queries) >= MAX_QUERIES or len(self.trace.pages) >= MAX_PAGES:
                         break
                     await self._collect(query, passages)
-        except TimeoutError:
-            self.trace.note = "Web time limit reached."
+        except (TimeoutError, asyncio.CancelledError) as exc:
+            stopped = isinstance(exc, asyncio.CancelledError)
+            status = "cancelled" if stopped else "timed out"
+            self.trace.note = "Web research cancelled." if stopped else "Web time limit reached."
             for query_visit in self.trace.queries:
                 if query_visit.status == "searching":
-                    query_visit.status = "timed out"
+                    query_visit.status = status
             for page_visit in self.trace.pages:
                 if page_visit.status == "fetching":
-                    page_visit.status = "timed out"
+                    page_visit.status = status
             self.remaining = 0
+            if stopped:
+                raise
         finally:
             self.remaining -= time.monotonic() - started
         return len(passages) > before

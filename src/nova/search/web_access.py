@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
-from urllib.robotparser import RobotFileParser
+from fnmatch import fnmatchcase
+from urllib.parse import unquote
 
 import httpx
 
@@ -66,6 +67,40 @@ async def resolve_public(host: str) -> str:
     return str(next((ip for ip in addresses if ip.version == 4), addresses[0]))
 
 
+def robots_allowed(text: str, url: httpx.URL) -> bool:
+    """Conservatively honor every applicable exclusion, including repeated groups.
+
+    A matching disallow wins over allow, even for a more specific allow exception.
+    Only * and a trailing $ are special in robots paths.
+    """
+    path = unquote(url.raw_path.decode("ascii"))
+    agents: set[str] = set()
+    directives = False
+    for raw in text.lstrip("\ufeff").splitlines():
+        key, _, value = raw.partition("#")[0].partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if key == "user-agent":
+            if directives:
+                agents.clear()
+                directives = False
+            if value:
+                agents.add(value.lower())
+        elif key in {"allow", "disallow", "crawl-delay", "request-rate"}:
+            directives = True
+            if key != "disallow" or not value:
+                continue
+            if not any(a == "*" or AGENT.lower().startswith(a) for a in agents):
+                continue
+            if len(value) > 2048:
+                return False
+            pattern = unquote(value.removesuffix("$")).replace("[", "[[]").replace("?", "[?]")
+            if not value.endswith("$"):
+                pattern += "*"
+            if fnmatchcase(path, pattern):
+                return False
+    return True
+
+
 async def fetch_public(raw: str, limiter: DomainRateLimiter) -> ScrapedDocument:
     url = public_url(raw)
     for _ in range(MAX_REDIRECTS + 1):
@@ -81,9 +116,7 @@ async def fetch_public(raw: str, limiter: DomainRateLimiter) -> ScrapedDocument:
             robots = await client.get(pinned.copy_with(path="/robots.txt", query=None),
                                       headers=headers, extensions=extensions)
             if robots.status_code == 200:
-                rules = RobotFileParser()
-                rules.parse(robots.text.splitlines())
-                if not rules.can_fetch(AGENT, str(url)):
+                if not robots_allowed(robots.text, url):
                     raise PageRejected("Robots denied access")
             elif robots.status_code not in {404, 410}:
                 raise PageRejected("Robots policy unavailable")
