@@ -19,20 +19,22 @@ from nova.tools.filesystem import (
     ReadFileTool,
     WriteFileTool,
 )
-from nova.tools.policy import ToolPolicyEngine
+from nova.tools.policy import ToolAuditLogger, ToolPolicyEngine
 from nova.tools.registry import ToolRegistry
 from nova.tools.shell import SandboxedShellTool
 from nova.tools.web import HttpRequestTool, WebSearchTool
 
 
-def build_default_tool_registry() -> ToolRegistry:
+def build_default_tool_registry(workspace_root: Path = Path('.')) -> ToolRegistry:
     """Instantiate and populate default sandboxed tool registry."""
-    policy = ToolPolicyEngine()
+    policy = ToolPolicyEngine(
+        audit_logger=ToolAuditLogger(workspace_root / "data/security/tool_audit.log")
+    )
     registry = ToolRegistry(policy_engine=policy)
-    registry.register(ListDirectoryTool())
-    registry.register(ReadFileTool())
-    registry.register(WriteFileTool())
-    registry.register(SandboxedShellTool())
+    registry.register(ListDirectoryTool(workspace_root=workspace_root))
+    registry.register(ReadFileTool(workspace_root=workspace_root))
+    registry.register(WriteFileTool(workspace_root=workspace_root))
+    registry.register(SandboxedShellTool(workspace_root=workspace_root))
     registry.register(WebSearchTool())
     registry.register(HttpRequestTool())
     return registry
@@ -52,10 +54,17 @@ async def run_plan_command(
     interactive = getattr(args, "interactive", False)
     max_steps = getattr(args, "max_steps", 10)
     as_json = getattr(args, "json", False)
-    workspace_dir = getattr(args, "workspace_dir", ".")
+    workspace_dir = Path(getattr(args, "workspace_dir", ".")).resolve()
+    if not workspace_dir.is_dir():
+        print("[ERROR] Select an existing workspace directory.", file=sys.stderr)
+        return 1
 
     # Initialize tools & planner
-    tool_registry = build_default_tool_registry()
+    try:
+        tool_registry = build_default_tool_registry(workspace_dir)
+    except OSError as exc:
+        print(f"[ERROR] Could not initialize the workspace audit log: {exc}", file=sys.stderr)
+        return 1
     planner = ReActPlanner(
         provider=provider,
         tool_registry=tool_registry,
@@ -120,7 +129,10 @@ async def run_plan_command(
         print(f" Status:           {result.status.upper()}")
         print(f" Executed Steps:   {result.executed_steps} / {len(plan.steps)} (Failed: {result.failed_steps})")
         print(f" Duration:         {result.duration_ms:.2f} ms")
-        print(f" Rollback Status:  {'TRIGGERED & RESTORED' if result.rollback_occurred else 'CLEAN'}")
+        recovery = "CLEAN" if result.status == "completed" else "NOT RESTORED"
+        if result.rollback_occurred:
+            recovery = "TRIGGERED & RESTORED"
+        print(f" Rollback Status:  {recovery}")
         if result.audit_log_path:
             print(f" Audit Trail:      {result.audit_log_path}")
         print("-" * 80)

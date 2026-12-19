@@ -200,15 +200,13 @@ class ToolDAGRunner:
         rollback_occurred = False
         replan_count = 0
 
-        # 1. Capture pre-execution workspace snapshot
-        if self.snapshot_manager is not None:
-            snapshot_id = self.snapshot_manager.capture_snapshot()
-
         completed_outputs: Dict[str, Any] = {}
         executed_steps = 0
         failed_steps = 0
 
         try:
+            if self.snapshot_manager is not None:
+                snapshot_id = self.snapshot_manager.capture_snapshot()
             while True:
                 # Compute layers for remaining uncompleted steps
                 layers = active_plan.topological_sort()
@@ -320,6 +318,9 @@ class ToolDAGRunner:
             logger.error("DAG execution failed: %s", e)
 
             recovery_error = ""
+            if self.snapshot_manager is not None and snapshot_id is None:
+                recovery_error = " Snapshot unavailable. No tools were run."
+            failed_paths: list[str] = []
             diffs_before_rollback = {}
             if self.snapshot_manager is not None and snapshot_id is not None:
                 try:
@@ -328,6 +329,7 @@ class ToolDAGRunner:
                         report = self.snapshot_manager.rollback(snapshot_id)
                         rollback_occurred = report["status"] == "rolled_back"
                         if not rollback_occurred:
+                            failed_paths = report["failed"]
                             recovery_error = " Rollback incomplete. Check the audit log."
                 except (OSError, SecurityViolationError):
                     logger.exception("Unable to safely compare or restore the workspace")
@@ -339,7 +341,10 @@ class ToolDAGRunner:
                     status="failed_rolled_back" if rollback_occurred else "failed",
                     diffs=diffs_before_rollback,
                     error=str(e) + recovery_error,
-                    details={"executed_steps": executed_steps, "failed_steps": failed_steps},
+                    details={
+                        "executed_steps": executed_steps, "failed_steps": failed_steps,
+                        "unrestored_files": failed_paths,
+                    },
                 )
 
             return ReActPlanResult(

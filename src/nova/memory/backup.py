@@ -8,6 +8,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import uuid
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,29 +45,37 @@ class MemoryBackupManager:
             raise FileNotFoundError(f"Source database file not found: {db_path}")
 
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        backup_filename = f"{prefix}_{timestamp}.db"
-        backup_path = backup_dir / backup_filename
-        checksum_path = backup_dir / f"{backup_filename}.sha256"
+        backup_path = backup_dir / f"{prefix}_{timestamp}_{uuid.uuid4().hex}.db"
+        checksum_path = backup_path.with_suffix(".db.sha256")
 
-        # Use SQLite backup API for online atomic copy
-        try:
-            source_conn = sqlite3.connect(str(db_path))
-            dest_conn = sqlite3.connect(str(backup_path))
-            with dest_conn:
-                source_conn.backup(dest_conn)
-            dest_conn.close()
-            source_conn.close()
-        except Exception as e:
-            # Fallback to copy if backup API fails
-            logger.warning("SQLite backup API error, falling back to copy: %s", e)
-            shutil.copy2(db_path, backup_path)
-
-        # Compute and persist SHA256 checksum
-        checksum = cls.compute_sha256(backup_path)
-        checksum_path.write_text(checksum, encoding="utf-8")
+        # A raw file copy can silently omit committed WAL transactions. Only publish
+        # a completed, validated SQLite snapshot, with a distinct name for every run.
+        uri = db_path.resolve().as_uri() + "?mode=ro"
+        with tempfile.TemporaryDirectory(dir=backup_dir, prefix=".nova-backup-") as directory:
+            staged = Path(directory) / "snapshot.db"
+            with closing(sqlite3.connect(uri, uri=True)) as source:
+                with closing(sqlite3.connect(staged)) as destination:
+                    source.backup(destination)
+            cls._check_sqlite(staged)
+            checksum = cls.compute_sha256(staged)
+            checksum_path.write_text(checksum, encoding="utf-8")
+            try:
+                os.replace(staged, backup_path)
+            except OSError:
+                checksum_path.unlink(missing_ok=True)
+                raise
 
         logger.info("Backup successfully created at %s (SHA-256: %s)", backup_path, checksum)
         return backup_path
+
+    @staticmethod
+    def _check_sqlite(path: Path) -> None:
+        if path.stat().st_size == 0:
+            raise ValueError("Empty SQLite backup")
+        uri = path.resolve().as_uri() + "?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError("SQLite backup integrity check failed")
 
     @classmethod
     def verify_backup(cls, backup_path: Path) -> bool:
@@ -108,10 +117,7 @@ class MemoryBackupManager:
             expected = backup_path.with_name(backup_path.name + ".sha256").read_text().strip()
             if cls.compute_sha256(staged) != expected or staged.stat().st_size == 0:
                 raise ValueError("Invalid or changed SQLite backup")
-            uri = staged.resolve().as_uri() + "?mode=ro&immutable=1"
-            with closing(sqlite3.connect(uri, uri=True)) as db:
-                if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                    raise ValueError("SQLite backup integrity check failed")
+            cls._check_sqlite(staged)
             if any(Path(str(target_db_path) + suffix).exists()
                    for suffix in ("-wal", "-shm", "-journal")):
                 raise RuntimeError("Close SQLite connections and checkpoint the database before restoring.")

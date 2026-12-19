@@ -44,7 +44,7 @@ class WorkspaceSnapshot:
 
 
 class WorkspaceSnapshotManager:
-    """Captures pre-execution baselines, tracks mutations, and executes atomic rollbacks."""
+    """Captures pre-execution baselines, tracks mutations, and reports incomplete rollbacks."""
 
     DEFAULT_IGNORED_DIRS = {
         ".git",
@@ -238,7 +238,6 @@ class WorkspaceSnapshotManager:
         details: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Append an immutable structured audit log entry to tool_audit.log."""
-        self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
 
         entry = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -251,6 +250,7 @@ class WorkspaceSnapshotManager:
         }
 
         try:
+            self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.audit_log_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry) + "\n")
         except Exception as e:

@@ -8,10 +8,10 @@ import json
 import sys
 from pathlib import Path
 import socket
+import sqlite3
 from urllib.parse import urlparse
 
 from nova.memory.backup import MemoryBackupManager
-from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.model.mock import MockProvider
 from nova.model.ollama import OllamaProvider
 from nova.model.provider import ModelProvider
@@ -303,15 +303,11 @@ def run_backup_command(args: argparse.Namespace) -> int:
     if action == "create":
         db_path = Path(args.db_path)
         backup_dir = Path(args.backup_dir)
-        if not db_path.exists():
-            db_path.parent.mkdir(parents=True, exist_ok=True)
-            async def _init_store() -> None:
-                store = SQLiteMemoryStore(db_url=f"sqlite+aiosqlite:///{db_path}")
-                await store.initialize()
-                await store.close()
-            asyncio.run(_init_store())
-
-        path = MemoryBackupManager.create_backup(db_path, backup_dir)
+        try:
+            path = MemoryBackupManager.create_backup(db_path, backup_dir)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            print(f"[ERROR] Backup failed: {exc}", file=sys.stderr)
+            return 1
         print(f"[OK] Backup created: {path}")
         return 0
 
