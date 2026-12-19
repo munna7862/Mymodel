@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from nova.agent.schemas import ChatMessage
+from nova.learning.research import ResearchReport
 from nova.model.schemas import HealthStatus, TimingMetrics, TokenUsage
 
 
@@ -223,6 +224,8 @@ class MissionDetailResponse(BaseModel):
     sources: List[str] = Field(default_factory=list)
     artifacts: List[str] = Field(default_factory=list, description="Generated file paths and reports.")
     summary: Optional[str] = Field(default=None, description="Final synthesised research summary.")
+    verification: ResearchReport | None = None
+    memories_saved: int | None = None
 
 
 class MissionStopResponse(BaseModel):
