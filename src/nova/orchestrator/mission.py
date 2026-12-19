@@ -317,9 +317,11 @@ class ResearchMissionRunner:
                 if on_step:
                     await on_step(step)
                 for name in step.required_tools:
-                    passages = await asyncio.to_thread(
+                    local_hits = await asyncio.to_thread(
                         self.tool_registry.execute, name, {"query": goal}
                     )
+                    # The tool may reuse a cached list. Keep online additions mission-local.
+                    passages = list(local_hits)
                     sources = [hit["url"] for hit in passages]
 
                 if session and not passages and not session.rounds:

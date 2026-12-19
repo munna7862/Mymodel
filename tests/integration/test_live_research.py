@@ -323,3 +323,13 @@ async def test_generation_budget_cannot_promote_after_timeout(monkeypatch):
                                           ).execute_mission(GOAL, max_steps=1, generate=slow)
     assert mission.status == MissionStatus.FAILED
     assert not collector.list_samples()
+
+
+@pytest.mark.asyncio
+async def test_expansion_leaves_cached_local_hits_untouched():
+    runner = ResearchMissionRunner(provider=OllamaProvider(), web=web())
+    cached = []
+    with patch.object(runner.tool_registry, "execute", return_value=cached):
+        mission = await runner.execute_mission(GOAL, max_steps=1, generate=AsyncMock(return_value=ANSWER))
+    assert mission.verification.status == "verified"
+    assert cached == []

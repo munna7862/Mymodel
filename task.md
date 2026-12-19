@@ -173,3 +173,4 @@ The independent reviewer approved the technical and security changes at dbc7086.
 
 - [Dev Architect] -> [Senior SDE]: Recheck the draft with newly fetched evidence before revision so new conflicts cannot disappear. Mark pending page and query visits cancelled on stop.
 - [Security Officer] -> [Senior SDE]: Require network permissions on both supplied policies. Honor robots wildcard exclusions and disallow rules even after a broader allow rule.
+- [Dev Architect] -> [Senior SDE]: Copy cached tool results before expanding them to avoid passing web sources between missions.
