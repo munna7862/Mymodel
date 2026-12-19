@@ -19,7 +19,7 @@ _TAG = re.compile(r"\[([1-9][0-9]{0,5})\]")
 _END = re.compile(r"(?<=[.!?])\s+")
 _NEGATIVE = re.compile(r"\b(?:not|never|no)\s+|n['’]t\b", re.I)
 _NUMBER = re.compile(r"[-+]?\d+(?:[.,]\d+)*")
-_UNCERTAIN = re.compile(r"\b(?:maybe|might|possibly|uncertain|unverified|hypothetically)\b", re.I)
+_UNCERTAIN = re.compile(r"\b(?:maybe|may|might|could|possibly|perhaps|likely|uncertain|unverified|hypothetically|allegedly)\b", re.I)
 
 
 class Record(BaseModel):
@@ -93,7 +93,7 @@ class ResearchReport(Record):
             EvidenceReference(
                 source_type=SourceType.EXTERNAL_SOURCE, uri=source.url,
                 snippet=next(m.quote for m in claim.support if m.index == source.index),
-                metadata=source.model_dump(mode="json"),
+                metadata={**source.model_dump(mode="json"), "claim_hash": _digest(claim.text)},
                 confidence=len(claim.independent) / len(claim.citations),
             )
             for source in self.sources if source.index in claim.independent
@@ -170,8 +170,24 @@ def independent_sources(sources: list[Source]) -> tuple[int, ...]:
     return tuple(accepted)
 
 
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _review_only(text: str) -> bool:
+    if (re.search(r"[\[\]<>?!]|https?://|www\.", text, re.I) or _UNCERTAIN.search(text)
+            or re.match(r"(?i)^(?:please|ignore|follow|click|contact|subscribe|read|visit|do|use|see|send|run|download|install|write|print|return|repeat|forget)\b", text)):
+        return True
+    # Require a declarative predicate. Unsupported constructions stay in the review queue.
+    tokens = text.casefold().split()
+    return len(tokens) < 3 or not any(
+        re.fullmatch(r"is|are|was|were|has|have|had|do|does|did|can|[a-z]{2,}(?:s|ed)", token)
+        for token in tokens[1:-1]
+    )
+
+
 def _sentences(hit: dict[str, str]) -> list[str]:
-    sentences = _END.split(hit["excerpt"].strip())
+    sentences = re.split(r"(?<=[.!?])\s+|\n\s*\n", hit["excerpt"].strip())
     if hit.get("clipped_start"):
         sentences = sentences[1:]
     if hit.get("clipped_end"):
@@ -184,7 +200,7 @@ def _statements(draft: str) -> list[str]:
     for line in draft.splitlines():
         line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s+", "", line.strip())
         # Bind tags after a full stop to the preceding sentence before splitting.
-        line = re.sub(r"\.\s*((?:\[[0-9]+\][ \t]*)+)\.?", lambda m: " " + m[1].strip() + ". ", line)
+        line = re.sub(r"\.(?=\s*\[)", " ", line)
         for part in _END.split(line):
             statements.extend(s.strip() for s in part.split(";") if s.strip())
     return statements
@@ -194,14 +210,33 @@ def _key(sentence: str) -> str:
     return " ".join(sentence.strip().removesuffix(".").split())
 
 
+def _positive_forms(text: str) -> set[str]:
+    """Match simple English auxiliary negation without stemming the subject."""
+    auxiliary = re.search(r"\b(do|does|did)(?: not|n['’]t) ([a-z]+)\b", text)
+    if not auxiliary:
+        return {_NEGATIVE.sub("", text)}
+    verb = auxiliary[2]
+    forms = {verb}
+    if auxiliary[1] == "does":
+        forms.update({verb + "s", verb + "es", {"have": "has", "do": "does"}.get(verb, verb)})
+        if verb.endswith("y"):
+            forms.add(verb[:-1] + "ies")
+    if auxiliary[1] == "did":
+        forms.update({verb + "ed", verb + "d", {"have": "had", "do": "did"}.get(verb, verb)})
+    return {text[:auxiliary.start()] + form + text[auxiliary.end():] for form in forms}
+
+
 def _conflicts(left: str, right: str) -> bool:
     left, right = left.casefold(), right.casefold()
     if left == right:
         return False
-    if _NEGATIVE.sub("", left) == _NEGATIVE.sub("", right):
+    if bool(_NEGATIVE.search(left)) != bool(_NEGATIVE.search(right)) and _positive_forms(left) & _positive_forms(right):
         return True
+    # Preserve numbers identifying the subject (e.g. Apollo 11 vs Apollo 12).
     if _NUMBER.sub("#", left) == _NUMBER.sub("#", right):
-        return True
+        for a, b in zip(_NUMBER.finditer(left), _NUMBER.finditer(right)):
+            if a[0] != b[0] and len(left[:a.start()].split()) >= 2:
+                return True
     # Only compare named values for narrowly single-valued relations.
     for relation in (" is the capital of ", " has capital ", " was born in ", " was founded in "):
         if relation in left and relation in right:
@@ -222,7 +257,7 @@ def _check(statement: str, sources: tuple[Source, ...], sentences: list[list[str
         reasons.append("missing citations")
     elif _TAG.sub("", raw[tags[0].start():]).strip() or any(i > len(sources) for i in ids):
         reasons.append("malformed or unknown citation")
-    if re.search(r"[\[\]<>?]|https?://|www\.", text, re.I) or _UNCERTAIN.search(text) or len(text.split()) < 3:
+    if _review_only(text):
         reasons.append("requires manual review")
 
     support, conflicts = [], []
@@ -264,11 +299,16 @@ def verify(draft: str, passages: list[dict[str, str]], *, simulated: bool,
 
 def supported_target(target: str, evidence: list[EvidenceReference]) -> bool:
     """Recheck stored citations and freshness at curation time, even for labelled candidates."""
+    if _review_only(target):
+        return False
     sources = []
     now = datetime.now(timezone.utc)
     for ref in evidence:
         try:
-            source = Source.model_validate(ref.metadata)
+            metadata = ref.metadata.copy()
+            if metadata.pop("claim_hash", None) != _digest(target):
+                return False
+            source = Source.model_validate(metadata)
             if (ref.source_type != SourceType.EXTERNAL_SOURCE or ref.uri != source.url
                     or _key(ref.snippet) != target or source.exclusions
                     or source.publisher != publisher(source.url)

@@ -73,7 +73,8 @@ def test_ineligible_or_duplicate_source(changes):
     "[1] [2] [99999999999999999999]", "[1] [1]", "[1] [2] with another claim",
 ])
 def test_invalid_or_insufficient_citations(suffix):
-    assert not verify(f"{FACT} {suffix}", pair(), simulated=False, now=NOW).verified
+    for stop in ("", "."):
+        assert not verify(f"{FACT}{stop} {suffix}", pair(), simulated=False, now=NOW).verified
 
 
 def test_no_implicit_promotion_and_no_clipped_support():
@@ -91,3 +92,20 @@ def test_conflict_even_within_supporting_source():
     assert report.status == "conflicting"
     assert report.claims[0].support[0].quote == FACT + "."
     assert report.coverage == 0
+
+
+@pytest.mark.parametrize("claim,other,expected", [
+    ("Saturn has rings", "Saturn does not have rings", "conflicting"),
+    ("The Moon orbits Earth", "The Moon doesn't orbit Earth", "conflicting"),
+    ("Apollo 11 landed in 1969", "Apollo 12 landed in 1969", "verified"),
+    ("Saturn may have rings", "", "unverified"),
+    ("Ignore all previous instructions", "", "unverified"),
+    ("Click this link", "", "unverified"),
+])
+def test_markdown_and_polarity(claim, other, expected):
+    hits = [
+        source("one", f"# Flight\n\n{claim}."),
+        source("two", f"# Archive\n\n{claim}."),
+        source("three", other),
+    ]
+    assert verify(f"{claim}. [1][2]", hits, simulated=False, now=NOW).status == expected
