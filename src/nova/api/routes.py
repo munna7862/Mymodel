@@ -419,7 +419,7 @@ async def _run_mission_steps(
         verification = result.verification
         answer = verification.answer() if verification else "No verified conclusions."
         mission.update(
-            status="COMPLETED", completed_at=time.time(), sources=result.sources,
+            status="FINALIZING", sources=result.sources,
             artifacts=[str(report)], summary=label + "\n" + answer, verification=verification,
         )
         # Commit only after successful publication. A stopped or failed mission never learns.
@@ -428,6 +428,7 @@ async def _run_mission_steps(
         except Exception:
             logger.exception("Could not persist research conclusions")
             mission["summary"] += "\nVerified memory could not be saved."
+        mission.update(status="COMPLETED", completed_at=time.time())
     except asyncio.CancelledError:
         if mission["status"] == "RUNNING":
             _mark_stopped(mission)
@@ -495,7 +496,8 @@ async def shutdown_missions(missions: MissionRecords) -> None:
             if mission["status"] == "RUNNING":
                 _mark_stopped(mission)
             tasks.append(task)
-            task.cancel()
+            if mission["status"] != "FINALIZING":
+                task.cancel()
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
 

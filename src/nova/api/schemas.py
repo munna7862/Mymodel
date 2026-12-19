@@ -205,7 +205,7 @@ class MissionSummaryResponse(BaseModel):
 
     mission_id: str = Field(..., description="Unique mission ID.")
     goal: str = Field(..., description="Target goal description.")
-    status: str = Field(..., description="Mission lifecycle status (PLANNED, RUNNING, COMPLETED, FAILED, STOPPED).")
+    status: str = Field(..., description="Mission lifecycle status (PLANNED, RUNNING, FINALIZING, COMPLETED, FAILED, STOPPED).")
     created_at: float = Field(..., description="Creation timestamp.")
     completed_at: Optional[float] = Field(default=None, description="Completion timestamp.")
     total_steps: int = Field(default=0, ge=0, description="Total planned DAG steps.")

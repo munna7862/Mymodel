@@ -145,6 +145,7 @@ export class MissionControlManager {
       if (report) {
         report.textContent = [
           data.summary,
+          data.memories_saved != null ? `Verified memories saved: ${data.memories_saved}` : "",
           ...(data.verification ? [] : data.sources || []).map((url, i) => `[${i + 1}] ${url}`),
           ...(data.artifacts || []),
         ].filter(Boolean).join("\n");
