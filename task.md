@@ -146,8 +146,8 @@ All nine additional cases failed on the original PR head and passed after the fi
 ## Sprint 29 | Evidence-based research
 
 - [x] Define stories and success criteria in planning/sprints/sprint_29_plan.md.
-- [ ] Catalogue tests, then implement retrieval metadata, claim checks and bounded revision.
-- [ ] Enforce memory and training eligibility and expose evidence on all mission surfaces.
+- [x] Catalogue tests, then implement retrieval metadata, claim checks and bounded revision.
+- [x] Enforce memory and training eligibility and expose evidence on all mission surfaces.
 - [ ] Complete technical, security, automation and UX reviews and submit a PR.
 
 ## Sprint Review Comments & Refinement Loop
@@ -155,3 +155,4 @@ All nine additional cases failed on the original PR head and passed after the fi
 - [Dev Architect] -> [Senior SDE]: Reject malformed trailing references after periods and detect auxiliary negation. Preserve numbered subjects, split Markdown paragraphs and hold tentative or imperative statements for review.
 - [Security Officer] -> [Senior SDE]: Bind quotes to evidence and targets to lineage. Reject sensitive research data before curation and route the standalone dataset exporter through the same gate.
 - [Product Owner] -> [Senior SDE]: Keep a mission in progress during memory finalization so dashboard polling receives the final outcome.
+- [Product Owner] -> [Senior SDE]: The mission grid overflowed a 929 px viewport. Stack the panels at narrow widths and rerun the dashboard check.
