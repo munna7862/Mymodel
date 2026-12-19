@@ -160,3 +160,11 @@ All nine additional cases failed on the original PR head and passed after the fi
 ### Sprint 29 review outcome
 
 The independent reviewer approved the technical and security changes at dbc7086. QA and product checks passed after the responsive layout fix. Both local runs passed 683 tests with eight hardware exclusions. The [acceptance report](docs/testing/qa_review_sprint_29.md) records the warning follow-up, labelled cases and dashboard check. Await human merge of [PR #37](https://github.com/munna7862/Mymodel/pull/37).
+
+## Sprint 30 | Autonomous live research
+
+- [x] Define Sprint 30 stories and acceptance criteria.
+- [ ] Catalogue cases and write failing tests for online mission boundaries.
+- [ ] Implement bounded live retrieval, adaptive queries and claim verification.
+- [ ] Connect CLI, API and dashboard with explicit consent and progress.
+- [ ] Benchmark, independently review, run tests and submit a separate PR.
