@@ -133,3 +133,17 @@ def test_decomposition_is_focused_and_bounded():
 def test_robots_patterns_and_rule_order(rules, expected):
     url = public_url("https://example.org/private/file.pdf")
     assert web_access.robots_allowed("User-agent: *\n" + rules, url) is expected
+
+
+@pytest.mark.asyncio
+async def test_crossref_uses_primary_publisher_urls_without_citing_metadata(monkeypatch):
+    async def respond(self, request):
+        assert request.url.host == "api.crossref.org"
+        assert request.url.params["query.bibliographic"] == "Saturn rings"
+        return reply(200, b'{"message":{"items":[{"title":["No publisher URL"]},'
+                          b'{"title":["Catalogue title"],"resource":{"primary":{"URL":"https://example.org/page"}}}]}}')
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
+    hit, = await LiveResearch("crossref").search("Saturn rings")
+    assert hit.url == "https://example.org/page" and hit.source_engine == "crossref"
+    assert not hit.snippet

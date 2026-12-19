@@ -10,3 +10,7 @@ Build on merged PR 37. Keep the current local model, free search providers, sequ
 | 30.4 As a learner I want corroborated conclusions | Reuse Sprint 29 verification and memory/curation checks. Preserve citation numbers, source identity and original disagreements across revisions. Failure or cancellation cannot promote unsupported data. |
 | 30.5 As an operator I can inspect and stop work | Cap search calls, pages, redirects, bytes, network time and generation rounds. Show queries, visited URLs, outcomes and verification progress in dashboard and reports. |
 | 30.6 As a maintainer I can measure quality | Run repeatable offline benchmarks for retrieval, citation accuracy and verification coverage. Test degraded connectivity, unsafe input and cancellation. Require independent review, full regression, dashboard validation and green CI before human merge. |
+
+## Refinement after provider testing
+
+DuckDuckGo returned HTTP 202 without usable results and no SearXNG instance was configured. Support an explicit Crossref option for scholarly searches using its public works API. Only follow primary publisher URLs and verify the independently fetched passages. Never silently change providers or use catalogue metadata as evidence. Confirm discovery, page inspection and safe handling of insufficient evidence with a live public query.

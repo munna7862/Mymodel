@@ -11,3 +11,5 @@
 | CLI, API and browser | Visible query, page outcome, verification progress, evidence and saved conclusions. Untrusted text renders literally |
 | Labelled benchmark | Measure relevant retrieved pages, supported citations, verified claims and false promotions against fixtures |
 | Regression | Existing non-hardware suite, independent review and GitHub Actions on the submitted commit |
+
+For the optional Crossref provider, exercise primary publisher locations, missing links, response limits, explicit selection and the same live page checks. Confirm a failed provider cannot switch destinations.
