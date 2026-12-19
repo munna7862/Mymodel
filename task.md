@@ -138,3 +138,7 @@
 - [Engineering review] -> [Development]: Align CLI tool roots with snapshots, surface incomplete recovery and reject unusable SQLite backups. Test consecutive backups and failed baseline reads.
 - [Engineering review] -> [Development]: Isolate mission state and event history between app instances and preserve explicit model tags.
 - [Engineering review] -> [Development]: Search full indexed chunks before truncating excerpts and cover short technical terms.
+
+### Follow-up verification
+
+All nine additional cases failed on the original PR head and passed after the fixes. The dashboard integration test now checks the terminal WebSocket event, mock label and saved report. The full local suite recorded 628 passes, 8 hardware exclusions and 4 deprecation warnings. See [the follow-up tests](tests/integration/test_pr36_boundaries.py).
