@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from nova.learning.research import supported_target
 from nova.learning.schemas import VerificationState
 from nova.training.candidate_collector import CandidateSample, EligibleSource
 
@@ -232,14 +233,14 @@ class QualityGate:
             rejection_details.append(f"PII detected: {[p[0] for p in pii]}")
 
         # 4. Factuality & Verification Policy Gate
-        if self.strict_factuality:
-            if (
-                sample.source_type == EligibleSource.RESEARCH_SUMMARY
-                and sample.verification_state == VerificationState.UNKNOWN
-            ):
+        if EligibleSource.RESEARCH_SUMMARY in (sample.source_type, sample.provenance.source_type):
+            if (sample.verification_state != VerificationState.VERIFIED or sample.is_synthetic
+                    or sample.provenance.is_simulation or sample.source_type != sample.provenance.source_type
+                    or not supported_target(sample.target_text, sample.evidence)):
                 rejection_reasons.append(QualityRejectionCode.UNSUPPORTED_CLAIM)
-                rejection_details.append("Research summary requires verification before training.")
-            elif sample.verification_state == VerificationState.CONTRADICTED:
+                rejection_details.append("Research requires current, independent support for the exact target.")
+        elif self.strict_factuality:
+            if sample.verification_state == VerificationState.CONTRADICTED:
                 rejection_reasons.append(QualityRejectionCode.CONTRADICTED_CLAIM)
                 rejection_details.append("Candidate sample is marked CONTRADICTED by verifier.")
             elif (

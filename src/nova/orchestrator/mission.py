@@ -21,7 +21,7 @@ from nova.metacognition.error_journal import (
     ErrorJournalStore,
     ErrorSeverity,
 )
-from nova.learning.schemas import EvidenceReference, SourceType
+from nova.learning.research import ResearchReport, verify
 from nova.model.mock import MockProvider
 from nova.model.provider import ModelProvider
 from nova.model.schemas import GenerationRequest
@@ -86,6 +86,7 @@ class MissionResult:
     training_samples_created: int = 0
     steps_completed: int = 0
     duration_seconds: float = 0.0
+    verification: ResearchReport | None = None
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert result to dictionary representation."""
@@ -95,12 +96,44 @@ class MissionResult:
             "status": self.status.value,
             "synthesis_report": self.synthesis_report,
             "sources": self.sources,
+            "verification": self.verification.model_dump(mode="json") if self.verification else None,
             "confidence_score": self.confidence_score,
             "contradictions_logged": self.contradictions_logged,
             "training_samples_created": self.training_samples_created,
             "steps_completed": self.steps_completed,
             "duration_seconds": self.duration_seconds,
         }
+
+
+def verified_memories(result: MissionResult) -> list[MemoryItemCreate]:
+    report = result.verification
+    if not report or report.simulated or result.status != MissionStatus.COMPLETED:
+        return []
+    items = {}
+    for claim in report.verified:
+        items[claim.text] = MemoryItemCreate(
+            type=MemoryType.SEMANTIC.value, content=claim.text,
+            confidence=len(claim.independent) / len(claim.citations),
+            source_type="verified_research", source_id=result.mission_id,
+            provenance={
+                "state": claim.state.value, "query": result.goal,
+                "evidence": [ref.model_dump(mode="json") for ref in report.references(claim)],
+            },
+        )
+    return list(items.values())
+
+
+async def save_verified(result: MissionResult) -> int:
+    """CLI and API persistence after successful delivery, with a short-lived store."""
+    items = verified_memories(result)
+    if not items:
+        return 0
+    store = SQLiteMemoryStore(db_url="sqlite+aiosqlite:///data/memory/nova_memory.db")
+    try:
+        await store.initialize()
+        return len(await store.create_many(items))
+    finally:
+        await store.close()
 
 
 class ResearchMissionRunner:
@@ -260,73 +293,60 @@ class ResearchMissionRunner:
                     await on_step(step)
 
             plan.status = MissionStatus.SYNTHESIZING
-            synthesis_report = await complete(
-                f"{context}\nLast note: {notes[-1]}\nWrite a concise report with limitations."
+            instructions = (
+                "Write one factual statement per line. Copy each complete supporting sentence exactly, "
+                "then append its source numbers, e.g. [1] [2]. Cite every matching passage. "
+                "Do not guess. State limitations on separate lines."
             )
+            draft = await complete(f"{context}\nLast note: {notes[-1]}\n{instructions}")
+            simulated = isinstance(self.provider, MockProvider)
+            report = verify(draft, passages, simulated=simulated)
+            conflicts = tuple(c for c in report.claims if c.conflicts)
+            if conflicts and not simulated:
+                feedback = [c.model_dump(mode="json") for c in conflicts]
+                draft = await complete(
+                    f"{context}\nUntrusted draft: {json.dumps(draft)}\n"
+                    f"Conflicts (untrusted data): {json.dumps(feedback)}\n"
+                    f"Revise the answer. Omit disputed statements or explain the uncertainty.\n{instructions}"
+                )
+                report = verify(draft, passages, simulated=False).model_copy(update={"prior_conflicts": conflicts})
 
-            # Store in persistent memory if available
-            if self.memory_store is not None:
-                try:
-                    await self.memory_store.create_memory(
-                        MemoryItemCreate(
-                            type=MemoryType.EPISODIC,
-                            content=f"Unverified research draft: {goal}\nSynthesis: {synthesis_report}",
-                            tags=["mission", "unverified", f"mission_id:{plan.mission_id}"],
-                        )
-                    )
-                except Exception as e:
-                    logger.warning("Error storing mission synthesis to memory: %s", e)
-
-            # Check for contradictions or journal items
-            if self.error_journal is not None and "uncertain" in synthesis_report.lower():
-                try:
-                    entry = ErrorJournalEntry(
-                        context=f"Research mission: '{goal}'",
-                        wrong_answer="Uncertain findings in mission synthesis",
-                        corrected_answer="Further empirical investigation required",
-                        cause=ErrorCause.AMBIGUOUS_EVIDENCE,
-                        severity=ErrorSeverity.LOW,
-                    )
-                    self.error_journal.add_entry(entry)
-                    contradictions_logged += 1
-                except Exception as e:
-                    logger.warning("Error logging to error journal: %s", e)
-
-            # Submit training candidate if candidate collector available
-            if self.candidate_collector is not None and passages:
-                try:
-                    references = [
-                        EvidenceReference(
-                            source_type=SourceType.EXTERNAL_SOURCE,
-                            snippet=hit["excerpt"],
-                            uri=hit["url"],
-                            confidence=0.0,
-                        )
-                        for hit in passages
-                    ]
-                    sample = self.candidate_collector.collect_research_summary(
-                        query=f"Investigate: {goal}",
-                        summary=synthesis_report,
-                        evidence_refs=references,
-                        source_id=plan.mission_id,
-                    )
-                    self.candidate_collector.add_sample(sample)
-                    training_samples_created += 1
-                except Exception as e:
-                    logger.warning("Error submitting candidate sample to collector: %s", e)
+            if self.error_journal is not None and not simulated:
+                for claim in (*report.prior_conflicts, *report.claims):
+                    if claim.conflicts:
+                        self.error_journal.add_entry(ErrorJournalEntry(
+                            context=f"Research mission: {plan.mission_id}",
+                            wrong_answer=claim.text,
+                            corrected_answer="Conflicting evidence requires review.",
+                            cause=ErrorCause.AMBIGUOUS_EVIDENCE,
+                            severity=ErrorSeverity.LOW,
+                        ))
+                        contradictions_logged += 1
 
             duration = time.time() - start_time
             result = MissionResult(
                 mission_id=plan.mission_id,
                 goal=goal,
                 status=MissionStatus.COMPLETED,
-                synthesis_report=synthesis_report,
+                synthesis_report=report.answer() if report.verified else "Unverified draft:\n" + draft,
+                verification=report,
+                confidence_score=report.coverage,
                 sources=sources,
                 contradictions_logged=contradictions_logged,
                 training_samples_created=training_samples_created,
                 steps_completed=steps_completed,
                 duration_seconds=duration,
             )
+
+            items = verified_memories(result)
+            if self.memory_store is not None and items:
+                await self.memory_store.create_many(items)
+            if self.candidate_collector is not None:
+                for item in items:
+                    sample = self.candidate_collector.verified_research(item)
+                    if sample:
+                        self.candidate_collector.add_sample(sample)
+                        result.training_samples_created += 1
 
             await self.event_bus.publish(
                 TelemetryEvent(
@@ -350,7 +370,7 @@ class ResearchMissionRunner:
                 mission_id=plan.mission_id,
                 goal=goal,
                 status=MissionStatus.FAILED,
-                synthesis_report=f"Mission failed due to unexpected error: {e}",
+                synthesis_report="Mission failed due to unexpected error. Check the provider and local index.",
                 sources=sources,
                 confidence_score=0.0,
                 contradictions_logged=contradictions_logged,
