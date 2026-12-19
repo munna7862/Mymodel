@@ -41,21 +41,7 @@ def resolve_model_provider(args: argparse.Namespace) -> ModelProvider:
         ollama_online = False
 
     if ollama_online:
-        # Check installed tags to resolve prefix if needed
-        try:
-            import httpx
-            with httpx.Client(base_url=ollama_url, timeout=1.0) as client:
-                res = client.get("/api/tags")
-                if res.status_code == 200:
-                    tags = [m.get("name", "") for m in res.json().get("models", [])]
-                    if model_name not in tags:
-                        for t in tags:
-                            if model_name in t or model_name.split(":")[0] in t:
-                                model_name = t
-                                break
-        except Exception:
-            pass
-
+        # Pass the exact tag through. A related tag may require much more VRAM.
         return OllamaProvider(base_url=ollama_url, model_name=model_name)
 
     if provider_choice == "ollama":
