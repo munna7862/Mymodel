@@ -7,6 +7,8 @@ import logging
 import os
 import shutil
 import sqlite3
+import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -96,12 +98,26 @@ class MemoryBackupManager:
 
         target_db_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Atomic replace
-        temp_target = target_db_path.with_suffix(".restore_tmp")
-        shutil.copy2(backup_path, temp_target)
-        if target_db_path.exists():
-            target_db_path.unlink()
-        temp_target.rename(target_db_path)
+        # Restore offline. Never discard journals or unlink a live database first.
+        with tempfile.NamedTemporaryFile(
+            dir=target_db_path.parent, prefix=".nova-restore-", delete=False
+        ) as staging:
+            staged = Path(staging.name)
+        try:
+            shutil.copyfile(backup_path, staged)
+            expected = backup_path.with_name(backup_path.name + ".sha256").read_text().strip()
+            if cls.compute_sha256(staged) != expected or staged.stat().st_size == 0:
+                raise ValueError("Invalid or changed SQLite backup")
+            uri = staged.resolve().as_uri() + "?mode=ro&immutable=1"
+            with closing(sqlite3.connect(uri, uri=True)) as db:
+                if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise ValueError("SQLite backup integrity check failed")
+            if any(Path(str(target_db_path) + suffix).exists()
+                   for suffix in ("-wal", "-shm", "-journal")):
+                raise RuntimeError("Close SQLite connections and checkpoint the database before restoring.")
+            os.replace(staged, target_db_path)
+        finally:
+            staged.unlink(missing_ok=True)
 
         logger.info("Database successfully restored to %s", target_db_path)
         return True
