@@ -149,8 +149,6 @@ export class MissionControlManager {
           this.pollInterval = null;
           this.fetchRecentMissions();
         }
-        const btnStop = document.getElementById("btn-stop-mission");
-        if (btnStop) btnStop.style.display = "none";
       }
     } catch (err) {
       console.warn("[MissionControl] Failed to fetch details:", err);

@@ -25,13 +25,16 @@ from nova.model.provider import ModelProvider
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and clean resource shutdown."""
     app.state.start_time = time.time()
-    yield
-    # Cleanup resources on shutdown
-    agent: Optional[NovaAgent] = getattr(app.state, "agent", None)
-    if agent is not None:
-        await shutdown_missions(agent)
-        await agent.close()
-    await app.state.graph_store.close()
+    try:
+        yield
+    finally:
+        agent: Optional[NovaAgent] = getattr(app.state, "agent", None)
+        try:
+            if agent is not None:
+                await shutdown_missions(agent)
+                await agent.close()
+        finally:
+            await app.state.graph_store.close()
 
 
 def create_app(

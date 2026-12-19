@@ -84,9 +84,10 @@ class WorkspaceSnapshotManager:
             )
         return resolved
 
-    def _scan(self, snapshot: WorkspaceSnapshot) -> Dict[str, FileState]:
+    def _scan(self, snapshot: WorkspaceSnapshot, *, keep_content: bool = False) -> Dict[str, FileState]:
         """Use exactly the same scope for both passes. Never infer absence after a read error."""
         files: Dict[str, FileState] = {}
+        audit_path = self.audit_log_path.resolve()
 
         def fail(error: OSError) -> None:
             raise error
@@ -116,11 +117,14 @@ class WorkspaceSnapshotManager:
                         raise SecurityViolationError(f"Cannot snapshot redirected path: {path}")
                 for name in names:
                     path = directory / name
-                    if path == self.audit_log_path.resolve():
+                    if path == audit_path:
                         continue
                     rel = path.relative_to(self.workspace_root).as_posix()
                     content = path.read_bytes()
-                    files[rel] = FileState(rel, hashlib.sha256(content).hexdigest(), len(content), content)
+                    files[rel] = FileState(
+                        rel, hashlib.sha256(content).hexdigest(), len(content),
+                        content if keep_content else b"",
+                    )
         return files
 
     def capture_snapshot(
@@ -139,7 +143,7 @@ class WorkspaceSnapshotManager:
             roots=roots,
             exclusions=frozenset(self.ignored_dirs),
         )
-        snapshot.files = self._scan(snapshot)
+        snapshot.files = self._scan(snapshot, keep_content=True)
         self._snapshots[snap_id] = snapshot
         logger.info(
             "Captured workspace snapshot '%s' with %d tracked files.",

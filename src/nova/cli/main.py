@@ -281,7 +281,10 @@ async def run_mission_command(args: argparse.Namespace) -> int:
     print(f"\n[NOVA] Initiating Autonomous Research Mission: '{args.goal}'")
     print(f"[NOVA] Model Provider: {provider.model_name}\n")
     runner = ResearchMissionRunner(provider=provider)
-    result = await runner.execute_mission(args.goal, max_steps=args.max_steps)
+    try:
+        result = await runner.execute_mission(args.goal, max_steps=args.max_steps)
+    finally:
+        await provider.close()
 
     print("=" * 70)
     print(f" MISSION REPORT: {result.mission_id}")
