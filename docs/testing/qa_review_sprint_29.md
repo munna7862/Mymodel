@@ -8,6 +8,8 @@ The independent reviewer requested changes on b220822. The review found detached
 
 The locked Windows environment passed 683 tests using `uv run --locked python -m pytest -m "not hardware"`. Eight hardware cases were excluded. Four existing pytest and Starlette deprecation warnings remain. The baseline had 628 passing cases. JavaScript module syntax and Git whitespace checks passed.
 
+A second full run after the layout fix also passed 683 tests. It reported three additional SQLite worker warnings about a closed event loop during the live WebSocket tests. A focused rerun of the new research tests, dashboard flow and live WebSocket tests with `-W error::pytest.PytestUnhandledThreadExceptionWarning` passed all 64 cases. The intermittent warnings could not be reproduced in that run. Their root cause remains open.
+
 The 12 labelled scoring cases in [test_research_verification.py](../../tests/unit/test_research_verification.py) produced all 15 expected statement verdicts and all 12 coverage values, including 1/2 and 1/3. Mean absolute error against these coverage labels was zero. This is a small deterministic regression set. It does not measure real-world factual accuracy or calibrate a probability of truth.
 
 [Integration tests](../../tests/integration/test_research_verification_flow.py) ingest in-memory documents into SQLite, exercise the Ollama provider via an offline HTTP transport, check one bounded revision, verify CLI/API output and memory rows, and run the standalone export. Mock output and failed report writes produce no verified memories.
