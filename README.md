@@ -49,11 +49,29 @@ Most commands take `--provider ollama|mock|auto`. Use `--provider mock` to run w
 ## Mission behavior and recovery
 
 - `nova mission` and the dashboard retrieve up to three matching excerpts from the 500 most recent completed chunks in `data/memory/nova_memory.db`. Use `nova web ingest` to populate the index. The claim review lists unsupported statements separately from the verified answer. Without matches, no conclusion is verified.
-- `POST /api/v1/missions` accepts `max_steps` and `dry_run`. Preview requests return `PLANNED` without starting execution. The API rejects `interactive` with HTTP 422. Use `nova plan --interactive` for an interactive tool plan. Synthesis follows the requested steps. A conflict may trigger one additional generation, followed by another verification pass. Wait through `FINALIZING` for the memory result.
+- `POST /api/v1/missions` accepts `max_steps` and `dry_run`. Preview requests return `PLANNED` without starting execution. The API rejects `interactive` with HTTP 422. Use `nova plan --interactive` for an interactive tool plan. Synthesis follows the requested steps. Offline conflicts can trigger one revised answer. Online missions may revise after each of two bounded retrieval rounds. Wait through `FINALIZING` for the memory result.
 - Each app instance keeps its own mission status and live event history in memory. Mock-provider reports are labeled as simulations. A completed dashboard mission lists its saved Markdown report in `data/missions`. The report includes retrieved source URLs. Review those sources before relying on a draft.
 - The dashboard graph uses the default memory database. The training chart reads the newest saved simulation under `models/candidates` or `models/dpo_adapter`. Missing measurements appear as unavailable.
 - Use `nova backup create` with an existing SQLite database. Each successful run creates a distinct, integrity-checked snapshot. Stop all database users before restoring a backup. Restore refuses pending SQLite journal files. Reopen and close SQLite cleanly to handle recovery or checkpointing. Keep an independent backup and never manually discard journals.
 - Run `nova plan --workspace-dir <directory>` with an existing directory. The file tools, shell working directory, audit log and rollback snapshot all use that directory. Workspace snapshots require a readable baseline and reject redirected paths. Avoid concurrent edits while a rollback-enabled plan is running.
+
+### Opt-in live research
+
+The default mission checks local documents only. For a single web-enabled mission with a running Ollama model, use one of these commands.
+
+```sh
+uv run nova mission "Describe Saturn's rings" --provider ollama --online
+uv run nova mission "Saturn rings" --provider ollama --online --search-provider crossref
+uv run nova dashboard --provider ollama --enable-web-research --search-provider searxng
+```
+
+Choose one provider per invocation. DuckDuckGo is the default. For SearXNG, configure a trusted JSON-enabled instance through `NOVA_SEARXNG_URL` on the server or CLI host (default `http://localhost:8080`). [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) is an explicit option for scholarly works. NOVA uses its primary publisher links to locate pages. Search snippets and catalogue metadata never count as evidence. Rate limits, bot challenges and inaccessible pages can leave a mission unverified. A failed search does not switch providers or substitute simulated results.
+
+For the dashboard or API, start `serve`, `dashboard` or `ui` with `--enable-web-research` and a real model. Keep this unauthenticated server on a trusted local interface. Check **Allow web research for this mission** or send `{"goal":"Saturn rings","online":true}` to `POST /api/v1/missions`. The checkbox resets after each launch. Preview and offline missions send no search queries. Web research is unavailable with mock generation. Only one online mission can run at a time per server process.
+
+**Privacy.** The selected service receives search terms derived from the goal, including any private details you type there. Keep sensitive data out of online goals. NOVA never appends model output, local documents or working notes to outgoing queries. Read the `web` field of the mission detail endpoint for queries, visited URLs and verification checks. These also appear in the dashboard and saved report.
+
+NOVA uses local evidence first, then searches for missing or disputed support. It can split compound goals into two queries and issue one follow-up. A mission attempts at most three queries and six pages, with up to two redirects per page. Each page must use public HTTPS. Robots checks and address validation apply at each hop. Responses are capped at 512 KiB each and compressed responses are rejected. The web phase has a shared 45-second budget, with 240 seconds of model generation time across an online mission. Sources are processed sequentially. Only sanitized excerpts enter the prompt. Online pages stay out of the shared document index. Verified conclusions retain supporting quotes and URLs.
 
 ### How to read mission evidence
 
@@ -69,7 +87,7 @@ Only verified conclusions enter semantic memory with evidence and mission proven
 | --- | --- |
 | `nova status` | System status and telemetry |
 | `nova chat` | Interactive terminal session |
-| `nova mission "<topic>"` | Offline research with per-claim evidence and verification |
+| `nova mission "<topic>"` | Local-first research with per-claim verification. Add `--online` to allow web lookup |
 | `nova serve` / `nova dashboard` (`nova ui`) | API server / web dashboard |
 | `nova backup create\|list\|restore` | SQLite memory backups |
 | `nova web ingest\|list\|search\|train` | Web ingestion, search and Q&A dataset synthesis |

@@ -164,9 +164,9 @@ The independent reviewer approved the technical and security changes at dbc7086.
 ## Sprint 30 | Autonomous live research
 
 - [x] Define Sprint 30 stories and acceptance criteria.
-- [ ] Catalogue cases and write failing tests for online mission boundaries.
-- [ ] Implement bounded live retrieval, adaptive queries and claim verification.
-- [ ] Connect CLI, API and dashboard with explicit consent and progress.
+- [x] Catalogue cases and write failing tests for online mission boundaries.
+- [x] Implement bounded live retrieval, adaptive queries and claim verification.
+- [x] Connect CLI, API and dashboard with explicit consent and progress.
 - [ ] Benchmark, independently review, run tests and submit a separate PR.
 
 ## Sprint Review Comments & Refinement Loop
