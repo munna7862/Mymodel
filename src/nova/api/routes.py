@@ -5,6 +5,7 @@ import json
 import logging
 import tempfile
 import uuid
+from datetime import datetime
 from pathlib import Path
 import time
 from typing import Any, AsyncIterator, Dict, List, Optional
@@ -32,6 +33,7 @@ from nova.api.schemas import (
     TrainingMetricsResponse,
 )
 from nova.model.exceptions import ModelProviderError
+from nova.scheduler.resource_manager import HardwareTelemetryCollector
 from nova.orchestrator.mission import (
     MissionPlan, MissionResult, MissionStatus, MissionStep, ResearchMissionRunner,
 )
@@ -175,33 +177,23 @@ async def chat_completion(
 # Knowledge Graph & Memory Explorer Routes
 # -----------------------------------------------------------------------------
 
-def _get_default_cognitive_graph() -> tuple[list[KnowledgeGraphNode], list[KnowledgeGraphEdge]]:
-    """Generate the baseline cognitive knowledge graph representing Nova's architecture."""
+async def _graph_data(request: Request) -> tuple[list[KnowledgeGraphNode], list[KnowledgeGraphEdge]]:
+    graph = await request.app.state.graph_store.to_networkx_graph()
     nodes = [
-        KnowledgeGraphNode(id="nova_core", label="Nova Cognitive Agent", entity_type="agent", confidence=1.0, attributes={"version": "2.0", "status": "active"}),
-        KnowledgeGraphNode(id="react_planner", label="ReAct DAG Planner", entity_type="system", confidence=0.98, attributes={"max_steps": 10, "strategy": "DAG"}),
-        KnowledgeGraphNode(id="circuit_breaker", label="Loop Circuit Breaker", entity_type="guard", confidence=0.99, attributes={"threshold": 3}),
-        KnowledgeGraphNode(id="snapshot_mgr", label="Snapshot & Rollback Guard", entity_type="guard", confidence=0.99, attributes={"mode": "atomic"}),
-        KnowledgeGraphNode(id="epistemic_memory", label="Epistemic Memory Store", entity_type="memory", confidence=0.95, attributes={"engine": "SQLite+Vector"}),
-        KnowledgeGraphNode(id="truth_maintenance", label="Truth Maintenance System", entity_type="metacognition", confidence=0.94, attributes={"logic": "defeasible"}),
-        KnowledgeGraphNode(id="dpo_aligner", label="DPO & QLoRA Engine", entity_type="learning", confidence=0.92, attributes={"quantization": "4-bit"}),
-        KnowledgeGraphNode(id="hardware_telemetry", label="RTX 3050 Hardware Monitor", entity_type="hardware", confidence=1.0, attributes={"vram_limit": "6144MB"}),
-        KnowledgeGraphNode(id="tool_sandbox", label="Tool Sandboxing Engine", entity_type="security", confidence=0.99, attributes={"isolation": "strict"}),
-        KnowledgeGraphNode(id="web_scraper", label="Autonomous Web Ingestion", entity_type="tool", confidence=0.90, attributes={"pipeline": "arXiv+Web"}),
-        KnowledgeGraphNode(id="dream_engine", label="Dream Simulator", entity_type="metacognition", confidence=0.88, attributes={"cycle": "offline"}),
+        KnowledgeGraphNode(
+            id=attrs["id"], label=name, entity_type=attrs["entity_type"],
+            attributes=attrs["properties"], confidence=None,
+        )
+        for name, attrs in graph.nodes(data=True) if "id" in attrs
     ]
+    ids = {node.label: node.id for node in nodes}
     edges = [
-        KnowledgeGraphEdge(source="nova_core", target="react_planner", relation="orchestrates", weight=1.0),
-        KnowledgeGraphEdge(source="react_planner", target="circuit_breaker", relation="governed_by", weight=0.95),
-        KnowledgeGraphEdge(source="react_planner", target="snapshot_mgr", relation="secured_by", weight=0.95),
-        KnowledgeGraphEdge(source="nova_core", target="epistemic_memory", relation="queries_and_updates", weight=0.98),
-        KnowledgeGraphEdge(source="epistemic_memory", target="truth_maintenance", relation="verified_by", weight=0.92),
-        KnowledgeGraphEdge(source="nova_core", target="dpo_aligner", relation="fine_tunes_with", weight=0.85),
-        KnowledgeGraphEdge(source="dpo_aligner", target="hardware_telemetry", relation="monitored_by", weight=0.99),
-        KnowledgeGraphEdge(source="react_planner", target="tool_sandbox", relation="executes_via", weight=0.97),
-        KnowledgeGraphEdge(source="tool_sandbox", target="web_scraper", relation="invokes", weight=0.90),
-        KnowledgeGraphEdge(source="nova_core", target="dream_engine", relation="consolidates_via", weight=0.88),
-        KnowledgeGraphEdge(source="dream_engine", target="epistemic_memory", relation="distills_into", weight=0.91),
+        KnowledgeGraphEdge(
+            source=ids[source], target=ids[target], relation=attrs["predicate"],
+            weight=attrs["weight"], attributes={"confidence": attrs["confidence"]},
+        )
+        for source, target, attrs in graph.edges(data=True)
+        if source in ids and target in ids
     ]
     return nodes, edges
 
@@ -212,8 +204,7 @@ async def get_knowledge_graph(
     agent: NovaAgent = Depends(get_agent),
 ) -> KnowledgeGraphResponse:
     """Retrieve full entity nodes and semantic relationship edges for 2D graph rendering."""
-    # Attempt extraction from active KnowledgeGraphStore or state
-    nodes, edges = _get_default_cognitive_graph()
+    nodes, edges = await _graph_data(request)
     return KnowledgeGraphResponse(
         nodes=nodes,
         edges=edges,
@@ -224,11 +215,12 @@ async def get_knowledge_graph(
 
 @router.get("/graph/search", response_model=KnowledgeGraphSearchResponse, summary="Search Knowledge Graph")
 async def search_knowledge_graph(
+    request: Request,
     query: str,
     agent: NovaAgent = Depends(get_agent),
 ) -> KnowledgeGraphSearchResponse:
     """Filter knowledge graph nodes and relevant relations by query keyword."""
-    nodes, edges = _get_default_cognitive_graph()
+    nodes, edges = await _graph_data(request)
     q = query.lower().strip()
     matching_nodes = [n for n in nodes if q in n.label.lower() or q in n.id.lower() or q in n.entity_type.lower()]
     matched_ids = {n.id for n in matching_nodes}
@@ -244,11 +236,12 @@ async def search_knowledge_graph(
 
 @router.get("/graph/node/{node_id}", response_model=KnowledgeGraphNode, summary="Get single node detail")
 async def get_knowledge_graph_node(
+    request: Request,
     node_id: str,
     agent: NovaAgent = Depends(get_agent),
 ) -> KnowledgeGraphNode:
     """Retrieve detailed metadata, confidence, temporal validity, and provenance for a single node."""
-    nodes, _ = _get_default_cognitive_graph()
+    nodes, _ = await _graph_data(request)
     for n in nodes:
         if n.id == node_id or n.label.lower() == node_id.lower():
             return n
@@ -263,79 +256,70 @@ async def get_knowledge_graph_node(
 # -----------------------------------------------------------------------------
 
 @router.get("/telemetry/hardware", response_model=HardwareTelemetryResponse, summary="Hardware and VRAM telemetry")
-async def get_hardware_telemetry() -> HardwareTelemetryResponse:
-    """Introspect real-time GPU/CPU/RAM metrics."""
-    gpu_available = False
-    device_name = "CPU (Host Architecture)"
-    vram_alloc = 0.0
-    vram_res = 0.0
-    vram_total = 6144.0  # Default RTX 3050 6GB reference
-    gpu_temp = 48.5
-    ram_used = 7.4
-    ram_total = 16.0
-    cpu_pct = 14.5
-
-    try:
-        import torch  # type: ignore
-        if torch.cuda.is_available():
-            gpu_available = True
-            device_name = torch.cuda.get_device_name(0)
-            vram_alloc = round(torch.cuda.memory_allocated(0) / (1024 * 1024), 2)
-            vram_res = round(torch.cuda.memory_reserved(0) / (1024 * 1024), 2)
-            total_bytes = torch.cuda.get_device_properties(0).total_memory
-            vram_total = round(total_bytes / (1024 * 1024), 2)
-    except Exception:
-        pass
-
-    try:
-        import psutil  # type: ignore
-        mem = psutil.virtual_memory()
-        ram_used = round(mem.used / (1024 ** 3), 2)
-        ram_total = round(mem.total / (1024 ** 3), 2)
-        cpu_pct = round(psutil.cpu_percent(interval=None), 1)
-    except Exception:
-        pass
-
-    vram_pct = round((vram_alloc / vram_total) * 100.0, 2) if vram_total > 0 else 0.0
-    ram_pct = round((ram_used / ram_total) * 100.0, 2) if ram_total > 0 else 0.0
-
+def get_hardware_telemetry() -> HardwareTelemetryResponse:
+    """Use a worker thread for the bounded GPU probe."""
+    sample = HardwareTelemetryCollector().collect()
+    total = sample.gpu_vram_total_gb
+    free = sample.gpu_vram_free_gb
+    used = min(total, max(0.0, total - free)) if total and free is not None else None
     return HardwareTelemetryResponse(
-        gpu_available=gpu_available,
-        device_name=device_name,
-        vram_allocated_mb=vram_alloc,
-        vram_reserved_mb=vram_res,
-        vram_total_mb=vram_total,
-        vram_utilization_pct=vram_pct,
-        gpu_temperature_c=gpu_temp if gpu_available else None,
-        ram_used_gb=ram_used,
-        ram_total_gb=ram_total,
-        ram_utilization_pct=ram_pct,
-        cpu_utilization_pct=cpu_pct,
+        gpu_available=sample.gpu_available,
+        device_name="GPU 0" if sample.gpu_available else "CPU",
+        vram_allocated_mb=used * 1024 if used is not None else None,
+        vram_reserved_mb=None,
+        vram_total_mb=total * 1024 if total else None,
+        vram_utilization_pct=round(100 * used / total, 2) if total and used is not None else None,
+        gpu_temperature_c=sample.gpu_temp_celsius,
+        ram_used_gb=round(sample.total_ram_gb - sample.free_ram_gb, 2),
+        ram_total_gb=round(sample.total_ram_gb, 2),
+        ram_utilization_pct=sample.ram_percent,
+        cpu_utilization_pct=sample.cpu_percent,
         timestamp=time.time(),
     )
 
 
-# Training metrics in-memory buffer
-_MOCK_TRAINING_METRICS: list[TrainingMetricPoint] = [
-    TrainingMetricPoint(step=0, loss=2.450, learning_rate=0.0002, validation_perplexity=11.58, epoch=0.0, timestamp=time.time() - 300),
-    TrainingMetricPoint(step=5, loss=2.012, learning_rate=0.0002, validation_perplexity=9.82, epoch=0.2, timestamp=time.time() - 240),
-    TrainingMetricPoint(step=10, loss=1.654, learning_rate=0.00018, validation_perplexity=7.41, epoch=0.4, timestamp=time.time() - 180),
-    TrainingMetricPoint(step=15, loss=1.320, learning_rate=0.00015, validation_perplexity=5.90, epoch=0.6, timestamp=time.time() - 120),
-    TrainingMetricPoint(step=20, loss=1.085, learning_rate=0.00010, validation_perplexity=4.82, epoch=0.8, timestamp=time.time() - 60),
-    TrainingMetricPoint(step=25, loss=0.892, learning_rate=0.00005, validation_perplexity=4.12, epoch=1.0, timestamp=time.time()),
-]
-
-
-@router.get("/training/metrics", response_model=TrainingMetricsResponse, summary="Real-time training loss & perplexity metrics")
-async def get_training_metrics() -> TrainingMetricsResponse:
-    """Retrieve historical loss curves and validation metrics for QLoRA/DPO training visualizer."""
+def _read_training_run(path: Path) -> TrainingMetricsResponse:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if path.name == "training_metrics.json":
+        config = json.loads((path.parent / "adapter_config.json").read_text(encoding="utf-8"))
+        history = raw
+        run_id, model = config["candidate_id"], config["base_model"]
+        status = "completed"
+    else:
+        history = raw["loss_history"]
+        run_id, model = raw["run_id"], raw["base_model_name_or_path"]
+        status = raw["status"].lower()
+    points = [
+        TrainingMetricPoint(
+            step=row["step"], loss=row["loss"], learning_rate=row.get("learning_rate"),
+            epoch=row.get("epoch"), validation_perplexity=row.get("validation_perplexity"),
+            timestamp=datetime.fromisoformat(row["timestamp_utc"]).timestamp()
+            if row.get("timestamp_utc") else None,
+        )
+        for row in history
+    ]
+    step = max((point.step for point in points), default=0)
     return TrainingMetricsResponse(
-        run_id="run-qlora-dpo-latest",
-        model_name="dolphin3.0-qwen2.5:3b-qlora",
-        status="completed",
-        total_steps=25,
-        current_step=25,
-        metrics=_MOCK_TRAINING_METRICS,
+        run_id=run_id, model_name=model, status=status, simulated=True,
+        total_steps=step, current_step=step, metrics=points,
+    )
+
+
+@router.get("/training/metrics", response_model=TrainingMetricsResponse)
+def get_training_metrics() -> TrainingMetricsResponse:
+    """Read the latest saved simulation. An absent or incomplete run has no curve."""
+    runs = [
+        *Path("models/candidates").glob("*/training_run_manifest.json"),
+        *Path("models/dpo_adapter").glob("*/training_metrics.json"),
+    ]
+    if runs:
+        try:
+            return _read_training_run(max(runs, key=lambda path: path.stat().st_mtime_ns))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            logger.warning("Could not read latest training metrics", exc_info=True)
+    return TrainingMetricsResponse(
+        run_id=None, model_name=None, status="unavailable" if runs else "idle",
+        total_steps=0, current_step=0, metrics=[],
     )
 
 

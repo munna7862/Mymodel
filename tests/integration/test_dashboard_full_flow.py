@@ -1,5 +1,7 @@
 """Integration test verifying end-to-end Dashboard REST and WebSocket flows."""
 
+from collections.abc import Iterator
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -8,10 +10,12 @@ from nova.model.mock import MockProvider
 
 
 @pytest.fixture
-def client() -> TestClient:
+def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
     """Provide TestClient for full integration verification."""
     app = create_app(provider=MockProvider(model_name="mock-dolphin-3b"))
-    return TestClient(app)
+    monkeypatch.chdir(tmp_path)
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 def test_dashboard_full_integration_flow(client: TestClient) -> None:
@@ -25,7 +29,7 @@ def test_dashboard_full_integration_flow(client: TestClient) -> None:
     graph_resp = client.get("/api/v1/graph")
     assert graph_resp.status_code == 200
     graph_data = graph_resp.json()
-    assert len(graph_data["nodes"]) >= 1
+    assert graph_data["nodes"] == []  # No seeded architecture diagram
 
     # 3. Fetch Hardware Telemetry
     telemetry_resp = client.get("/api/v1/telemetry/hardware")

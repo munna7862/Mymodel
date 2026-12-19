@@ -72,8 +72,8 @@ export class TelemetryManager {
       const pct = Math.min(100, Math.max(0, data.vram_utilization_pct || 0));
       const offset = circumference - (pct / 100) * circumference;
       vramCircle.style.strokeDashoffset = offset;
-      vramText.textContent = `${Math.round(pct)}%`;
-      if (vramSub) vramSub.textContent = `${Math.round(data.vram_allocated_mb)} MB / ${Math.round(data.vram_total_mb)} MB`;
+      vramText.textContent = data.vram_utilization_pct == null ? "—" : `${Math.round(pct)}%`;
+      if (vramSub) vramSub.textContent = data.vram_allocated_mb == null ? "Unavailable" : `${Math.round(data.vram_allocated_mb)} MB / ${Math.round(data.vram_total_mb)} MB`;
       if (vramBadge) vramBadge.textContent = data.device_name ? data.device_name.slice(0, 16) : "CUDA GPU";
     }
 
@@ -82,14 +82,18 @@ export class TelemetryManager {
     const tempText = document.getElementById("temp-val-text");
     const tempBadge = document.getElementById("temp-status-badge");
     if (tempCircle && tempText) {
-      const temp = data.gpu_temperature_c || 48.0;
+      const temp = data.gpu_temperature_c;
       const tempPct = Math.min(100, Math.max(0, (temp / 90) * 100));
       const offset = circumference - (tempPct / 100) * circumference;
       tempCircle.style.strokeDashoffset = offset;
-      tempText.textContent = `${Math.round(temp)}°C`;
+      tempText.textContent = temp == null ? "—" : `${Math.round(temp)}°C`;
       if (tempBadge) {
-        if (temp > 80) {
-          tempBadge.textContent = "THROTTLED";
+        if (temp == null) {
+          tempBadge.textContent = "UNAVAILABLE";
+          tempBadge.style.background = "transparent";
+          tempBadge.style.color = "inherit";
+        } else if (temp > 80) {
+          tempBadge.textContent = "HOT";
           tempBadge.style.background = "rgba(244, 63, 94, 0.15)";
           tempBadge.style.color = "#f43f5e";
         } else if (temp > 70) {
@@ -135,7 +139,9 @@ export class TelemetryManager {
       this.metricsData = data.metrics || [];
       const runInfo = document.getElementById("training-run-info");
       if (runInfo) {
-        runInfo.textContent = `Run: ${data.run_id} (${data.model_name})`;
+        runInfo.textContent = data.simulated
+          ? `Simulation · ${data.run_id} · ${data.model_name} · ${data.status}`
+          : data.status === "idle" ? "No saved runs" : "Metrics unavailable";
       }
       this.renderTrainingChart();
     } catch (err) {
@@ -144,7 +150,7 @@ export class TelemetryManager {
   }
 
   renderTrainingChart() {
-    if (!this.chartCtx || !this.chartCanvas || this.metricsData.length === 0) return;
+    if (!this.chartCtx || !this.chartCanvas) return;
     const ctx = this.chartCtx;
     const w = this.chartCanvas.width;
     const h = this.chartCanvas.height;
@@ -152,6 +158,7 @@ export class TelemetryManager {
     const padY = 25;
 
     ctx.clearRect(0, 0, w, h);
+    if (!this.metricsData.length) return;
 
     // Find min & max
     const maxLoss = Math.max(...this.metricsData.map(m => m.loss), 3.0);

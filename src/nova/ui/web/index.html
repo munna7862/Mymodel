@@ -169,7 +169,7 @@
         <div class="view-header">
           <div>
             <h1 class="view-title">📊 Hardware Telemetry &amp; Training Loss Curves</h1>
-            <p class="view-subtitle">Real-time NVIDIA RTX 3050 VRAM monitoring, system thermals, and QLoRA / DPO convergence curves</p>
+            <p class="view-subtitle">System measurements and saved training simulations</p>
           </div>
           <div class="view-actions">
             <button class="btn btn-primary" id="btn-telemetry-refresh">Poll Telemetry</button>
@@ -181,8 +181,8 @@
           <!-- VRAM Dial -->
           <div class="glass-panel gauge-card">
             <div class="gauge-header">
-              <span class="gauge-title">RTX 3050 VRAM</span>
-              <span class="category-tag" id="vram-device-badge">CUDA 6GB</span>
+              <span class="gauge-title">GPU memory</span>
+              <span class="category-tag" id="vram-device-badge">—</span>
             </div>
             <div class="gauge-ring-container">
               <svg class="gauge-svg" viewBox="0 0 120 120">
@@ -191,21 +191,21 @@
               </svg>
               <div class="gauge-value-text" id="vram-val-text">0%</div>
             </div>
-            <div class="gauge-subtext" id="vram-subtext">0 MB / 6144 MB</div>
+            <div class="gauge-subtext" id="vram-subtext">—</div>
           </div>
 
           <!-- GPU Temp Dial -->
           <div class="glass-panel gauge-card">
             <div class="gauge-header">
               <span class="gauge-title">GPU Temperature</span>
-              <span class="category-tag" style="background: rgba(16, 185, 129, 0.15); color: #10b981;" id="temp-status-badge">OPTIMAL</span>
+              <span class="category-tag" style="background: rgba(16, 185, 129, 0.15); color: #10b981;" id="temp-status-badge">—</span>
             </div>
             <div class="gauge-ring-container">
               <svg class="gauge-svg" viewBox="0 0 120 120">
                 <circle class="gauge-bg-circle" cx="60" cy="60" r="54"></circle>
                 <circle class="gauge-progress-circle" id="temp-progress-circle" style="stroke: #f59e0b;" cx="60" cy="60" r="54"></circle>
               </svg>
-              <div class="gauge-value-text" id="temp-val-text">48°C</div>
+              <div class="gauge-value-text" id="temp-val-text">—</div>
             </div>
             <div class="gauge-subtext">Thermal Guard Limit: 82°C</div>
           </div>
@@ -221,9 +221,9 @@
                 <circle class="gauge-bg-circle" cx="60" cy="60" r="54"></circle>
                 <circle class="gauge-progress-circle" id="ram-progress-circle" style="stroke: #a855f7;" cx="60" cy="60" r="54"></circle>
               </svg>
-              <div class="gauge-value-text" id="ram-val-text">46%</div>
+              <div class="gauge-value-text" id="ram-val-text">—</div>
             </div>
-            <div class="gauge-subtext" id="ram-subtext">7.4 GB / 16.0 GB</div>
+            <div class="gauge-subtext" id="ram-subtext">—</div>
           </div>
 
           <!-- Host CPU Dial -->
@@ -237,7 +237,7 @@
                 <circle class="gauge-bg-circle" cx="60" cy="60" r="54"></circle>
                 <circle class="gauge-progress-circle" id="cpu-progress-circle" style="stroke: #38bdf8;" cx="60" cy="60" r="54"></circle>
               </svg>
-              <div class="gauge-value-text" id="cpu-val-text">14%</div>
+              <div class="gauge-value-text" id="cpu-val-text">—</div>
             </div>
             <div class="gauge-subtext">Multi-threaded scheduler</div>
           </div>
@@ -248,7 +248,7 @@
           <div class="chart-header">
             <div>
               <span style="font-size: 1.05rem; font-weight: 700;">QLoRA 4-bit &amp; DPO Training Loss History</span>
-              <span style="font-size: 0.8rem; color: var(--text-muted); margin-left: 0.75rem;" id="training-run-info">Run: run-qlora-dpo-latest</span>
+              <span style="font-size: 0.8rem; color: var(--text-muted); margin-left: 0.75rem;" id="training-run-info">Loading…</span>
             </div>
             <div style="font-size: 0.8rem; color: var(--text-secondary); display: flex; gap: 1rem;">
               <span>● <span style="color: #38bdf8;">Training Loss</span></span>
@@ -264,7 +264,7 @@
         <div class="view-header">
           <div>
             <h1 class="view-title">🚀 Autonomous Mission Command Center</h1>
-            <p class="view-subtitle">Deconstruct high-level research investigations into autonomous ReAct DAG execution plans</p>
+            <p class="view-subtitle">Draft a report using locally ingested documents. Check sources before relying on the results.</p>
           </div>
         </div>
 
@@ -295,12 +295,13 @@
           <div class="glass-panel" style="padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;">
             <div style="display: flex; justify-content: space-between; align-items: center;">
               <div>
-                <span style="font-size: 1.05rem; font-weight: 700;" id="active-mission-title">Active Mission DAG Pipeline</span>
+                <span style="font-size: 1.05rem; font-weight: 700;" id="active-mission-title">Active mission</span>
                 <span class="category-tag" id="active-mission-status" style="margin-left: 0.5rem;">READY</span>
               </div>
               <span style="font-size: 0.8rem; font-family: var(--font-mono); color: var(--text-muted);" id="active-mission-id">--</span>
             </div>
 
+            <p id="mission-report" style="white-space: pre-wrap; overflow-wrap: anywhere" aria-live="polite"></p>
             <div class="dag-step-list" id="dag-step-list">
               <div style="text-align: center; padding: 2rem; color: var(--text-muted);">No active mission running. Launch a new mission from the left panel.</div>
             </div>

@@ -15,6 +15,7 @@ from nova.api.routes import router, shutdown_missions
 from nova.api.schemas import APIErrorResponse, ErrorDetail
 from nova.api.websocket import ws_router
 from nova.identity.manager import IdentityManager
+from nova.memory.knowledge_graph import KnowledgeGraphStore
 from nova.model.exceptions import ModelProviderError
 from nova.model.mock import MockProvider
 from nova.model.provider import ModelProvider
@@ -30,6 +31,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if agent is not None:
         await shutdown_missions(agent)
         await agent.close()
+    await app.state.graph_store.close()
 
 
 def create_app(
@@ -43,6 +45,10 @@ def create_app(
         version="1.0.0",
         description="Asynchronous conversational API and WebSocket streaming interface for Project NOVA.",
         lifespan=lifespan,
+    )
+
+    app.state.graph_store = KnowledgeGraphStore(
+        db_url="sqlite+aiosqlite:///data/memory/nova_memory.db"
     )
 
     # Initialize agent on app state

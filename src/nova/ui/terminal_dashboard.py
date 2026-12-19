@@ -21,24 +21,27 @@ class TerminalDashboard:
     ) -> str:
         """Render a single dashboard frame as a formatted text block."""
         recent_events = recent_events or []
-        gpu_info = gpu_telemetry or {
-            "device": "NVIDIA RTX 3050 (6GB VRAM)",
-            "vram_used_mb": 2048,
-            "vram_total_mb": 6144,
-            "temp_c": 52,
-            "gpu_util_pct": 24,
-        }
-
-        vram_pct = int((gpu_info.get("vram_used_mb", 0) / max(1, gpu_info.get("vram_total_mb", 6144))) * 100)
-        vram_bar = "#" * (vram_pct // 5) + "-" * (20 - (vram_pct // 5))
+        hardware = " [HARDWARE] GPU telemetry unavailable"
+        vram = " [VRAM] Unavailable"
+        if gpu_telemetry:
+            hardware = (
+                f" [HARDWARE] GPU: {gpu_telemetry.get('device', 'Unknown')} | "
+                f"Temp: {gpu_telemetry.get('temp_c', 'N/A')}C | Util: {gpu_telemetry.get('gpu_util_pct', 'N/A')}%"
+            )
+            total = gpu_telemetry.get("vram_total_mb")
+            used = gpu_telemetry.get("vram_used_mb")
+            if total and used is not None:
+                pct = int(100 * used / total)
+                bar = ("#" * (pct // 5)).ljust(20, "-")
+                vram = f" [VRAM] [{bar}] {used}MB / {total}MB ({pct}%)"
 
         lines = [
             "=" * 78,
             f"  {self.title}",
             "=" * 78,
             f" [STATUS] State: {'RUNNING' if status.get('running') else 'INITIALIZING'} | Model: {status.get('model_name', 'Dolphin-3B')} | Uptime: {int(status.get('uptime_seconds', 0))}s",
-            f" [HARDWARE] GPU: {gpu_info.get('device')} | Temp: {gpu_info.get('temp_c')}C | Util: {gpu_info.get('gpu_util_pct')}%",
-            f" [VRAM] [{vram_bar}] {gpu_info.get('vram_used_mb')}MB / {gpu_info.get('vram_total_mb')}MB ({vram_pct}%)",
+            hardware,
+            vram,
             "-" * 78,
             f" [COGNITIVE STACK] Active Persona: [{active_role.upper()}]",
             f"  - Memory Engine: {'CONNECTED' if status.get('memory_attached') else 'STANDALONE'}",
