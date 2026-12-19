@@ -142,3 +142,10 @@
 ### Follow-up verification
 
 All nine additional cases failed on the original PR head and passed after the fixes. The dashboard integration test now checks the terminal WebSocket event, mock label and saved report. The full local suite recorded 628 passes, 8 hardware exclusions and 4 deprecation warnings. See [the follow-up tests](tests/integration/test_pr36_boundaries.py).
+
+## Sprint 29 | Evidence-based research
+
+- [x] Define stories and success criteria in planning/sprints/sprint_29_plan.md.
+- [ ] Catalogue tests, then implement retrieval metadata, claim checks and bounded revision.
+- [ ] Enforce memory and training eligibility and expose evidence on all mission surfaces.
+- [ ] Complete technical, security, automation and UX reviews and submit a PR.
