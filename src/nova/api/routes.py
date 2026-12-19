@@ -8,10 +8,11 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 import time
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Annotated, Any, AsyncIterator, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from starlette.datastructures import State
 
 from nova.agent.orchestrator import NovaAgent
 from nova.api.schemas import (
@@ -32,6 +33,8 @@ from nova.api.schemas import (
     TrainingMetricPoint,
     TrainingMetricsResponse,
 )
+from nova.api.websocket import LiveBroadcastHub, live_hub
+from nova.model.mock import MockProvider
 from nova.model.exceptions import ModelProviderError
 from nova.scheduler.resource_manager import HardwareTelemetryCollector
 from nova.orchestrator.mission import (
@@ -327,28 +330,41 @@ def get_training_metrics() -> TrainingMetricsResponse:
 # Mission Command Center Routes
 # -----------------------------------------------------------------------------
 
-# In-memory mission registry
-_ACTIVE_MISSIONS: dict[str, dict[str, Any]] = {}
+# HTTP handlers use the application's registry. Direct Python callers have
+# no ASGI request and use the standalone registry.
+MissionRecords = dict[str, dict[str, Any]]
+_ACTIVE_MISSIONS: MissionRecords = {}
 
 
-async def _mission_event(mission_id: str, title: str, content: str) -> None:
+def _app_state(request: Request) -> State:
+    return request.app.state
+
+
+MissionState = Annotated[State | None, Depends(_app_state)]
+
+
+def _records(state: State | None) -> MissionRecords:
+    return state.missions if state is not None else _ACTIVE_MISSIONS
+
+
+async def _mission_event(hub: LiveBroadcastHub, mission_id: str, title: str, content: str) -> None:
     from nova.api.websocket import broadcast_live_event
 
     try:
         await broadcast_live_event(
-            category="mission", title=title, content=content, metadata={"mission_id": mission_id}
+            category="mission", title=title, content=content, metadata={"mission_id": mission_id}, hub=hub
         )
     except Exception:
         logger.warning("Mission telemetry unavailable", exc_info=True)
 
 
-def _write_report(mission_id: str, goal: str, result: MissionResult) -> Path:
+def _write_report(mission_id: str, goal: str, result: MissionResult, label: str) -> Path:
     directory = Path("data/missions")
     directory.mkdir(parents=True, exist_ok=True)
     report = directory / f"{mission_id}.md"
     refs = "\n".join(f"{i}. {url}" for i, url in enumerate(result.sources, 1))
     body = (
-        f"# {goal}\n\nUnverified model synthesis. Review the local sources before use.\n\n"
+        f"# {goal}\n\n{label}. Review the local sources before use.\n\n"
         f"{result.synthesis_report}\n\n## Retrieved sources\n\n{refs or 'No matching local sources.'}\n"
     )
     with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
@@ -362,10 +378,11 @@ def _write_report(mission_id: str, goal: str, result: MissionResult) -> Path:
 
 
 async def _run_mission_steps(
-    plan: MissionPlan, runner: ResearchMissionRunner, agent: NovaAgent
+    plan: MissionPlan, runner: ResearchMissionRunner, agent: NovaAgent,
+    mission: dict[str, Any], hub: LiveBroadcastHub,
 ) -> None:
     mission_id = plan.mission_id
-    mission = _ACTIVE_MISSIONS[mission_id]
+    label = "Simulated response (mock provider)" if isinstance(agent.provider, MockProvider) else "Unverified synthesis"
 
     def require_running() -> None:
         if mission["status"] != "RUNNING":
@@ -384,12 +401,12 @@ async def _run_mission_steps(
         row["output"] = step.output
         if step.status == "completed":
             mission["completed_steps"] = step.step_index
-        await _mission_event(mission_id, f"Step {step.step_index} {row['status']}", step.title)
+        await _mission_event(hub, mission_id, f"Step {step.step_index} {row['status']}", step.title)
         require_running()
 
     failure = "Mission execution failed. Check the provider and local document index."
     try:
-        await _mission_event(mission_id, "Mission Launched", plan.goal)
+        await _mission_event(hub, mission_id, "Mission Launched", plan.goal)
         require_running()
         result = await runner.execute_mission(
             plan.goal, max_steps=len(plan.steps), plan=plan, generate=generate, on_step=progress
@@ -398,10 +415,10 @@ async def _run_mission_steps(
         if result.status != MissionStatus.COMPLETED:
             raise RuntimeError("Research runner reported failure")
         failure = "Could not save the mission report. Check the data directory."
-        report = _write_report(mission_id, plan.goal, result)
+        report = _write_report(mission_id, plan.goal, result, label)
         mission.update(
             status="COMPLETED", completed_at=time.time(), sources=result.sources,
-            artifacts=[str(report)], summary="Unverified synthesis\n" + result.synthesis_report,
+            artifacts=[str(report)], summary=label + "\n" + result.synthesis_report,
         )
     except asyncio.CancelledError:
         if mission["status"] == "RUNNING":
@@ -415,13 +432,14 @@ async def _run_mission_steps(
             if row["status"] == "RUNNING":
                 row["status"] = "FAILED"
         mission.update(status="FAILED", completed_at=time.time(), summary=failure)
-    await _mission_event(mission_id, f"Mission {mission['status']}", mission["summary"])
+    await _mission_event(hub, mission_id, f"Mission {mission['status']}", mission["summary"])
 
 
 @router.post("/missions", response_model=MissionSummaryResponse, status_code=status.HTTP_202_ACCEPTED)
 async def launch_mission(
     request: MissionLaunchRequest,
     agent: NovaAgent = Depends(get_agent),
+    state: MissionState = None,
 ) -> MissionSummaryResponse:
     """Plan an offline research mission and run it unless a preview was requested."""
     if request.interactive:
@@ -439,17 +457,16 @@ async def launch_mission(
         mission_id=mission_id, goal=request.goal, status="PLANNED" if request.dry_run else "RUNNING",
         created_at=time.time(), total_steps=len(steps),
     )
-    mission = _ACTIVE_MISSIONS[mission_id] = dict(
+    mission = _records(state)[mission_id] = dict(
         **summary.model_dump(), steps=steps, artifacts=[], sources=[], summary=None,
     )
     if not request.dry_run:
-        task = asyncio.create_task(_run_mission_steps(plan, runner, agent))
+        hub = state.live_hub if state is not None else live_hub
+        task = asyncio.create_task(_run_mission_steps(plan, runner, agent, mission, hub))
         mission["task"] = task
-        mission["owner"] = agent
 
         def release_task(done: asyncio.Task[None]) -> None:
             mission.pop("task", None)
-            mission.pop("owner", None)
 
         task.add_done_callback(release_task)
     return summary
@@ -462,23 +479,24 @@ def _mark_stopped(mission: dict[str, Any]) -> None:
             row["status"] = "STOPPED"
 
 
-async def shutdown_missions(agent: NovaAgent) -> None:
+async def shutdown_missions(missions: MissionRecords) -> None:
     tasks = []
-    for mission in _ACTIVE_MISSIONS.values():
-        if mission.get("owner") is agent:
+    for mission in missions.values():
+        task = mission.get("task")
+        if task is not None:
             if mission["status"] == "RUNNING":
                 _mark_stopped(mission)
-            tasks.append(mission["task"])
-            mission["task"].cancel()
+            tasks.append(task)
+            task.cancel()
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
 @router.get("/missions", response_model=list[MissionSummaryResponse], summary="List all missions")
-async def list_missions() -> list[MissionSummaryResponse]:
+async def list_missions(state: MissionState = None) -> list[MissionSummaryResponse]:
     """Retrieve all active and completed research missions."""
     results = []
-    for m in _ACTIVE_MISSIONS.values():
+    for m in _records(state).values():
         results.append(
             MissionSummaryResponse(
                 mission_id=m["mission_id"],
@@ -494,14 +512,15 @@ async def list_missions() -> list[MissionSummaryResponse]:
 
 
 @router.get("/missions/{mission_id}", response_model=MissionDetailResponse, summary="Get mission details")
-async def get_mission_detail(mission_id: str) -> MissionDetailResponse:
+async def get_mission_detail(mission_id: str, state: MissionState = None) -> MissionDetailResponse:
     """Retrieve detailed step-by-step DAG execution state and artifacts for a mission."""
-    if mission_id not in _ACTIVE_MISSIONS:
+    missions = _records(state)
+    if mission_id not in missions:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Mission '{mission_id}' not found.",
         )
-    m = _ACTIVE_MISSIONS[mission_id]
+    m = missions[mission_id]
     return MissionDetailResponse(
         mission_id=m["mission_id"],
         goal=m["goal"],
@@ -516,14 +535,15 @@ async def get_mission_detail(mission_id: str) -> MissionDetailResponse:
 
 
 @router.post("/missions/{mission_id}/stop", response_model=MissionStopResponse, summary="Stop active mission")
-async def stop_mission(mission_id: str) -> MissionStopResponse:
+async def stop_mission(mission_id: str, state: MissionState = None) -> MissionStopResponse:
     """Cancel or stop an ongoing research mission."""
-    if mission_id not in _ACTIVE_MISSIONS:
+    missions = _records(state)
+    if mission_id not in missions:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Mission '{mission_id}' not found.",
         )
-    m = _ACTIVE_MISSIONS[mission_id]
+    m = missions[mission_id]
     if m["status"] not in {"RUNNING", "STOPPED"}:
         raise HTTPException(status_code=409, detail="Mission is not running.")
     if m["status"] == "RUNNING":
@@ -531,7 +551,8 @@ async def stop_mission(mission_id: str) -> MissionStopResponse:
         task = m.get("task")
         if task is not None:
             task.cancel()
-        await _mission_event(mission_id, "Mission Stopped", "Mission cancelled by user.")
+        hub = state.live_hub if state is not None else live_hub
+        await _mission_event(hub, mission_id, "Mission Stopped", "Mission cancelled by user.")
 
     return MissionStopResponse(
         mission_id=mission_id,

@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from nova.agent.orchestrator import NovaAgent
 from nova.api.routes import router, shutdown_missions
 from nova.api.schemas import APIErrorResponse, ErrorDetail
-from nova.api.websocket import ws_router
+from nova.api.websocket import LiveBroadcastHub, live_hub, ws_router
 from nova.identity.manager import IdentityManager
 from nova.memory.knowledge_graph import KnowledgeGraphStore
 from nova.model.exceptions import ModelProviderError
@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         agent: Optional[NovaAgent] = getattr(app.state, "agent", None)
         try:
             if agent is not None:
-                await shutdown_missions(agent)
+                await shutdown_missions(app.state.missions)
                 await agent.close()
         finally:
             await app.state.graph_store.close()
@@ -50,6 +50,8 @@ def create_app(
         lifespan=lifespan,
     )
 
+    app.state.missions = {}
+    app.state.live_hub = LiveBroadcastHub()
     app.state.graph_store = KnowledgeGraphStore(
         db_url="sqlite+aiosqlite:///data/memory/nova_memory.db"
     )
@@ -212,4 +214,5 @@ def create_app(
 
 # Default app instance
 app = create_app()
+app.state.live_hub = live_hub
 

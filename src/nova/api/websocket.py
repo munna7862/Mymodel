@@ -244,7 +244,7 @@ class LiveBroadcastHub:
         return list(self._history[-limit:])
 
 
-# Global broadcast hub instance
+# Hub for the default ASGI application and standalone publishers.
 live_hub = LiveBroadcastHub()
 
 
@@ -253,6 +253,8 @@ async def broadcast_live_event(
     title: str,
     content: str,
     metadata: Optional[Dict[str, Any]] = None,
+    *,
+    hub: LiveBroadcastHub = live_hub,
 ) -> int:
     """Convenience helper to broadcast a live cognitive or system event."""
     event = {
@@ -263,7 +265,7 @@ async def broadcast_live_event(
         "metadata": metadata or {},
         "timestamp": time.time(),
     }
-    return await live_hub.broadcast(event)
+    return await hub.broadcast(event)
 
 
 @ws_router.websocket("/live")
@@ -275,13 +277,14 @@ async def websocket_live_endpoint(websocket: WebSocket) -> None:
     agent_name = agent.identity.config.name if agent else "Nova"
     agent_ver = agent.identity.config.version if agent else "2.0"
 
-    await live_hub.register(websocket)
+    hub: LiveBroadcastHub = websocket.app.state.live_hub
+    await hub.register(websocket)
 
     # Initial handshake frame
     await websocket.send_json({
         "type": "connected",
         "message": f"Connected to Nova Live Cognitive Stream ({agent_name} v{agent_ver}).",
-        "history": live_hub.get_history(limit=20),
+        "history": hub.get_history(limit=20),
         "timestamp": time.time(),
     })
 
@@ -325,7 +328,7 @@ async def websocket_live_endpoint(websocket: WebSocket) -> None:
                             "message": "'categories' must be a list of strings or null.",
                         })
                         continue
-                    await live_hub.update_filter(websocket, cats)
+                    await hub.update_filter(websocket, cats)
                     await websocket.send_json({
                         "type": "subscribed",
                         "categories": cats,
@@ -335,14 +338,14 @@ async def websocket_live_endpoint(websocket: WebSocket) -> None:
                     limit = int(data.get("limit", 50))
                     await websocket.send_json({
                         "type": "history",
-                        "events": live_hub.get_history(limit=limit),
+                        "events": hub.get_history(limit=limit),
                     })
 
                 elif action == "emit":
                     # Allow client or test harnesses to push an event
                     evt = data.get("event", {})
                     if isinstance(evt, dict) and "category" in evt and "content" in evt:
-                        await live_hub.broadcast(evt)
+                        await hub.broadcast(evt)
                         await websocket.send_json({"type": "emitted", "status": "ok"})
                     else:
                         await websocket.send_json({
@@ -370,6 +373,6 @@ async def websocket_live_endpoint(websocket: WebSocket) -> None:
     except Exception as err:
         logger.error("Live stream WebSocket error: %s", err, exc_info=True)
     finally:
-        await live_hub.unregister(websocket)
+        await hub.unregister(websocket)
 
 
