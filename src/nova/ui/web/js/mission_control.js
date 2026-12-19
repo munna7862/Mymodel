@@ -3,6 +3,49 @@
  * Handles autonomous research mission launching, step-by-step ReAct DAG progress monitoring, and abort controls.
  */
 
+export function renderVerification(element, report) {
+  if (!element) return;
+  element.replaceChildren();
+  element.hidden = !report;
+  if (!report) return;
+
+  function line(parent, tag, value) {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    parent.appendChild(node);
+    return node;
+  }
+
+  const verified = report.claims.filter(c => c.state === "VERIFIED").length;
+  const heading = line(element, "strong",
+    `Evidence · ${report.status} · ${verified}/${report.claims.length} claims verified (${(report.coverage * 100).toFixed(1)}%)`);
+  heading.style.color = report.status === "verified" ? "#34d399" : "#fbbf24";
+  for (const [title, claims] of [["Claim review", report.claims], ["Before revision", report.prior_conflicts]]) {
+    if (!claims.length) continue;
+    line(element, "div", title).style.color = "var(--text-muted)";
+    for (const claim of claims) {
+      const panel = line(element, "details", "");
+      const citations = claim.citations.map(id => `[${id}]`).join(" ");
+      line(panel, "summary", `${claim.state} · ${claim.text} ${citations}`).style.cursor = "pointer";
+      panel.open = claim.conflicts.length > 0;
+      line(panel, "div", `${claim.independent.length} independent sources`);
+      if (claim.reasons.length) line(panel, "div", claim.reasons.join(", "));
+      for (const [label, matches] of [["Support", claim.support], ["Conflict", claim.conflicts]]) {
+        for (const match of matches) line(panel, "div", `${label} [${match.index}] “${match.quote}”`);
+      }
+    }
+  }
+
+  const sources = line(element, "details", "");
+  line(sources, "summary", `Local sources (${report.sources.length})`).style.cursor = "pointer";
+  sources.open = true;
+  for (const source of report.sources) {
+    line(sources, "div", `[${source.index}] ${source.url}`);
+    const age = source.age_days == null ? "unknown ingestion age" : `ingested ${source.age_days} days ago`;
+    line(sources, "small", `${age} · risk ${source.risk ?? "unknown"} · ${source.exclusions.join(", ") || "eligible"}`);
+  }
+}
+
 export class MissionControlManager {
   constructor(toastCallback = null) {
     this.showToast = toastCallback || console.log;
@@ -97,11 +140,13 @@ export class MissionControlManager {
       const data = await res.json();
 
       if (missionId !== this.activeMissionId) return;
+      renderVerification(document.getElementById("mission-evidence"), data.verification);
       const report = document.getElementById("mission-report");
       if (report) {
         report.textContent = [
           data.summary,
-          ...(data.sources || []).map((url, i) => `[${i + 1}] ${url}`),
+          data.memories_saved != null ? `Verified memories saved: ${data.memories_saved}` : "",
+          ...(data.verification ? [] : data.sources || []).map((url, i) => `[${i + 1}] ${url}`),
           ...(data.artifacts || []),
         ].filter(Boolean).join("\n");
       }

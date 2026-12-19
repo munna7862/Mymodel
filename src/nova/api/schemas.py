@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from nova.agent.schemas import ChatMessage
+from nova.learning.research import ResearchReport
 from nova.model.schemas import HealthStatus, TimingMetrics, TokenUsage
 
 
@@ -204,7 +205,7 @@ class MissionSummaryResponse(BaseModel):
 
     mission_id: str = Field(..., description="Unique mission ID.")
     goal: str = Field(..., description="Target goal description.")
-    status: str = Field(..., description="Mission lifecycle status (PLANNED, RUNNING, COMPLETED, FAILED, STOPPED).")
+    status: str = Field(..., description="Mission lifecycle status (PLANNED, RUNNING, FINALIZING, COMPLETED, FAILED, STOPPED).")
     created_at: float = Field(..., description="Creation timestamp.")
     completed_at: Optional[float] = Field(default=None, description="Completion timestamp.")
     total_steps: int = Field(default=0, ge=0, description="Total planned DAG steps.")
@@ -223,6 +224,8 @@ class MissionDetailResponse(BaseModel):
     sources: List[str] = Field(default_factory=list)
     artifacts: List[str] = Field(default_factory=list, description="Generated file paths and reports.")
     summary: Optional[str] = Field(default=None, description="Final synthesised research summary.")
+    verification: ResearchReport | None = None
+    memories_saved: int | None = None
 
 
 class MissionStopResponse(BaseModel):

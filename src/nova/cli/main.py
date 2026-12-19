@@ -15,7 +15,8 @@ from nova.memory.backup import MemoryBackupManager
 from nova.model.mock import MockProvider
 from nova.model.ollama import OllamaProvider
 from nova.model.provider import ModelProvider
-from nova.orchestrator.mission import ResearchMissionRunner
+from nova.orchestrator.mission import ResearchMissionRunner, save_verified
+from nova.ui.research_report import render_evidence
 from nova.orchestrator.runner import NovaOrchestrator
 from nova.ui.terminal_dashboard import TerminalDashboard
 
@@ -274,11 +275,17 @@ async def run_mission_command(args: argparse.Namespace) -> int:
 
     print("=" * 70)
     print(f" MISSION REPORT: {result.mission_id}")
-    print(f" Status: {result.status.value.upper()} | Evidence: unverified | Duration: {result.duration_seconds:.2f}s")
+    print(f" Status: {result.status.value.upper()} | Duration: {result.duration_seconds:.2f}s")
     print("-" * 70)
-    print(result.synthesis_report)
-    for index, url in enumerate(result.sources, 1):
-        print(f"[{index}] {url}")
+    if result.verification:
+        print(render_evidence(result.verification))
+        try:
+            print(f"Verified memories saved: {await save_verified(result)}")
+        except Exception:
+            print("Could not save verified memories. Check the data directory.", file=sys.stderr)
+            return 1
+    else:
+        print(result.synthesis_report)
     print("=" * 70 + "\n")
     return 0 if result.status.value == "completed" else 1
 

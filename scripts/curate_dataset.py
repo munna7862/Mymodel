@@ -16,6 +16,8 @@ from typing import Any, Dict, List
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from nova.memory.sqlite_store import SQLiteMemoryStore
+from nova.training.candidate_collector import CandidateCollector
+from nova.training.quality_gate import QualityGate
 
 
 def parse_args() -> argparse.Namespace:
@@ -61,10 +63,32 @@ async def curate_from_db(db_path: Path, output_path: Path, min_confidence: float
 
     samples: List[Dict[str, Any]] = []
     seen_prompts = set()
+    collector = CandidateCollector()
+    gate = QualityGate()
+    seen_research = set()
 
     for mem in memories:
         content = mem.content.strip()
         if not content:
+            continue
+
+        # Never let a rejected or legacy research record fall through to generic export.
+        if ("research" in (mem.source_type or "").lower() or "research" in mem.type.lower()
+                or content.lower().startswith(("unverified research", "research mission:"))):
+            candidate = collector.verified_research(mem)
+            if candidate is None:
+                continue
+            approved = gate.evaluate(candidate).scrubbed_sample
+            if approved is None or approved.compute_content_hash() in seen_research:
+                continue
+            seen_research.add(approved.compute_content_hash())
+            samples.append({
+                "prompt": f"<|im_start|>user\n{approved.input_text}<|im_end|>\n<|im_start|>assistant\n",
+                "completion": f"{approved.target_text}<|im_end|>",
+                "source_type": mem.source_type,
+                "confidence": approved.confidence,
+                "is_simulation": False,
+            })
             continue
 
         # Format 1: Conversation turns ("User: ... \n Nova: ...")
@@ -83,7 +107,7 @@ async def curate_from_db(db_path: Path, output_path: Path, min_confidence: float
                         "is_simulation": mem.is_simulation,
                     })
 
-        # Format 2: Factual claims / Research reports
+        # Format 2: Other factual memories
         elif len(content) > 30 and "synthesize" not in content.lower():
             prompt_text = f"Recall verified knowledge regarding: {content[:60]}..."
             target_text = content

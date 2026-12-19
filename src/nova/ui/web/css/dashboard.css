@@ -683,9 +683,29 @@ body {
 /* Mission Command Center */
 .mission-layout {
   display: grid;
-  grid-template-columns: 340px 1fr;
+  grid-template-columns: 340px minmax(0, 1fr);
   gap: 1.25rem;
   flex: 1;
+}
+
+@media (max-width: 1120px) {
+  .mission-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mission-layout > .glass-panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#mission-evidence {
+  max-height: 22rem;
+  overflow: auto;
+  line-height: 1.55;
+  padding: 0.75rem;
+  border: 1px solid var(--border-glass);
+  border-radius: 8px;
 }
 
 .mission-form {

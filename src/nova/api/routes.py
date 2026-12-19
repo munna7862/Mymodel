@@ -35,10 +35,11 @@ from nova.api.schemas import (
 )
 from nova.api.websocket import LiveBroadcastHub, live_hub
 from nova.model.mock import MockProvider
+from nova.ui.research_report import plain, render_evidence
 from nova.model.exceptions import ModelProviderError
 from nova.scheduler.resource_manager import HardwareTelemetryCollector
 from nova.orchestrator.mission import (
-    MissionPlan, MissionResult, MissionStatus, MissionStep, ResearchMissionRunner,
+    MissionPlan, MissionResult, MissionStatus, MissionStep, ResearchMissionRunner, save_verified,
 )
 
 logger = logging.getLogger(__name__)
@@ -362,11 +363,10 @@ def _write_report(mission_id: str, goal: str, result: MissionResult, label: str)
     directory = Path("data/missions")
     directory.mkdir(parents=True, exist_ok=True)
     report = directory / f"{mission_id}.md"
-    refs = "\n".join(f"{i}. {url}" for i, url in enumerate(result.sources, 1))
-    body = (
-        f"# {goal}\n\n{label}. Review the local sources before use.\n\n"
-        f"{result.synthesis_report}\n\n## Retrieved sources\n\n{refs or 'No matching local sources.'}\n"
-    )
+    evidence = render_evidence(result.verification) if result.verification else "No evidence report."
+    # Literal blocks prevent Markdown links, HTML or headings in untrusted data.
+    content = f"{plain(goal)}\n{label}\n\n{evidence}"
+    body = "# Local research\n\n" + "".join(f"    {line}\n" for line in content.splitlines())
     with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
         staged = Path(stream.name)
     try:
@@ -382,7 +382,7 @@ async def _run_mission_steps(
     mission: dict[str, Any], hub: LiveBroadcastHub,
 ) -> None:
     mission_id = plan.mission_id
-    label = "Simulated response (mock provider)" if isinstance(agent.provider, MockProvider) else "Unverified synthesis"
+    label = "Simulated response (mock provider)" if isinstance(agent.provider, MockProvider) else "Local research"
 
     def require_running() -> None:
         if mission["status"] != "RUNNING":
@@ -416,10 +416,19 @@ async def _run_mission_steps(
             raise RuntimeError("Research runner reported failure")
         failure = "Could not save the mission report. Check the data directory."
         report = _write_report(mission_id, plan.goal, result, label)
+        verification = result.verification
+        answer = verification.answer() if verification else "No verified conclusions."
         mission.update(
-            status="COMPLETED", completed_at=time.time(), sources=result.sources,
-            artifacts=[str(report)], summary=label + "\n" + result.synthesis_report,
+            status="FINALIZING", sources=result.sources,
+            artifacts=[str(report)], summary=label + "\n" + answer, verification=verification,
         )
+        # Commit only after successful publication. A stopped or failed mission never learns.
+        try:
+            mission["memories_saved"] = await save_verified(result)
+        except Exception:
+            logger.exception("Could not persist research conclusions")
+            mission["summary"] += "\nVerified memory could not be saved."
+        mission.update(status="COMPLETED", completed_at=time.time())
     except asyncio.CancelledError:
         if mission["status"] == "RUNNING":
             _mark_stopped(mission)
@@ -487,7 +496,8 @@ async def shutdown_missions(missions: MissionRecords) -> None:
             if mission["status"] == "RUNNING":
                 _mark_stopped(mission)
             tasks.append(task)
-            task.cancel()
+            if mission["status"] != "FINALIZING":
+                task.cancel()
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -531,6 +541,7 @@ async def get_mission_detail(mission_id: str, state: MissionState = None) -> Mis
         artifacts=m.get("artifacts", []),
         sources=m.get("sources", []),
         summary=m.get("summary"),
+        verification=m.get("verification"), memories_saved=m.get("memories_saved"),
     )
 
 

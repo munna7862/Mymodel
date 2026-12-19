@@ -142,3 +142,21 @@
 ### Follow-up verification
 
 All nine additional cases failed on the original PR head and passed after the fixes. The dashboard integration test now checks the terminal WebSocket event, mock label and saved report. The full local suite recorded 628 passes, 8 hardware exclusions and 4 deprecation warnings. See [the follow-up tests](tests/integration/test_pr36_boundaries.py).
+
+## Sprint 29 | Evidence-based research
+
+- [x] Define stories and success criteria in planning/sprints/sprint_29_plan.md.
+- [x] Catalogue tests, then implement retrieval metadata, claim checks and bounded revision.
+- [x] Enforce memory and training eligibility and expose evidence on all mission surfaces.
+- [x] Complete technical, security, automation and UX reviews and submit [PR #37](https://github.com/munna7862/Mymodel/pull/37).
+
+## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Reject malformed trailing references after periods and detect auxiliary negation. Preserve numbered subjects, split Markdown paragraphs and hold tentative or imperative statements for review.
+- [Security Officer] -> [Senior SDE]: Bind quotes to evidence and targets to lineage. Reject sensitive research data before curation and route the standalone dataset exporter through the same gate.
+- [Product Owner] -> [Senior SDE]: Keep a mission in progress during memory finalization so dashboard polling receives the final outcome.
+- [Product Owner] -> [Senior SDE]: The mission grid overflowed a 929 px viewport. Stack the panels at narrow widths and rerun the dashboard check.
+
+### Sprint 29 review outcome
+
+The independent reviewer approved the technical and security changes at dbc7086. QA and product checks passed after the responsive layout fix. Both local runs passed 683 tests with eight hardware exclusions. The [acceptance report](docs/testing/qa_review_sprint_29.md) records the warning follow-up, labelled cases and dashboard check. Await human merge of [PR #37](https://github.com/munna7862/Mymodel/pull/37).

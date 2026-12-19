@@ -18,7 +18,7 @@ _STOP_WORDS = {"the", "for", "and", "what", "how", "are", "with", "from",
 _EXCERPT = 800
 
 
-def _best_excerpt(text: str, terms: set[str]) -> tuple[int, str]:
+def _best_excerpt(text: str, terms: set[str]) -> tuple[int, str, int]:
     """Rank a passage by the distinct query terms visible in the returned window."""
     window: deque[tuple[int, str]] = deque()
     counts: Counter[str] = Counter()
@@ -40,7 +40,7 @@ def _best_excerpt(text: str, terms: set[str]) -> tuple[int, str]:
             start = max(0, min(center - _EXCERPT // 2, len(text) - _EXCERPT))
             if score == len(terms):
                 break
-    return score, text[start:start + _EXCERPT]
+    return score, text[start:start + _EXCERPT], start
 
 
 class SearchInput(BaseModel):
@@ -66,16 +66,31 @@ class LocalResearchTool(BaseTool):
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='document_chunks'"
             ).fetchone():
                 return []
-            rows = db.execute("""
-                SELECT c.document_url, c.text
+            # Legacy indexes remain searchable, but cannot supply verified evidence.
+            docs = {row[1] for row in db.execute("PRAGMA table_info(scraped_documents)")}
+            chunks = {row[1] for row in db.execute("PRAGMA table_info(document_chunks)")}
+            metadata = ""
+            if {"fetched_at", "risk_score", "content_hash", "source_type"} <= docs and "chunk_id" in chunks:
+                metadata = ", d.fetched_at, d.risk_score, d.content_hash, d.source_type, c.chunk_id, c.created_at"
+            db.row_factory = sqlite3.Row
+            rows = db.execute(f"""
+                SELECT c.document_url, c.text {metadata}
                 FROM document_chunks c JOIN scraped_documents d ON d.url = c.document_url
                 WHERE d.status = 'completed' AND c.text IS NOT NULL
                 ORDER BY c.created_at DESC, c.rowid DESC LIMIT 500
             """)
-            hits: dict[str, tuple[int, str]] = {}
-            for url, text in rows:
-                score, excerpt = _best_excerpt(text, terms)
-                if score > hits.get(url, (0, ""))[0]:
-                    hits[url] = score, excerpt
-        ranked = sorted(hits, key=lambda url: hits[url][0], reverse=True)
-        return [{"url": url, "excerpt": hits[url][1]} for url in ranked[:3]]
+            hits: dict[str, tuple[int, dict[str, str]]] = {}
+            for row in rows:
+                url, text = row[:2]
+                score, excerpt, start = _best_excerpt(text, terms)
+                if score <= hits.get(url, (0, {}))[0]:
+                    continue
+                hit = {"url": url, "excerpt": excerpt}
+                hit.update({key: str(row[key]) for key in row.keys()[2:] if row[key] is not None})
+                if start:
+                    hit["clipped_start"] = "yes"
+                if start + len(excerpt) < len(text):
+                    hit["clipped_end"] = "yes"
+                hits[url] = score, hit
+        ranked = sorted(hits.values(), key=lambda hit: hit[0], reverse=True)
+        return [hit for _, hit in ranked[:3]]

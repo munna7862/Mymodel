@@ -48,12 +48,20 @@ Most commands take `--provider ollama|mock|auto`. Use `--provider mock` to run w
 
 ## Mission behavior and recovery
 
-- `nova mission` and the dashboard retrieve up to three matching excerpts from the 500 most recent completed chunks in `data/memory/nova_memory.db`. Use `nova web ingest` to populate the index. Missions can generate an explicitly unverified draft without matches. Retrieval alone does not establish claim accuracy.
-- `POST /api/v1/missions` accepts `max_steps` and `dry_run`. Preview requests return `PLANNED` without starting execution. The API rejects `interactive` with HTTP 422. Use `nova plan --interactive` for an interactive tool plan. The synthesis call follows the requested steps.
+- `nova mission` and the dashboard retrieve up to three matching excerpts from the 500 most recent completed chunks in `data/memory/nova_memory.db`. Use `nova web ingest` to populate the index. The claim review lists unsupported statements separately from the verified answer. Without matches, no conclusion is verified.
+- `POST /api/v1/missions` accepts `max_steps` and `dry_run`. Preview requests return `PLANNED` without starting execution. The API rejects `interactive` with HTTP 422. Use `nova plan --interactive` for an interactive tool plan. Synthesis follows the requested steps. A conflict may trigger one additional generation, followed by another verification pass. Wait through `FINALIZING` for the memory result.
 - Each app instance keeps its own mission status and live event history in memory. Mock-provider reports are labeled as simulations. A completed dashboard mission lists its saved Markdown report in `data/missions`. The report includes retrieved source URLs. Review those sources before relying on a draft.
 - The dashboard graph uses the default memory database. The training chart reads the newest saved simulation under `models/candidates` or `models/dpo_adapter`. Missing measurements appear as unavailable.
 - Use `nova backup create` with an existing SQLite database. Each successful run creates a distinct, integrity-checked snapshot. Stop all database users before restoring a backup. Restore refuses pending SQLite journal files. Reopen and close SQLite cleanly to handle recovery or checkpointing. Keep an independent backup and never manually discard journals.
 - Run `nova plan --workspace-dir <directory>` with an existing directory. The file tools, shell working directory, audit log and rollback snapshot all use that directory. Workspace snapshots require a readable baseline and reject redirected paths. Avoid concurrent edits while a rollback-enabled plan is running.
+
+### How to read mission evidence
+
+A verified conclusion needs matching complete sentences cited with numeric references such as `[1] [2]`. Each cited source must match. Two independent sources must pass the checks. NOVA groups common publisher domains, document hashes and normalized excerpt hashes. Eligible web or arXiv records need a document identity, an ingestion risk score below 0.5, and an ingestion date within 365 days. Age measures time since local ingestion. It cannot establish publication date or publisher reliability.
+
+Coverage is the fraction of final statements verified. If one of two passes, the score is 50%. This measures support in the retrieved passages. It cannot estimate the probability that a statement is true. English sentence matching can miss paraphrases, compound claims, shared ownership and subtle disagreements. Review the quoted evidence. A conflict with an uncited passage also blocks promotion. The report preserves earlier conflicts after revision.
+
+Only verified conclusions enter semantic memory with evidence and mission provenance. Mock output remains simulated. `scripts/curate_dataset.py` rechecks stored research for freshness, provenance, privacy and exact support at export time. Running a mission never starts training.
 
 ## CLI
 
@@ -61,7 +69,7 @@ Most commands take `--provider ollama|mock|auto`. Use `--provider mock` to run w
 | --- | --- |
 | `nova status` | System status and telemetry |
 | `nova chat` | Interactive terminal session |
-| `nova mission "<topic>"` | Offline research draft with local sources |
+| `nova mission "<topic>"` | Offline research with per-claim evidence and verification |
 | `nova serve` / `nova dashboard` (`nova ui`) | API server / web dashboard |
 | `nova backup create\|list\|restore` | SQLite memory backups |
 | `nova web ingest\|list\|search\|train` | Web ingestion, search and Q&A dataset synthesis |
