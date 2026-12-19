@@ -125,13 +125,14 @@ async def test_completed_mission_only_lists_written_reports(mission_tasks, tmp_p
 
 
 @pytest.mark.asyncio
-async def test_stop_during_final_step_is_terminal(mission_tasks):
+@pytest.mark.parametrize("during_summary", [False, True])
+async def test_stop_during_final_step_is_terminal(mission_tasks, during_summary):
     agent = AsyncMock()
     started = asyncio.Event()
     release = asyncio.Event()
 
     async def generate(**kwargs):
-        if agent.generate.await_count == launch.total_steps:
+        if agent.generate.await_count == launch.total_steps + int(during_summary):
             started.set()
             await release.wait()
         return SimpleNamespace(text="result")
@@ -147,6 +148,7 @@ async def test_stop_during_final_step_is_terminal(mission_tasks):
         await asyncio.gather(*mission_tasks, return_exceptions=True)
     detail = await routes.get_mission_detail(launch.mission_id)
     assert detail.status == "STOPPED"
+    assert not detail.artifacts
 
 
 def test_snapshot_rejects_unreadable_baseline(tmp_path):
@@ -245,3 +247,20 @@ async def test_completed_ingestions_reach_report(mission_tasks):
     assert detail.sources == ["https://example.org"]
     assert "Saturn has rings" in agent.generate.await_args_list[0].kwargs["message"]
     assert "https://example.org" in Path(detail.artifacts[0]).read_text(encoding="utf-8")
+
+
+def test_retrieved_references_do_not_verify_training_claims():
+    from nova.learning.schemas import EvidenceReference, SourceType, VerificationState
+    from nova.training.candidate_collector import CandidateCollector
+    from nova.training.quality_gate import QualityGate, QualityRejectionCode
+
+    reference = EvidenceReference(source_type=SourceType.EXTERNAL_SOURCE, snippet="Saturn has rings.")
+    sample = CandidateCollector().collect_research_summary(
+        query="Describe the rings of Saturn", summary="A generated draft that still needs review.",
+        evidence_refs=[reference], source_id="test",
+    )
+    assert sample.verification_state == VerificationState.UNKNOWN
+    assert sample.confidence == 0
+    verdict = QualityGate().evaluate(sample)
+    assert not verdict.passed
+    assert QualityRejectionCode.UNSUPPORTED_CLAIM in verdict.rejection_reasons

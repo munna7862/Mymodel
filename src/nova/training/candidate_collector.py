@@ -290,8 +290,9 @@ class CandidateCollector:
             is_synthetic=False,
             provenance=provenance,
             evidence=evidence_refs,
-            verification_state=VerificationState.VERIFIED,
-            confidence=0.95,
+            # Retrieving references does not verify the generated claims.
+            verification_state=VerificationState.UNKNOWN,
+            confidence=0.0,
             metadata=metadata or {},
         )
 
