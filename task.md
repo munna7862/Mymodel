@@ -132,3 +132,9 @@
 - [Quality] Fixed expectations that awarded high confidence to unsupported mock output. Unverified research samples now fail the default training gate.
 - [QA] Clean Python 3.12 install and mock startup passed. The non-hardware suite recorded 619 passes, 8 hardware exclusions and 4 warnings. All nine original regression checks passed independently.
 - [Release] [PR #36](https://github.com/munna7862/Mymodel/pull/36) is open for review. Live GPU and Ollama validation remain outstanding.
+
+## Sprint Review Comments & Refinement Loop
+
+- [Engineering review] -> [Development]: Align CLI tool roots with snapshots, surface incomplete recovery and reject unusable SQLite backups. Test consecutive backups and failed baseline reads.
+- [Engineering review] -> [Development]: Isolate mission state and event history between app instances and preserve explicit model tags.
+- [Engineering review] -> [Development]: Search full indexed chunks before truncating excerpts and cover short technical terms.
