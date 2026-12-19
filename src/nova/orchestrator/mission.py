@@ -117,6 +117,7 @@ def verified_memories(result: MissionResult) -> list[MemoryItemCreate]:
             source_type="verified_research", source_id=result.mission_id,
             provenance={
                 "state": claim.state.value, "query": result.goal,
+                "lineage": CandidateCollector.research_lineage(result.mission_id, result.goal, claim.text),
                 "evidence": [ref.model_dump(mode="json") for ref in report.references(claim)],
             },
         )

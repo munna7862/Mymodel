@@ -256,12 +256,18 @@ class CandidateCollector:
             metadata=metadata or {},
         )
 
+    @classmethod
+    def research_lineage(cls, source_id: str, query: str, target: str) -> str:
+        return cls._generate_lineage_hash(source_id, f"{query.strip()}::{target}", "researcher")
+
     def verified_research(self, item: MemoryItem | MemoryItemCreate) -> CandidateSample | None:
         """Build an eligible candidate from an active research conclusion with current support."""
         if (item.source_type != "verified_research" or item.is_simulation or not item.source_id
                 or item.status != MemoryStatus.ACTIVE or item.provenance.get("state") != VerificationState.VERIFIED):
             return None
         try:
+            if not isinstance(item.provenance["query"], str):
+                return None
             evidence = [EvidenceReference.model_validate(ref) for ref in item.provenance["evidence"]]
             if not supported_target(item.content, evidence):
                 return None
@@ -271,7 +277,8 @@ class CandidateCollector:
             )
         except (ValueError, TypeError, KeyError):
             return None
-        if sample.target_text != item.content:
+        if (sample.target_text != item.content
+                or item.provenance.get("lineage") != sample.provenance.lineage_hash):
             return None
         return sample.model_copy(update={
             "verification_state": VerificationState.VERIFIED, "confidence": item.confidence,
@@ -294,7 +301,7 @@ class CandidateCollector:
         if not cleaned_target:
             raise ValueError("Research summary is empty after stripping raw CoT.")
 
-        lineage_hash = self._generate_lineage_hash(source_id, f"{query}::{cleaned_target}", actor)
+        lineage_hash = self._generate_lineage_hash(source_id, f"{query.strip()}::{cleaned_target}", actor)
         provenance = ProvenanceRecord(
             source_type=EligibleSource.RESEARCH_SUMMARY,
             source_id=source_id,

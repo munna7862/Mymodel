@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nova.learning.research import supported_target
 from nova.learning.schemas import VerificationState
-from nova.training.candidate_collector import CandidateSample, EligibleSource
+from nova.training.candidate_collector import CandidateCollector, CandidateSample, EligibleSource
 
 
 class QualityRejectionCode(str, Enum):
@@ -234,7 +234,21 @@ class QualityGate:
 
         # 4. Factuality & Verification Policy Gate
         if EligibleSource.RESEARCH_SUMMARY in (sample.source_type, sample.provenance.source_type):
+            # Redaction would disconnect the target from its evidence. Reject the entire
+            # research candidate when private content could survive in a reference.
+            citations = "\n".join(f"{ref.uri}\n{ref.snippet}\n{ref.metadata.get('chunk_id', '')}"
+                                  for ref in sample.evidence)
+            if pii or self.detect_pii(citations):
+                rejection_reasons.append(QualityRejectionCode.PII_DETECTED)
+                rejection_details.append("Research contains personal data.")
+            if secrets or self.detect_secrets(citations) or "<|" in full_text:
+                rejection_reasons.append(QualityRejectionCode.SECRET_DETECTED)
+                rejection_details.append("Research contains sensitive data or control tokens.")
+            lineage = CandidateCollector.research_lineage(
+                sample.provenance.source_id, sample.input_text, sample.target_text,
+            )
             if (sample.verification_state != VerificationState.VERIFIED or sample.is_synthetic
+                    or sample.provenance.lineage_hash != lineage or sample.provenance.actor != "researcher"
                     or sample.provenance.is_simulation or sample.source_type != sample.provenance.source_type
                     or not supported_target(sample.target_text, sample.evidence)):
                 rejection_reasons.append(QualityRejectionCode.UNSUPPORTED_CLAIM)
