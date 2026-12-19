@@ -116,3 +116,12 @@
 - [x] 100% test pass rate across unit and integration suites without regressions (608 passed, 0 failed).
 - [x] Quadruple-review sign-offs completed (SDET Quality Gate, Dev Tech Review, Security Audit, PO Acceptance).
 - [x] Feature branch pushed to remote with formal PR #33 opened on GitHub.
+
+## Sprint 28 — Reliability
+
+[Plan and test catalog](planning/sprints/sprint_28_plan.md) · [Review](docs/reviews/nova-review-0d70ed6.md)
+
+- [ ] Verify clean installation and mock startup.
+- [ ] Protect workspace and SQLite recovery.
+- [ ] Correct mission status, provider selection and evidence reporting.
+- [ ] Replace dashboard sample state and run non-hardware checks.
