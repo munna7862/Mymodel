@@ -563,21 +563,24 @@ async def run_web_command(args: argparse.Namespace) -> int:
         elif provider_choice == "mock":
             manager = SearchEngineManager(providers=[MockSearchProvider()])
         else:
-            manager = SearchEngineManager(
-                providers=[DuckDuckGoSearchProvider()],
-                default_fallback=MockSearchProvider(),
-            )
+            manager = SearchEngineManager()
 
         if not as_json:
             print(f"\n[NOVA WEB SEARCH] Searching for: '{query_str}' (Provider: {provider_choice})...")
 
         # Step 1: Execute search
-        search_results = await manager.search(query=query_str, max_results=max_sources)
+        from nova.search.providers import SearchProviderError
+
+        try:
+            search_results = await manager.search(query=query_str, max_results=max_sources)
+        except SearchProviderError:
+            print("Search provider unavailable. No substitute results were used.", file=sys.stderr)
+            return 1
 
         # Step 2: Crawl citations if depth > 0 and not no_crawl
         documents_for_synth: List[Dict[str, Any]] = []
 
-        if depth > 0 and not no_crawl and search_results:
+        if depth > 0 and not no_crawl and search_results and provider_choice != "mock":
             if not as_json:
                 print(f"[NOVA WEB SEARCH] Crawling citation graphs (depth={depth}, max_pages={max_sources})...")
 
