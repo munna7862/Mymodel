@@ -96,6 +96,15 @@ export class MissionControlManager {
       if (!res.ok) return;
       const data = await res.json();
 
+      if (missionId !== this.activeMissionId) return;
+      const report = document.getElementById("mission-report");
+      if (report) {
+        report.textContent = [
+          data.summary,
+          ...(data.sources || []).map((url, i) => `[${i + 1}] ${url}`),
+          ...(data.artifacts || []),
+        ].filter(Boolean).join("\n");
+      }
       const titleEl = document.getElementById("active-mission-title");
       const statusEl = document.getElementById("active-mission-status");
       const idEl = document.getElementById("active-mission-id");
@@ -121,19 +130,25 @@ export class MissionControlManager {
             <div style="font-size: 0.8rem; color: var(--text-secondary); display: flex; gap: 0.5rem;">
               <span>Tool: <strong style="color: #38bdf8;">${step.tool_name}</strong></span>
             </div>
-            ${step.output ? `<div style="font-size: 0.75rem; background: rgba(0,0,0,0.3); padding: 0.4rem; border-radius: 4px; font-family: var(--font-mono); color: var(--text-muted);">${step.output}</div>` : ""}
           `;
+          if (step.output) {
+            const output = document.createElement("div");
+            output.textContent = step.output;
+            output.style.whiteSpace = "pre-wrap";
+            card.appendChild(output);
+          }
           dagList.appendChild(card);
         });
       }
 
-      if (data.status === "COMPLETED" || data.status === "STOPPED" || data.status === "FAILED") {
+      const stopButton = document.getElementById("btn-stop-mission");
+      if (stopButton) stopButton.style.display = data.status === "RUNNING" ? "inline-flex" : "none";
+      if (data.status === "PLANNED" || data.status === "COMPLETED" || data.status === "STOPPED" || data.status === "FAILED") {
         if (this.pollInterval) {
           clearInterval(this.pollInterval);
           this.pollInterval = null;
+          this.fetchRecentMissions();
         }
-        const btnStop = document.getElementById("btn-stop-mission");
-        if (btnStop) btnStop.style.display = "none";
       }
     } catch (err) {
       console.warn("[MissionControl] Failed to fetch details:", err);
@@ -160,11 +175,13 @@ export class MissionControlManager {
             <span style="font-weight: 600; color: #38bdf8;">${m.mission_id}</span>
             <span class="step-status-pill ${m.status}">${m.status}</span>
           </div>
-          <div style="color: var(--text-muted); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${m.goal}</div>
+          <div style="color: var(--text-muted); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></div>
         `;
+        item.lastElementChild.textContent = m.goal;
         item.addEventListener("click", () => {
           this.activeMissionId = m.mission_id;
           this.fetchMissionDetails(m.mission_id);
+          this.startPollingMission(m.mission_id);
         });
         listEl.appendChild(item);
       });

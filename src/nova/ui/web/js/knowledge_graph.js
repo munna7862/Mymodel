@@ -63,7 +63,7 @@ export class CognitiveKnowledgeGraph {
         id: n.id,
         label: n.label || n.id,
         entity_type: n.entity_type || "concept",
-        confidence: n.confidence ?? 1.0,
+        confidence: n.confidence,
         attributes: n.attributes || {},
         x: prev ? prev.x : Math.cos(angle) * radius,
         y: prev ? prev.y : Math.sin(angle) * radius,
@@ -218,12 +218,14 @@ export class CognitiveKnowledgeGraph {
     modal.style.display = "block";
     document.getElementById("inspector-node-label").textContent = node.label;
     document.getElementById("inspector-node-type").textContent = node.entity_type;
-    document.getElementById("inspector-node-confidence").textContent = `${Math.round(node.confidence * 100)}%`;
+    document.getElementById("inspector-node-confidence").textContent = node.confidence == null ? "Unknown" : `${Math.round(node.confidence * 100)}%`;
     document.getElementById("inspector-node-id").textContent = node.id;
 
     const attrsDiv = document.getElementById("inspector-node-attrs");
     if (attrsDiv) {
-      attrsDiv.innerHTML = `<pre>${JSON.stringify(node.attributes, null, 2)}</pre>`;
+      const pre = document.createElement("pre");
+      pre.textContent = JSON.stringify(node.attributes, null, 2);
+      attrsDiv.replaceChildren(pre);
     }
   }
 

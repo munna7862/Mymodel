@@ -65,9 +65,9 @@ async def test_end_to_end_research_mission_pipeline(tmp_path: Path) -> None:
 
     assert result.status == MissionStatus.COMPLETED
     assert result.steps_completed == 3
-    assert result.confidence_score > 0.8
+    assert result.confidence_score == 0.0  # No verified evidence
     assert "quantum" in result.synthesis_report.lower()
-    assert result.training_samples_created >= 1
+    assert result.training_samples_created == 0
 
     # Verify event stream captured all stages
     event_types = [e.event_type for e in events_captured]

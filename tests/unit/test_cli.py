@@ -1,6 +1,8 @@
 """Unit tests for Project NOVA CLI."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 import pytest
@@ -23,7 +25,8 @@ def test_cli_status_command() -> None:
 
 def test_cli_backup_lifecycle(tmp_path: Path) -> None:
     db_path = tmp_path / "test.db"
-    db_path.write_text("sqlite format 3 dummy", encoding="utf-8")
+    with closing(sqlite3.connect(db_path)) as db:
+        db.execute("CREATE TABLE notes (body TEXT)")
     backup_dir = tmp_path / "backups"
 
     # Create backup

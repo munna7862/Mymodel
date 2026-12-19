@@ -233,7 +233,13 @@ class QualityGate:
 
         # 4. Factuality & Verification Policy Gate
         if self.strict_factuality:
-            if sample.verification_state == VerificationState.CONTRADICTED:
+            if (
+                sample.source_type == EligibleSource.RESEARCH_SUMMARY
+                and sample.verification_state == VerificationState.UNKNOWN
+            ):
+                rejection_reasons.append(QualityRejectionCode.UNSUPPORTED_CLAIM)
+                rejection_details.append("Research summary requires verification before training.")
+            elif sample.verification_state == VerificationState.CONTRADICTED:
                 rejection_reasons.append(QualityRejectionCode.CONTRADICTED_CLAIM)
                 rejection_details.append("Candidate sample is marked CONTRADICTED by verifier.")
             elif (

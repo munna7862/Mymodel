@@ -116,3 +116,29 @@
 - [x] 100% test pass rate across unit and integration suites without regressions (608 passed, 0 failed).
 - [x] Quadruple-review sign-offs completed (SDET Quality Gate, Dev Tech Review, Security Audit, PO Acceptance).
 - [x] Feature branch pushed to remote with formal PR #33 opened on GitHub.
+
+## Sprint 28 — Reliability
+
+[Plan and test catalog](planning/sprints/sprint_28_plan.md) · [Review](docs/reviews/nova-review-0d70ed6.md)
+
+- [x] Verify clean installation and mock startup.
+- [x] Protect workspace and SQLite recovery.
+- [x] Correct mission status, provider selection and evidence reporting.
+- [x] Replace dashboard sample state and run non-hardware checks.
+
+### Sprint review comments and refinement loop
+
+- [Engineering] Recovery tests reproduced deletion of unchanged files and loss of the live path on a failed rename. The new checks pass with shared scan scope and staged replacement.
+- [Quality] Fixed expectations that awarded high confidence to unsupported mock output. Unverified research samples now fail the default training gate.
+- [QA] Clean Python 3.12 install and mock startup passed. The non-hardware suite recorded 619 passes, 8 hardware exclusions and 4 warnings. All nine original regression checks passed independently.
+- [Release] [PR #36](https://github.com/munna7862/Mymodel/pull/36) is open for review. Live GPU and Ollama validation remain outstanding.
+
+## Sprint Review Comments & Refinement Loop
+
+- [Engineering review] -> [Development]: Align CLI tool roots with snapshots, surface incomplete recovery and reject unusable SQLite backups. Test consecutive backups and failed baseline reads.
+- [Engineering review] -> [Development]: Isolate mission state and event history between app instances and preserve explicit model tags.
+- [Engineering review] -> [Development]: Search full indexed chunks before truncating excerpts and cover short technical terms.
+
+### Follow-up verification
+
+All nine additional cases failed on the original PR head and passed after the fixes. The dashboard integration test now checks the terminal WebSocket event, mock label and saved report. The full local suite recorded 628 passes, 8 hardware exclusions and 4 deprecation warnings. See [the follow-up tests](tests/integration/test_pr36_boundaries.py).

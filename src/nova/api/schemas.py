@@ -70,6 +70,7 @@ class StatusResponse(BaseModel):
     agent_name: str = Field(..., description="Configured agent name.")
     agent_version: str = Field(..., description="Configured agent version.")
     uptime_seconds: float = Field(..., ge=0.0, description="Server uptime in seconds.")
+    active_provider: str
     active_model: str = Field(..., description="Configured default model name.")
     is_ready: bool = Field(default=True, description="Whether agent is ready for inference requests.")
 
@@ -107,7 +108,7 @@ class KnowledgeGraphNode(BaseModel):
     id: str = Field(..., description="Unique entity identifier.")
     label: str = Field(..., description="Display label or entity name.")
     entity_type: str = Field(default="concept", description="Entity category (e.g. concept, person, tool, memory, hypothesis).")
-    confidence: float = Field(default=1.0, ge=0.0, le=1.0, description="Epistemic confidence score.")
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     valid_from: Optional[str] = Field(default=None, description="ISO timestamp for temporal validity start.")
     valid_until: Optional[str] = Field(default=None, description="ISO timestamp for temporal validity end (or None if current).")
     provenance: Optional[str] = Field(default=None, description="Source or memory provenance reference.")
@@ -147,10 +148,10 @@ class HardwareTelemetryResponse(BaseModel):
 
     gpu_available: bool = Field(..., description="Whether NVIDIA CUDA GPU is detected and available.")
     device_name: str = Field(..., description="Hardware accelerator or processor name.")
-    vram_allocated_mb: float = Field(..., ge=0.0, description="Allocated VRAM in megabytes.")
-    vram_reserved_mb: float = Field(..., ge=0.0, description="Reserved VRAM in megabytes.")
-    vram_total_mb: float = Field(..., ge=0.0, description="Total available VRAM in megabytes.")
-    vram_utilization_pct: float = Field(..., ge=0.0, le=100.0, description="Percentage of VRAM in active use.")
+    vram_allocated_mb: Optional[float] = Field(None, ge=0.0, description="Allocated VRAM in megabytes.")
+    vram_reserved_mb: Optional[float] = Field(None, ge=0.0, description="Reserved VRAM in megabytes.")
+    vram_total_mb: Optional[float] = Field(None, ge=0.0, description="Total available VRAM in megabytes.")
+    vram_utilization_pct: Optional[float] = Field(None, ge=0.0, le=100.0, description="Percentage of VRAM in active use.")
     gpu_temperature_c: Optional[float] = Field(default=None, description="GPU die temperature in Celsius.")
     ram_used_gb: float = Field(..., ge=0.0, description="System RAM used in gigabytes.")
     ram_total_gb: float = Field(..., ge=0.0, description="Total system RAM in gigabytes.")
@@ -164,17 +165,18 @@ class TrainingMetricPoint(BaseModel):
 
     step: int = Field(..., ge=0, description="Global training step number.")
     loss: float = Field(..., ge=0.0, description="Cross-entropy / DPO training loss value.")
-    learning_rate: float = Field(..., ge=0.0, description="Learning rate at this step.")
+    learning_rate: Optional[float] = Field(None, ge=0.0, description="Learning rate at this step.")
     validation_perplexity: Optional[float] = Field(default=None, description="Validation perplexity score if evaluated.")
     epoch: Optional[float] = Field(default=None, description="Current epoch progress.")
-    timestamp: float = Field(..., description="Timestamp of metric capture.")
+    timestamp: Optional[float] = None
 
 
 class TrainingMetricsResponse(BaseModel):
     """Payload for GET /api/v1/training/metrics."""
 
-    run_id: str = Field(..., description="Training run identifier.")
-    model_name: str = Field(..., description="Target model name being trained.")
+    simulated: bool = False
+    run_id: Optional[str] = None
+    model_name: Optional[str] = None
     status: str = Field(..., description="Status of training run (e.g. 'idle', 'running', 'completed').")
     total_steps: int = Field(..., ge=0, description="Target total training steps.")
     current_step: int = Field(..., ge=0, description="Current global step.")
@@ -202,7 +204,7 @@ class MissionSummaryResponse(BaseModel):
 
     mission_id: str = Field(..., description="Unique mission ID.")
     goal: str = Field(..., description="Target goal description.")
-    status: str = Field(..., description="Mission lifecycle status (QUEUED, RUNNING, COMPLETED, FAILED, STOPPED).")
+    status: str = Field(..., description="Mission lifecycle status (PLANNED, RUNNING, COMPLETED, FAILED, STOPPED).")
     created_at: float = Field(..., description="Creation timestamp.")
     completed_at: Optional[float] = Field(default=None, description="Completion timestamp.")
     total_steps: int = Field(default=0, ge=0, description="Total planned DAG steps.")
@@ -218,6 +220,7 @@ class MissionDetailResponse(BaseModel):
     created_at: float = Field(..., description="Creation timestamp.")
     completed_at: Optional[float] = Field(default=None, description="Completion timestamp.")
     steps: List[Dict[str, Any]] = Field(default_factory=list, description="Step-by-step DAG execution details.")
+    sources: List[str] = Field(default_factory=list)
     artifacts: List[str] = Field(default_factory=list, description="Generated file paths and reports.")
     summary: Optional[str] = Field(default=None, description="Final synthesised research summary.")
 

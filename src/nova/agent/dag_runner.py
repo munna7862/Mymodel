@@ -17,7 +17,7 @@ from nova.agent.circuit_breaker import (
 )
 from nova.agent.react_planner import ReActPlanner
 from nova.agent.schemas import PlanDAG, PlanStep, ReActPlanResult, StepStatus
-from nova.agent.snapshot_manager import WorkspaceSnapshotManager
+from nova.agent.snapshot_manager import SecurityViolationError, WorkspaceSnapshotManager
 from nova.tools.policy import ToolPolicyEngine
 from nova.tools.registry import ToolRegistry
 
@@ -200,15 +200,13 @@ class ToolDAGRunner:
         rollback_occurred = False
         replan_count = 0
 
-        # 1. Capture pre-execution workspace snapshot
-        if self.snapshot_manager is not None:
-            snapshot_id = self.snapshot_manager.capture_snapshot()
-
         completed_outputs: Dict[str, Any] = {}
         executed_steps = 0
         failed_steps = 0
 
         try:
+            if self.snapshot_manager is not None:
+                snapshot_id = self.snapshot_manager.capture_snapshot()
             while True:
                 # Compute layers for remaining uncompleted steps
                 layers = active_plan.topological_sort()
@@ -319,21 +317,34 @@ class ToolDAGRunner:
             duration_ms = (time.perf_counter() - start_time) * 1000.0
             logger.error("DAG execution failed: %s", e)
 
-            # Atomic Rollback
+            recovery_error = ""
+            if self.snapshot_manager is not None and snapshot_id is None:
+                recovery_error = " Snapshot unavailable. No tools were run."
+            failed_paths: list[str] = []
             diffs_before_rollback = {}
             if self.snapshot_manager is not None and snapshot_id is not None:
-                diffs_before_rollback = self.snapshot_manager.get_diffs(snapshot_id)
-                if self.enable_rollback_on_failure:
-                    self.snapshot_manager.rollback(snapshot_id)
-                    rollback_occurred = True
+                try:
+                    diffs_before_rollback = self.snapshot_manager.get_diffs(snapshot_id)
+                    if self.enable_rollback_on_failure:
+                        report = self.snapshot_manager.rollback(snapshot_id)
+                        rollback_occurred = report["status"] == "rolled_back"
+                        if not rollback_occurred:
+                            failed_paths = report["failed"]
+                            recovery_error = " Rollback incomplete. Check the audit log."
+                except (OSError, SecurityViolationError):
+                    logger.exception("Unable to safely compare or restore the workspace")
+                    recovery_error = " Workspace recovery failed. Check the audit log."
 
                 self.snapshot_manager.log_audit_entry(
                     goal=plan.goal,
                     plan_id=plan.plan_id,
                     status="failed_rolled_back" if rollback_occurred else "failed",
                     diffs=diffs_before_rollback,
-                    error=str(e),
-                    details={"executed_steps": executed_steps, "failed_steps": failed_steps},
+                    error=str(e) + recovery_error,
+                    details={
+                        "executed_steps": executed_steps, "failed_steps": failed_steps,
+                        "unrestored_files": failed_paths,
+                    },
                 )
 
             return ReActPlanResult(
@@ -343,7 +354,7 @@ class ToolDAGRunner:
                 executed_steps=executed_steps,
                 failed_steps=failed_steps,
                 duration_ms=duration_ms,
-                final_synthesis=f"Execution failed: {e}",
+                final_synthesis=f"Execution failed: {e}{recovery_error}",
                 snapshots_taken=1 if snapshot_id else 0,
                 rollback_occurred=rollback_occurred,
                 audit_log_path=str(self.snapshot_manager.audit_log_path) if self.snapshot_manager else None,

@@ -1,5 +1,8 @@
 """Integration test verifying end-to-end Dashboard REST and WebSocket flows."""
 
+from collections.abc import Iterator
+from pathlib import Path
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -8,10 +11,12 @@ from nova.model.mock import MockProvider
 
 
 @pytest.fixture
-def client() -> TestClient:
+def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
     """Provide TestClient for full integration verification."""
     app = create_app(provider=MockProvider(model_name="mock-dolphin-3b"))
-    return TestClient(app)
+    monkeypatch.chdir(tmp_path)
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 def test_dashboard_full_integration_flow(client: TestClient) -> None:
@@ -25,7 +30,7 @@ def test_dashboard_full_integration_flow(client: TestClient) -> None:
     graph_resp = client.get("/api/v1/graph")
     assert graph_resp.status_code == 200
     graph_data = graph_resp.json()
-    assert len(graph_data["nodes"]) >= 1
+    assert graph_data["nodes"] == []  # No seeded architecture diagram
 
     # 3. Fetch Hardware Telemetry
     telemetry_resp = client.get("/api/v1/telemetry/hardware")
@@ -45,7 +50,23 @@ def test_dashboard_full_integration_flow(client: TestClient) -> None:
         assert mission_resp.status_code == 202
         mission_id = mission_resp.json()["mission_id"]
 
-        # 6. Check mission detail
+        # Confirm that HTTP and WebSocket traffic share the same app state.
+        for _ in range(8):
+            frame = ws.receive_json()
+            assert frame["type"] == "live_event"
+            event = frame["event"]
+            assert event["metadata"]["mission_id"] == mission_id
+            if event["title"] == "Mission COMPLETED":
+                break
+        else:
+            pytest.fail("No completion event for the launched mission")
+
         detail_resp = client.get(f"/api/v1/missions/{mission_id}")
         assert detail_resp.status_code == 200
+        detail = detail_resp.json()
+        assert detail["status"] == "COMPLETED"
+        assert len(detail["steps"]) == 2
+        assert "mock provider" in detail["summary"]
+        report = Path(detail["artifacts"][0])
+        assert "mock provider" in report.read_text(encoding="utf-8")
         assert detail_resp.json()["mission_id"] == mission_id

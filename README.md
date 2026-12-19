@@ -6,7 +6,7 @@ Python package: `nova` **2.0.0**. Private repository.
 
 ## Status
 
-Phases 0-19 are implemented (27 sprints). The latest work is the Phase 19 web dashboard and fixes to chat streaming and mission execution.
+Sprint 28 addresses the [engineering review](docs/reviews/nova-review-0d70ed6.md) with installation, recovery, mission execution and dashboard fixes.
 
 Be aware of what is real and what is simulated today:
 
@@ -35,7 +35,7 @@ Be aware of what is real and what is simulated today:
 ## Quick start
 
 ```powershell
-uv sync
+uv sync --locked
 ollama pull nchapman/dolphin3.0-qwen2.5:3b
 
 uv run nova status
@@ -44,7 +44,16 @@ uv run nova dashboard            # http://127.0.0.1:8000, opens the browser
 uv run nova serve                # API only; Swagger at /docs, WebSockets at /api/v1/ws/chat and /api/v1/ws/telemetry
 ```
 
-Most commands take `--provider ollama|mock|auto`. Use `--provider mock` to run without Ollama.
+Most commands take `--provider ollama|mock|auto`. Use `--provider mock` to run without Ollama. Both `serve` and `dashboard` accept `--model` and `--ollama-url`. Check `GET /api/v1/status` for the active provider and model. Select `--provider ollama` to require a reachable daemon. NOVA passes the exact model tag to Ollama. Choose an installed tag instead of relying on a similarly named model.
+
+## Mission behavior and recovery
+
+- `nova mission` and the dashboard retrieve up to three matching excerpts from the 500 most recent completed chunks in `data/memory/nova_memory.db`. Use `nova web ingest` to populate the index. Missions can generate an explicitly unverified draft without matches. Retrieval alone does not establish claim accuracy.
+- `POST /api/v1/missions` accepts `max_steps` and `dry_run`. Preview requests return `PLANNED` without starting execution. The API rejects `interactive` with HTTP 422. Use `nova plan --interactive` for an interactive tool plan. The synthesis call follows the requested steps.
+- Each app instance keeps its own mission status and live event history in memory. Mock-provider reports are labeled as simulations. A completed dashboard mission lists its saved Markdown report in `data/missions`. The report includes retrieved source URLs. Review those sources before relying on a draft.
+- The dashboard graph uses the default memory database. The training chart reads the newest saved simulation under `models/candidates` or `models/dpo_adapter`. Missing measurements appear as unavailable.
+- Use `nova backup create` with an existing SQLite database. Each successful run creates a distinct, integrity-checked snapshot. Stop all database users before restoring a backup. Restore refuses pending SQLite journal files. Reopen and close SQLite cleanly to handle recovery or checkpointing. Keep an independent backup and never manually discard journals.
+- Run `nova plan --workspace-dir <directory>` with an existing directory. The file tools, shell working directory, audit log and rollback snapshot all use that directory. Workspace snapshots require a readable baseline and reject redirected paths. Avoid concurrent edits while a rollback-enabled plan is running.
 
 ## CLI
 
@@ -52,7 +61,7 @@ Most commands take `--provider ollama|mock|auto`. Use `--provider mock` to run w
 | --- | --- |
 | `nova status` | System status and telemetry |
 | `nova chat` | Interactive terminal session |
-| `nova mission "<topic>"` | Autonomous research mission |
+| `nova mission "<topic>"` | Offline research draft with local sources |
 | `nova serve` / `nova dashboard` (`nova ui`) | API server / web dashboard |
 | `nova backup create\|list\|restore` | SQLite memory backups |
 | `nova web ingest\|list\|search\|train` | Web ingestion, search and Q&A dataset synthesis |
@@ -69,7 +78,7 @@ uv run pytest                          # unit and integration tests
 uv run pytest -m "not hardware"        # skip tests that need the GPU and a running Ollama
 ```
 
-Markers: `hardware` (live GPU and Ollama), `integration` (local daemon or network). There is no CI workflow; tests run locally.
+Markers: `hardware` (live GPU and Ollama), `integration` (local daemon or network). The Windows CI workflow uses Python 3.12, checks locked installation and mock startup, then runs the non-hardware suite.
 
 ## Project structure
 

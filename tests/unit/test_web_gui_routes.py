@@ -1,6 +1,13 @@
 """Unit tests for Web GUI Dashboard REST API endpoints."""
 
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from unittest.mock import patch
+
 import pytest
+from nova.memory.models import RelationEdgeCreate
+from nova.scheduler.resource_manager import HardwareSnapshot
 from starlette.testclient import TestClient
 
 from nova.api.app import create_app
@@ -8,10 +15,17 @@ from nova.model.mock import MockProvider
 
 
 @pytest.fixture
-def client() -> TestClient:
+def client(tmp_path: Path, monkeypatch) -> Iterator[TestClient]:
     """Provide a TestClient instance bound to a fresh FastAPI test app."""
     app = create_app(provider=MockProvider(model_name="mock-dolphin-3b"))
-    return TestClient(app)
+    monkeypatch.chdir(tmp_path)
+    with TestClient(app) as test_client:
+        assert test_client.get("/api/v1/graph").json()["nodes"] == []
+        test_client.portal.call(
+            app.state.graph_store.add_relation,
+            RelationEdgeCreate(subject="ReAct", predicate="uses", object="Planner"),
+        )
+        yield test_client
 
 
 def test_get_knowledge_graph(client: TestClient) -> None:
@@ -43,11 +57,12 @@ def test_search_knowledge_graph(client: TestClient) -> None:
 
 def test_get_knowledge_graph_node_success(client: TestClient) -> None:
     """TC-27.3.03: Verify GET /api/v1/graph/node/{id} returns node details."""
-    resp = client.get("/api/v1/graph/node/nova_core")
+    entity = client.get("/api/v1/graph/search?query=react").json()["nodes"][0]
+    resp = client.get("/api/v1/graph/node/" + entity["id"])
     assert resp.status_code == 200
     node = resp.json()
-    assert node["id"] == "nova_core"
-    assert node["entity_type"] == "agent"
+    assert node == entity
+    assert node["label"] == "ReAct"
 
 
 def test_get_knowledge_graph_node_not_found(client: TestClient) -> None:
@@ -75,10 +90,21 @@ def test_get_hardware_telemetry(client: TestClient) -> None:
 
 def test_get_training_metrics(client: TestClient) -> None:
     """TC-27.4.02: Verify GET /api/v1/training/metrics returns loss curve points."""
+    idle = client.get("/api/v1/training/metrics").json()
+    assert idle["status"] == "idle"
+    assert idle["metrics"] == []
+    run = Path("models/candidates/example/training_run_manifest.json")
+    run.parent.mkdir(parents=True)
+    run.write_text(json.dumps({
+        "run_id": "example", "base_model_name_or_path": "test-model", "status": "COMPLETED",
+        "loss_history": [{"step": 7, "loss": 1.25, "learning_rate": 0.001}],
+    }))
     resp = client.get("/api/v1/training/metrics")
     assert resp.status_code == 200
     data = resp.json()
-    assert "run_id" in data
+    assert data["run_id"] == "example"
+    assert data["simulated"] is True
+    assert data["current_step"] == 7
     assert "model_name" in data
     assert "metrics" in data
     assert len(data["metrics"]) > 0
@@ -90,6 +116,8 @@ def test_get_training_metrics(client: TestClient) -> None:
 
 def test_mission_lifecycle_flow(client: TestClient) -> None:
     """TC-27.4.03 - TC-27.4.05: Verify mission launch, list, detail, and stop."""
+    # Keep the provider call pending until the stop request arrives.
+    client.app.state.agent.provider.simulated_latency_s = 30
     # 1. Launch Mission
     launch_resp = client.post(
         "/api/v1/missions",
@@ -139,3 +167,22 @@ def test_mission_not_found_error(client: TestClient) -> None:
     resp = client.get("/api/v1/missions/invalid_mis_999")
     assert resp.status_code == 404
     assert resp.json()["success"] is False
+
+def test_unavailable_sensor(client: TestClient):
+    reading = HardwareSnapshot(gpu_available=True, gpu_vram_total_gb=6, gpu_vram_free_gb=4)
+    with patch("nova.api.routes.HardwareTelemetryCollector.collect", return_value=reading):
+        data = client.get("/api/v1/telemetry/hardware").json()
+    assert data["gpu_temperature_c"] is None
+    assert data["vram_allocated_mb"] == 2048
+
+
+def test_dpo_history_and_partial_file(client: TestClient):
+    run = Path("models/dpo_adapter/test/training_metrics.json")
+    run.parent.mkdir(parents=True)
+    run.write_text("[")
+    assert client.get("/api/v1/training/metrics").json()["status"] == "unavailable"
+    run.with_name("adapter_config.json").write_text('{"candidate_id":"test","base_model":"base"}')
+    run.write_text('[{"step":4,"epoch":1,"loss":0.5}]')
+    data = client.get("/api/v1/training/metrics").json()
+    assert data["simulated"]
+    assert data["metrics"][0]["learning_rate"] is None

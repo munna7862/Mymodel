@@ -11,10 +11,11 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from nova.agent.orchestrator import NovaAgent
-from nova.api.routes import router
+from nova.api.routes import router, shutdown_missions
 from nova.api.schemas import APIErrorResponse, ErrorDetail
-from nova.api.websocket import ws_router
+from nova.api.websocket import LiveBroadcastHub, live_hub, ws_router
 from nova.identity.manager import IdentityManager
+from nova.memory.knowledge_graph import KnowledgeGraphStore
 from nova.model.exceptions import ModelProviderError
 from nova.model.mock import MockProvider
 from nova.model.provider import ModelProvider
@@ -24,11 +25,16 @@ from nova.model.provider import ModelProvider
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and clean resource shutdown."""
     app.state.start_time = time.time()
-    yield
-    # Cleanup resources on shutdown
-    agent: Optional[NovaAgent] = getattr(app.state, "agent", None)
-    if agent is not None:
-        await agent.close()
+    try:
+        yield
+    finally:
+        agent: Optional[NovaAgent] = getattr(app.state, "agent", None)
+        try:
+            if agent is not None:
+                await shutdown_missions(app.state.missions)
+                await agent.close()
+        finally:
+            await app.state.graph_store.close()
 
 
 def create_app(
@@ -42,6 +48,12 @@ def create_app(
         version="1.0.0",
         description="Asynchronous conversational API and WebSocket streaming interface for Project NOVA.",
         lifespan=lifespan,
+    )
+
+    app.state.missions = {}
+    app.state.live_hub = LiveBroadcastHub()
+    app.state.graph_store = KnowledgeGraphStore(
+        db_url="sqlite+aiosqlite:///data/memory/nova_memory.db"
     )
 
     # Initialize agent on app state
@@ -202,4 +214,5 @@ def create_app(
 
 # Default app instance
 app = create_app()
+app.state.live_hub = live_hub
 
