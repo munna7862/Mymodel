@@ -112,6 +112,6 @@ async def test_end_to_end_research_mission_react_integration(
 
     # Assert
     assert mission_res.status == MissionStatus.COMPLETED
-    assert mission_res.confidence_score > 0.9
+    assert mission_res.confidence_score == 0.0  # Execution alone cannot verify claims
     assert mission_res.steps_completed >= 1
     assert "ReAct" in mission_res.synthesis_report

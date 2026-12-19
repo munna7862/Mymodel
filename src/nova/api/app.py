@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from nova.agent.orchestrator import NovaAgent
-from nova.api.routes import router
+from nova.api.routes import router, shutdown_missions
 from nova.api.schemas import APIErrorResponse, ErrorDetail
 from nova.api.websocket import ws_router
 from nova.identity.manager import IdentityManager
@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Cleanup resources on shutdown
     agent: Optional[NovaAgent] = getattr(app.state, "agent", None)
     if agent is not None:
+        await shutdown_missions(agent)
         await agent.close()
 
 

@@ -11,7 +11,8 @@ from nova.model.mock import MockProvider
 def client() -> TestClient:
     """Provide a TestClient instance bound to a fresh FastAPI test app."""
     app = create_app(provider=MockProvider(model_name="mock-dolphin-3b"))
-    return TestClient(app)
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 def test_get_knowledge_graph(client: TestClient) -> None:
@@ -90,6 +91,8 @@ def test_get_training_metrics(client: TestClient) -> None:
 
 def test_mission_lifecycle_flow(client: TestClient) -> None:
     """TC-27.4.03 - TC-27.4.05: Verify mission launch, list, detail, and stop."""
+    # Keep the provider call pending until the stop request arrives.
+    client.app.state.agent.provider.simulated_latency_s = 30
     # 1. Launch Mission
     launch_resp = client.post(
         "/api/v1/missions",

@@ -70,6 +70,7 @@ class StatusResponse(BaseModel):
     agent_name: str = Field(..., description="Configured agent name.")
     agent_version: str = Field(..., description="Configured agent version.")
     uptime_seconds: float = Field(..., ge=0.0, description="Server uptime in seconds.")
+    active_provider: str
     active_model: str = Field(..., description="Configured default model name.")
     is_ready: bool = Field(default=True, description="Whether agent is ready for inference requests.")
 
@@ -202,7 +203,7 @@ class MissionSummaryResponse(BaseModel):
 
     mission_id: str = Field(..., description="Unique mission ID.")
     goal: str = Field(..., description="Target goal description.")
-    status: str = Field(..., description="Mission lifecycle status (QUEUED, RUNNING, COMPLETED, FAILED, STOPPED).")
+    status: str = Field(..., description="Mission lifecycle status (PLANNED, RUNNING, COMPLETED, FAILED, STOPPED).")
     created_at: float = Field(..., description="Creation timestamp.")
     completed_at: Optional[float] = Field(default=None, description="Completion timestamp.")
     total_steps: int = Field(default=0, ge=0, description="Total planned DAG steps.")
@@ -218,6 +219,7 @@ class MissionDetailResponse(BaseModel):
     created_at: float = Field(..., description="Creation timestamp.")
     completed_at: Optional[float] = Field(default=None, description="Completion timestamp.")
     steps: List[Dict[str, Any]] = Field(default_factory=list, description="Step-by-step DAG execution details.")
+    sources: List[str] = Field(default_factory=list)
     artifacts: List[str] = Field(default_factory=list, description="Generated file paths and reports.")
     summary: Optional[str] = Field(default=None, description="Final synthesised research summary.")
 

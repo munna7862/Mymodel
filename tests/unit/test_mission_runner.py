@@ -49,8 +49,8 @@ async def test_mission_runner_execution_success() -> None:
     assert result.status == MissionStatus.COMPLETED
     assert result.steps_completed == 2
     assert "Synthesized research report" in result.synthesis_report
-    assert result.confidence_score > 0.8
-    assert result.training_samples_created >= 1
+    assert result.confidence_score == 0.0  # No verified evidence
+    assert result.training_samples_created == 0
 
     events = bus.get_recent_events(event_type=EventType.MISSION_PROGRESS)
     assert len(events) >= 2

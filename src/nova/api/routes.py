@@ -1,5 +1,11 @@
+from __future__ import annotations
+
 import asyncio
 import json
+import logging
+import tempfile
+import uuid
+from pathlib import Path
 import time
 from typing import Any, AsyncIterator, Dict, List, Optional
 
@@ -26,6 +32,11 @@ from nova.api.schemas import (
     TrainingMetricsResponse,
 )
 from nova.model.exceptions import ModelProviderError
+from nova.orchestrator.mission import (
+    MissionPlan, MissionResult, MissionStatus, MissionStep, ResearchMissionRunner,
+)
+
+logger = logging.getLogger(__name__)
 
 
 
@@ -76,6 +87,7 @@ async def get_status(
         agent_version=agent.identity.config.version,
         uptime_seconds=round(uptime, 2),
         active_model=agent.provider.model_name,
+        active_provider=type(agent.provider).__name__,
         is_ready=True,
     )
 
@@ -335,162 +347,147 @@ async def get_training_metrics() -> TrainingMetricsResponse:
 _ACTIVE_MISSIONS: dict[str, dict[str, Any]] = {}
 
 
-async def _run_mission_steps(mission_id: str, agent: NovaAgent) -> None:
-    """Background task: execute each mission step sequentially using the agent."""
-    import logging
-    logger = logging.getLogger("nova.api.missions")
+async def _mission_event(mission_id: str, title: str, content: str) -> None:
+    from nova.api.websocket import broadcast_live_event
 
-    mission = _ACTIVE_MISSIONS.get(mission_id)
-    if not mission:
-        return
-
-    _broadcast = None
     try:
-        from nova.api.websocket import broadcast_live_event
-        _broadcast = broadcast_live_event
-    except Exception:
-        pass
-
-    steps = mission["steps"]
-    for idx, step in enumerate(steps):
-        # Bail out if mission was stopped externally
-        if mission["status"] in ("STOPPED", "FAILED"):
-            return
-
-        # Mark current step RUNNING
-        step["status"] = "RUNNING"
-        mission["completed_steps"] = idx
-
-        if _broadcast:
-            try:
-                await _broadcast(
-                    category="mission",
-                    title=f"Step {idx + 1} running",
-                    content=f"{step['action']} (tool: {step['tool_name']})",
-                    metadata={"mission_id": mission_id, "step_id": step["step_id"]},
-                )
-            except Exception:
-                pass
-
-        # Simulate realistic async execution delay (2-3 seconds per step)
-        await asyncio.sleep(2.5)
-
-        # Use the agent to produce a real output for this step
-        try:
-            agent_prompt = (
-                f"You are executing step {idx + 1} of a research mission.\n"
-                f"Mission goal: {mission['goal']}\n"
-                f"Current step action: {step['action']}\n"
-                f"Tool: {step['tool_name']}\n\n"
-                f"Produce a short, factual 1-2 sentence output summarizing the result of this step."
-            )
-            resp = await agent.generate(message=agent_prompt, max_tokens=120, temperature=0.4)
-            step["output"] = resp.text.strip()
-        except Exception as e:
-            logger.warning("Mission step %s agent call failed: %s", step["step_id"], e)
-            step["output"] = f"Step completed (tool: {step['tool_name']})"
-
-        step["status"] = "COMPLETED"
-        mission["completed_steps"] = idx + 1
-
-        if _broadcast:
-            try:
-                await _broadcast(
-                    category="mission",
-                    title=f"Step {idx + 1} completed",
-                    content=step["output"] or step["action"],
-                    metadata={"mission_id": mission_id, "step_id": step["step_id"]},
-                )
-            except Exception:
-                pass
-
-    # Finalize mission
-    mission["status"] = "COMPLETED"
-    mission["completed_at"] = time.time()
-    mission["completed_steps"] = len(steps)
-
-    # Generate a brief summary
-    step_outputs = " | ".join(s.get("output", "") or s["action"] for s in steps)
-    try:
-        summary_resp = await agent.generate(
-            message=f"Summarize this research mission in 2-3 sentences.\nGoal: {mission['goal']}\nStep outputs: {step_outputs}",
-            max_tokens=150,
-            temperature=0.3,
+        await broadcast_live_event(
+            category="mission", title=title, content=content, metadata={"mission_id": mission_id}
         )
-        mission["summary"] = summary_resp.text.strip()
     except Exception:
-        mission["summary"] = f"Research mission '{mission['goal']}' completed successfully with {len(steps)} steps."
-
-    if _broadcast:
-        try:
-            await _broadcast(
-                category="mission",
-                title=f"Mission Completed: {mission_id}",
-                content=mission["summary"],
-                metadata={"mission_id": mission_id},
-            )
-        except Exception:
-            pass
-
-    logger.info("Mission %s completed: %s", mission_id, mission["summary"])
+        logger.warning("Mission telemetry unavailable", exc_info=True)
 
 
-@router.post("/missions", response_model=MissionSummaryResponse, status_code=status.HTTP_202_ACCEPTED, summary="Launch new research mission")
+def _write_report(mission_id: str, goal: str, result: MissionResult) -> Path:
+    directory = Path("data/missions")
+    directory.mkdir(parents=True, exist_ok=True)
+    report = directory / f"{mission_id}.md"
+    refs = "\n".join(f"{i}. {url}" for i, url in enumerate(result.sources, 1))
+    body = (
+        f"# {goal}\n\nUnverified model synthesis. Review the local sources before use.\n\n"
+        f"{result.synthesis_report}\n\n## Retrieved sources\n\n{refs or 'No matching local sources.'}\n"
+    )
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
+        staged = Path(stream.name)
+    try:
+        staged.write_text(body, encoding="utf-8")
+        staged.replace(report)
+    finally:
+        staged.unlink(missing_ok=True)
+    return report
+
+
+async def _run_mission_steps(
+    plan: MissionPlan, runner: ResearchMissionRunner, agent: NovaAgent
+) -> None:
+    mission_id = plan.mission_id
+    mission = _ACTIVE_MISSIONS[mission_id]
+
+    def require_running() -> None:
+        if mission["status"] != "RUNNING":
+            raise asyncio.CancelledError
+
+    async def generate(prompt: str) -> str:
+        require_running()
+        response = await agent.generate(message=prompt, max_tokens=512, temperature=0.3)
+        require_running()
+        return response.text
+
+    async def progress(step: MissionStep) -> None:
+        require_running()
+        row = mission["steps"][step.step_index - 1]
+        row["status"] = "RUNNING" if step.status == "executing" else "COMPLETED"
+        row["output"] = step.output
+        if step.status == "completed":
+            mission["completed_steps"] = step.step_index
+        await _mission_event(mission_id, f"Step {step.step_index} {row['status']}", step.title)
+        require_running()
+
+    failure = "Mission execution failed. Check the provider and local document index."
+    try:
+        await _mission_event(mission_id, "Mission Launched", plan.goal)
+        require_running()
+        result = await runner.execute_mission(
+            plan.goal, max_steps=len(plan.steps), plan=plan, generate=generate, on_step=progress
+        )
+        require_running()
+        if result.status != MissionStatus.COMPLETED:
+            raise RuntimeError("Research runner reported failure")
+        failure = "Could not save the mission report. Check the data directory."
+        report = _write_report(mission_id, plan.goal, result)
+        mission.update(
+            status="COMPLETED", completed_at=time.time(), sources=result.sources,
+            artifacts=[str(report)], summary="Unverified synthesis\n" + result.synthesis_report,
+        )
+    except asyncio.CancelledError:
+        if mission["status"] == "RUNNING":
+            _mark_stopped(mission)
+        raise
+    except Exception:
+        logger.exception("Mission %s failed", mission_id)
+        if mission["status"] != "RUNNING":
+            return
+        for row in mission["steps"]:
+            if row["status"] == "RUNNING":
+                row["status"] = "FAILED"
+        mission.update(status="FAILED", completed_at=time.time(), summary=failure)
+    await _mission_event(mission_id, f"Mission {mission['status']}", mission["summary"])
+
+
+@router.post("/missions", response_model=MissionSummaryResponse, status_code=status.HTTP_202_ACCEPTED)
 async def launch_mission(
     request: MissionLaunchRequest,
     agent: NovaAgent = Depends(get_agent),
 ) -> MissionSummaryResponse:
-    """Launch an asynchronous research mission with ReAct DAG planning and execution."""
-    mission_id = f"mis-{int(time.time()*1000)}"
-    created_t = time.time()
-
+    """Plan an offline research mission and run it unless a preview was requested."""
+    if request.interactive:
+        raise HTTPException(status_code=422, detail="Use nova plan --interactive for per-step approval.")
+    runner = ResearchMissionRunner(provider=agent.provider)
+    plan = await runner.plan_mission(request.goal)
+    plan.mission_id = mission_id = f"mis-{uuid.uuid4().hex}"
+    plan.steps = plan.steps[:request.max_steps or 10]
     steps = [
-        {"step_id": "step_1", "tool_name": "web_search", "action": "Deconstruct goal & query academic/web indices", "status": "PENDING", "output": None},
-        {"step_id": "step_2", "tool_name": "retrieval", "action": "Ground extracted entities in Knowledge Graph", "status": "PENDING", "output": None},
-        {"step_id": "step_3", "tool_name": "critic", "action": "Metacognitive verification & truth maintenance check", "status": "PENDING", "output": None},
-        {"step_id": "step_4", "tool_name": "synthesizer", "action": "Generate structured research report artifact", "status": "PENDING", "output": None},
+        dict(step_id=f"step_{step.step_index}", tool_name=", ".join(step.required_tools) or "model",
+             action=step.title, status="PENDING", output=None)
+        for step in plan.steps
     ]
-
-    mission_data = {
-        "mission_id": mission_id,
-        "goal": request.goal,
-        "status": "RUNNING",
-        "created_at": created_t,
-        "completed_at": None,
-        "steps": steps,
-        "artifacts": [f"docs/research/mission_{mission_id}.md"],
-        "summary": None,
-        "total_steps": len(steps),
-        "completed_steps": 0,
-    }
-    _ACTIVE_MISSIONS[mission_id] = mission_data
-
-    # Spawn background task to execute steps asynchronously
-    asyncio.create_task(_run_mission_steps(mission_id, agent))
-
-    # Broadcast launch event via websocket hub
-    try:
-        from nova.api.websocket import broadcast_live_event
-        asyncio.create_task(
-            broadcast_live_event(
-                category="mission",
-                title=f"Mission Launched: {mission_id}",
-                content=f"Started autonomous mission for goal: '{request.goal}'",
-                metadata={"mission_id": mission_id, "max_steps": request.max_steps},
-            )
-        )
-    except Exception:
-        pass
-
-    return MissionSummaryResponse(
-        mission_id=mission_id,
-        goal=request.goal,
-        status="RUNNING",
-        created_at=created_t,
-        completed_at=None,
-        total_steps=len(steps),
-        completed_steps=0,
+    summary = MissionSummaryResponse(
+        mission_id=mission_id, goal=request.goal, status="PLANNED" if request.dry_run else "RUNNING",
+        created_at=time.time(), total_steps=len(steps),
     )
+    mission = _ACTIVE_MISSIONS[mission_id] = dict(
+        **summary.model_dump(), steps=steps, artifacts=[], sources=[], summary=None,
+    )
+    if not request.dry_run:
+        task = asyncio.create_task(_run_mission_steps(plan, runner, agent))
+        mission["task"] = task
+        mission["owner"] = agent
+
+        def release_task(done: asyncio.Task[None]) -> None:
+            mission.pop("task", None)
+            mission.pop("owner", None)
+
+        task.add_done_callback(release_task)
+    return summary
+
+
+def _mark_stopped(mission: dict[str, Any]) -> None:
+    mission.update(status="STOPPED", completed_at=time.time())
+    for row in mission["steps"]:
+        if row["status"] == "RUNNING":
+            row["status"] = "STOPPED"
+
+
+async def shutdown_missions(agent: NovaAgent) -> None:
+    tasks = []
+    for mission in _ACTIVE_MISSIONS.values():
+        if mission.get("owner") is agent:
+            if mission["status"] == "RUNNING":
+                _mark_stopped(mission)
+            tasks.append(mission["task"])
+            mission["task"].cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 @router.get("/missions", response_model=list[MissionSummaryResponse], summary="List all missions")
@@ -529,6 +526,7 @@ async def get_mission_detail(mission_id: str) -> MissionDetailResponse:
         completed_at=m.get("completed_at"),
         steps=m.get("steps", []),
         artifacts=m.get("artifacts", []),
+        sources=m.get("sources", []),
         summary=m.get("summary"),
     )
 
@@ -542,21 +540,14 @@ async def stop_mission(mission_id: str) -> MissionStopResponse:
             detail=f"Mission '{mission_id}' not found.",
         )
     m = _ACTIVE_MISSIONS[mission_id]
-    m["status"] = "STOPPED"
-    m["completed_at"] = time.time()
-
-    try:
-        from nova.api.websocket import broadcast_live_event
-        asyncio.create_task(
-            broadcast_live_event(
-                category="mission",
-                title=f"Mission Stopped: {mission_id}",
-                content=f"Mission '{mission_id}' was manually aborted by user.",
-                metadata={"mission_id": mission_id},
-            )
-        )
-    except Exception:
-        pass
+    if m["status"] not in {"RUNNING", "STOPPED"}:
+        raise HTTPException(status_code=409, detail="Mission is not running.")
+    if m["status"] == "RUNNING":
+        _mark_stopped(m)
+        task = m.get("task")
+        if task is not None:
+            task.cancel()
+        await _mission_event(mission_id, "Mission Stopped", "Mission cancelled by user.")
 
     return MissionStopResponse(
         mission_id=mission_id,

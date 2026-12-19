@@ -63,7 +63,7 @@ def resolve_model_provider(args: argparse.Namespace) -> ModelProvider:
         print("Please start Ollama (`ollama serve`) or use `--provider mock`.", file=sys.stderr)
         sys.exit(1)
 
-    # Auto fallback to MockProvider
+    print("[NOVA] Ollama unavailable. Using the mock provider.", file=sys.stderr)
     return MockProvider(
         model_name="mock-dolphin-3b",
         default_response=f"Synthesized research report on '{getattr(args, 'goal', getattr(args, 'prompt', 'query'))}'."
@@ -88,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     # nova mission <goal>
     mission_p = subparsers.add_parser("mission", help="Run an autonomous research mission")
     mission_p.add_argument("goal", type=str, help="Research goal or investigation prompt")
-    mission_p.add_argument("--max-steps", type=int, default=4, help="Maximum execution steps")
+    mission_p.add_argument("--max-steps", type=int, choices=range(1, 51), metavar="N", default=4, help="Maximum execution steps")
     mission_p.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto", help="Model provider")
     mission_p.add_argument("--model", type=str, default=None, help="Model name")
     mission_p.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama server URL")
@@ -119,6 +119,10 @@ def build_parser() -> argparse.ArgumentParser:
     serve_p = subparsers.add_parser("serve", help="Launch FastAPI REST & WebSocket server")
     serve_p.add_argument("--host", type=str, default="127.0.0.1")
     serve_p.add_argument("--port", type=int, default=8000)
+
+    serve_p.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto")
+    serve_p.add_argument("--model")
+    serve_p.add_argument("--ollama-url", default="http://127.0.0.1:11434")
 
     # nova dashboard / nova ui
     for cmd_name in ["dashboard", "ui"]:
@@ -281,9 +285,11 @@ async def run_mission_command(args: argparse.Namespace) -> int:
 
     print("=" * 70)
     print(f" MISSION REPORT: {result.mission_id}")
-    print(f" Status: {result.status.value.upper()} | Confidence: {result.confidence_score:.2f} | Duration: {result.duration_seconds:.2f}s")
+    print(f" Status: {result.status.value.upper()} | Evidence: unverified | Duration: {result.duration_seconds:.2f}s")
     print("-" * 70)
     print(result.synthesis_report)
+    for index, url in enumerate(result.sources, 1):
+        print(f"[{index}] {url}")
     print("=" * 70 + "\n")
     return 0 if result.status.value == "completed" else 1
 
@@ -962,7 +968,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif args.command == "serve":
         import uvicorn
         from nova.api.app import create_app
-        app = create_app()
+        app = create_app(provider=resolve_model_provider(args))
         uvicorn.run(app, host=args.host, port=args.port)
         return 0
     elif args.command in ("dashboard", "ui"):
