@@ -33,6 +33,7 @@ from nova.tools.registry import ToolRegistry
 from nova.training.candidate_collector import CandidateCollector
 
 logger = logging.getLogger(__name__)
+ONLINE_GENERATION_SECONDS = 240.0
 
 
 class MissionStatus(str, Enum):
@@ -243,12 +244,23 @@ class ResearchMissionRunner:
             raise ValueError("A mission needs at least one step.")
         plan = plan or await self.plan_mission(goal)
 
+        generation_left = ONLINE_GENERATION_SECONDS if self.web else None
+
         async def complete(prompt: str) -> str:
-            if generate is not None:
-                text = await generate(prompt)
-            else:
-                response = await self.provider.generate(GenerationRequest(prompt=prompt))
-                text = response.text
+            nonlocal generation_left
+            started = time.monotonic()
+            async with asyncio.timeout(generation_left):
+                if generate is not None:
+                    text = await generate(prompt)
+                else:
+                    response = await self.provider.generate(GenerationRequest(
+                        prompt=prompt, max_tokens=512 if self.web else 2048,
+                    ))
+                    text = response.text
+            if generation_left is not None:
+                generation_left -= time.monotonic() - started
+                if len(text) > 16384 or generation_left <= 0:
+                    raise ValueError("Mission generation budget exceeded.")
             if not text.strip():
                 raise ValueError("The provider returned an empty response.")
             return text.strip()

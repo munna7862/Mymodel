@@ -98,6 +98,8 @@ class LiveResearch:
     """Provider configuration. Only the operator may configure the SearXNG endpoint."""
 
     def __init__(self, engine: Engine = "duckduckgo"):
+        if engine not in {"duckduckgo", "searxng"}:
+            raise ValueError("Unsupported live search engine.")
         self.engine = engine
         self.limiter = DomainRateLimiter()
         self.search_limiter = DomainRateLimiter()
@@ -143,6 +145,10 @@ class ResearchSession:
                     if len(self.trace.queries) >= MAX_QUERIES or len(self.trace.pages) >= MAX_PAGES:
                         break
                     await self._collect(query, passages)
+                    if self.trace.queries[-1].status == "failed":
+                        self.trace.note = "Search provider unavailable. No substitute results were used."
+                        self.remaining = 0
+                        break
         except (TimeoutError, asyncio.CancelledError) as exc:
             stopped = isinstance(exc, asyncio.CancelledError)
             status = "cancelled" if stopped else "timed out"
@@ -198,7 +204,7 @@ class ResearchSession:
                 passages.append(hit)
                 page.status = "accepted"
                 page.source_id = len(passages)
-            except (ValueError, httpx.InvalidURL, RecursionError):
+            except (ValueError, httpx.InvalidURL, RecursionError, UnicodeError, LookupError):
                 page.status = "rejected"
             except (OSError, httpx.HTTPError):
                 page.status = "failed"

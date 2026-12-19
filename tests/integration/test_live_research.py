@@ -309,3 +309,17 @@ async def test_new_conflict_survives_omission_during_revision():
     assert mission.verification.prior_conflicts[0].conflicts[0].index == 2
     assert '"disputed_by": [2]' in generate.await_args.args[0]
     assert "conflicting" in [c.status for c in mission.web.checks]
+
+
+@pytest.mark.asyncio
+async def test_generation_budget_cannot_promote_after_timeout(monkeypatch):
+    monkeypatch.setattr("nova.orchestrator.mission.ONLINE_GENERATION_SECONDS", 0.025)
+    collector = CandidateCollector()
+
+    async def slow(prompt):
+        await asyncio.Event().wait()
+
+    mission = await ResearchMissionRunner(provider=OllamaProvider(), web=web(), candidate_collector=collector
+                                          ).execute_mission(GOAL, max_steps=1, generate=slow)
+    assert mission.status == MissionStatus.FAILED
+    assert not collector.list_samples()
