@@ -18,6 +18,7 @@ from nova.identity.manager import IdentityManager
 from nova.memory.knowledge_graph import KnowledgeGraphStore
 from nova.model.exceptions import ModelProviderError
 from nova.model.mock import MockProvider
+from nova.search.live import Engine, LiveResearch
 from nova.model.provider import ModelProvider
 
 
@@ -41,6 +42,7 @@ def create_app(
     agent: Optional[NovaAgent] = None,
     provider: Optional[ModelProvider] = None,
     identity_path: Optional[str] = None,
+    web_engine: Engine | None = None,
 ) -> FastAPI:
     """Construct and configure a production FastAPI application instance."""
     app = FastAPI(
@@ -51,6 +53,7 @@ def create_app(
     )
 
     app.state.missions = {}
+    app.state.web_research = LiveResearch(web_engine) if web_engine else None
     app.state.live_hub = LiveBroadcastHub()
     app.state.graph_store = KnowledgeGraphStore(
         db_url="sqlite+aiosqlite:///data/memory/nova_memory.db"

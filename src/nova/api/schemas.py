@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from nova.agent.schemas import ChatMessage
 from nova.learning.research import ResearchReport
+from nova.search.live import Engine, WebTrace
 from nova.model.schemas import HealthStatus, TimingMetrics, TokenUsage
 
 
@@ -72,6 +73,7 @@ class StatusResponse(BaseModel):
     agent_version: str = Field(..., description="Configured agent version.")
     uptime_seconds: float = Field(..., ge=0.0, description="Server uptime in seconds.")
     active_provider: str
+    web_engine: Engine | None = None
     active_model: str = Field(..., description="Configured default model name.")
     is_ready: bool = Field(default=True, description="Whether agent is ready for inference requests.")
 
@@ -188,6 +190,7 @@ class MissionLaunchRequest(BaseModel):
     """Payload for POST /api/v1/missions."""
 
     goal: str = Field(..., min_length=1, max_length=4096, description="Research or task goal for NovaAgent.")
+    online: bool = Field(default=False, strict=True, description="Permit goal-derived searches for this mission.")
     max_steps: Optional[int] = Field(default=10, ge=1, le=50, description="Maximum ReAct plan steps.")
     interactive: Optional[bool] = Field(default=False, description="Whether human confirmation is required per step.")
     dry_run: Optional[bool] = Field(default=False, description="If true, plan is generated without tool execution.")
@@ -225,6 +228,7 @@ class MissionDetailResponse(BaseModel):
     artifacts: List[str] = Field(default_factory=list, description="Generated file paths and reports.")
     summary: Optional[str] = Field(default=None, description="Final synthesised research summary.")
     verification: ResearchReport | None = None
+    web: WebTrace | None = None
     memories_saved: int | None = None
 
 

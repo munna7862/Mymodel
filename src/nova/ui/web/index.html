@@ -280,6 +280,11 @@
               <label class="form-label" for="mission-max-steps">Max Execution Steps:</label>
               <input type="number" class="form-input" id="mission-max-steps" value="4" min="1" max="20">
             </div>
+            <div class="form-group">
+              <label class="form-label"><input id="mission-online" type="checkbox" disabled
+                aria-describedby="mission-web-hint"> Allow web research for this mission</label>
+              <small id="mission-web-hint" style="color: var(--text-secondary)">Checking server settings…</small>
+            </div>
             <div style="display: flex; gap: 0.5rem;">
               <button class="btn btn-primary" id="btn-launch-mission" style="flex: 1;">Launch Mission</button>
               <button class="btn btn-danger" id="btn-stop-mission" style="display: none;">Abort</button>
@@ -301,6 +306,7 @@
               <span style="font-size: 0.8rem; font-family: var(--font-mono); color: var(--text-muted);" id="active-mission-id">--</span>
             </div>
 
+            <section id="mission-web-progress" aria-label="Web research progress" aria-live="polite" hidden></section>
             <section id="mission-evidence" aria-label="Research verification" hidden></section>
             <p id="mission-report" style="white-space: pre-wrap; overflow-wrap: anywhere" aria-live="polite"></p>
             <div class="dag-step-list" id="dag-step-list">

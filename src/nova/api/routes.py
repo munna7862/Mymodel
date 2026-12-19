@@ -35,7 +35,8 @@ from nova.api.schemas import (
 )
 from nova.api.websocket import LiveBroadcastHub, live_hub
 from nova.model.mock import MockProvider
-from nova.ui.research_report import plain, render_evidence
+from nova.ui.research_report import plain, render_evidence, render_web
+from nova.search.live import WebTrace
 from nova.model.exceptions import ModelProviderError
 from nova.scheduler.resource_manager import HardwareTelemetryCollector
 from nova.orchestrator.mission import (
@@ -92,6 +93,9 @@ async def get_status(
         agent_name=agent.identity.config.name,
         agent_version=agent.identity.config.version,
         uptime_seconds=round(uptime, 2),
+        web_engine=None if isinstance(agent.provider, MockProvider) else getattr(
+            getattr(request.app.state, "web_research", None), "engine", None
+        ),
         active_model=agent.provider.model_name,
         active_provider=type(agent.provider).__name__,
         is_ready=True,
@@ -366,7 +370,9 @@ def _write_report(mission_id: str, goal: str, result: MissionResult, label: str)
     evidence = render_evidence(result.verification) if result.verification else "No evidence report."
     # Literal blocks prevent Markdown links, HTML or headings in untrusted data.
     content = f"{plain(goal)}\n{label}\n\n{evidence}"
-    body = "# Local research\n\n" + "".join(f"    {line}\n" for line in content.splitlines())
+    if result.web:
+        content += "\n\n" + render_web(result.web)
+    body = "# Research mission\n\n" + "".join(f"    {line}\n" for line in content.splitlines())
     with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
         staged = Path(stream.name)
     try:
@@ -383,6 +389,8 @@ async def _run_mission_steps(
 ) -> None:
     mission_id = plan.mission_id
     label = "Simulated response (mock provider)" if isinstance(agent.provider, MockProvider) else "Local research"
+    if mission.get("web") is not None:
+        label = "Web-enabled research"
 
     def require_running() -> None:
         if mission["status"] != "RUNNING":
@@ -409,7 +417,8 @@ async def _run_mission_steps(
         await _mission_event(hub, mission_id, "Mission Launched", plan.goal)
         require_running()
         result = await runner.execute_mission(
-            plan.goal, max_steps=len(plan.steps), plan=plan, generate=generate, on_step=progress
+            plan.goal, max_steps=len(plan.steps), plan=plan, generate=generate, on_step=progress,
+            web_trace=mission.get("web"),
         )
         require_running()
         if result.status != MissionStatus.COMPLETED:
@@ -449,11 +458,25 @@ async def launch_mission(
     request: MissionLaunchRequest,
     agent: NovaAgent = Depends(get_agent),
     state: MissionState = None,
+    http_request: Request = None,
 ) -> MissionSummaryResponse:
-    """Plan an offline research mission and run it unless a preview was requested."""
+    """Plan a local-first research mission and run it unless a preview was requested."""
     if request.interactive:
         raise HTTPException(status_code=422, detail="Use nova plan --interactive for per-step approval.")
-    runner = ResearchMissionRunner(provider=agent.provider)
+    web = None
+    if request.online:
+        web = getattr(state, "web_research", None)
+        if web is None or isinstance(agent.provider, MockProvider):
+            raise HTTPException(status_code=403, detail="Live research requires an enabled server and real model.")
+        if http_request is not None:
+            origin = http_request.headers.get("origin")
+            if origin and origin != f"{http_request.url.scheme}://{http_request.url.netloc}":
+                raise HTTPException(status_code=403, detail="Cross-origin live research is disabled.")
+        if not request.dry_run and any(
+            m.get("web") and m["status"] in {"RUNNING", "FINALIZING"} for m in _records(state).values()
+        ):
+            raise HTTPException(status_code=409, detail="Another live research mission is running.")
+    runner = ResearchMissionRunner(provider=agent.provider, web=web)
     plan = await runner.plan_mission(request.goal)
     plan.mission_id = mission_id = f"mis-{uuid.uuid4().hex}"
     plan.steps = plan.steps[:request.max_steps or 10]
@@ -468,6 +491,7 @@ async def launch_mission(
     )
     mission = _records(state)[mission_id] = dict(
         **summary.model_dump(), steps=steps, artifacts=[], sources=[], summary=None,
+        web=WebTrace(engine=web.engine) if web is not None else None,
     )
     if not request.dry_run:
         hub = state.live_hub if state is not None else live_hub
@@ -541,7 +565,7 @@ async def get_mission_detail(mission_id: str, state: MissionState = None) -> Mis
         artifacts=m.get("artifacts", []),
         sources=m.get("sources", []),
         summary=m.get("summary"),
-        verification=m.get("verification"), memories_saved=m.get("memories_saved"),
+        verification=m.get("verification"), memories_saved=m.get("memories_saved"), web=m.get("web"),
     )
 
 
