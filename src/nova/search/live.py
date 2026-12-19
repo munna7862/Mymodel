@@ -7,7 +7,7 @@ import os
 import re
 import time
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Literal, get_args
 
 import httpx
 from pydantic import BaseModel, Field
@@ -23,7 +23,8 @@ from nova.search.providers import (
 from nova.search.web_access import PageRejected, bounded_client, fetch_public, public_url
 from nova.tools.local_research import _STOP_WORDS, _WORD, _best_excerpt
 
-Engine = Literal["duckduckgo", "searxng"]
+Engine = Literal["duckduckgo", "searxng", "crossref"]
+ENGINES = get_args(Engine)
 MAX_QUERIES = 3
 MAX_PAGES = 6
 NETWORK_SECONDS = 45.0
@@ -94,11 +95,36 @@ def _passage(doc: ScrapedDocument, goal: str) -> dict[str, str]:
     return hit
 
 
+async def _crossref(client: httpx.AsyncClient, query: str) -> list[SearchResult]:
+    """Discover primary publisher links. Catalogue fields never become evidence."""
+    response = await client.get(
+        "https://api.crossref.org/works",
+        params={"query.bibliographic": query, "rows": 6, "select": "resource"},
+        headers={"User-Agent": "NovaResearch/1.0"},
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict) or not isinstance(payload.get("message"), dict):
+        raise SearchProviderError("Unexpected Crossref response")
+    items = payload["message"].get("items")
+    if not isinstance(items, list):
+        raise SearchProviderError("Unexpected Crossref items")
+    results = []
+    for item in items[:6]:
+        try:
+            url = item["resource"]["primary"]["URL"]
+        except (KeyError, TypeError):
+            continue
+        if isinstance(url, str) and url.startswith("https://"):
+            results.append(SearchResult(rank=len(results) + 1, url=url, title=url, source_engine="crossref"))
+    return results
+
+
 class LiveResearch:
     """Provider configuration. Only the operator may configure the SearXNG endpoint."""
 
     def __init__(self, engine: Engine = "duckduckgo"):
-        if engine not in {"duckduckgo", "searxng"}:
+        if engine not in ENGINES:
             raise ValueError("Unsupported live search engine.")
         self.engine = engine
         self.limiter = DomainRateLimiter()
@@ -107,6 +133,8 @@ class LiveResearch:
     async def search(self, query: str) -> list[SearchResult]:
         await self.search_limiter.acquire(self.engine)
         async with bounded_client() as client:
+            if self.engine == "crossref":
+                return await _crossref(client, query)
             if self.engine == "searxng":
                 endpoint = os.getenv("NOVA_SEARXNG_URL", "http://localhost:8080")
                 provider = SearXNGSearchProvider(endpoint, http_client=client)

@@ -17,7 +17,7 @@ from nova.model.ollama import OllamaProvider
 from nova.model.provider import ModelProvider
 from nova.orchestrator.mission import ResearchMissionRunner, save_verified
 from nova.ui.research_report import render_evidence, render_web
-from nova.search.live import LiveResearch
+from nova.search.live import ENGINES, LiveResearch
 from nova.orchestrator.runner import NovaOrchestrator
 from nova.ui.terminal_dashboard import TerminalDashboard
 
@@ -77,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     mission_p = subparsers.add_parser("mission", help="Run an autonomous research mission")
     mission_p.add_argument("goal", type=str, help="Research goal or investigation prompt")
     mission_p.add_argument("--online", action="store_true", help="Allow goal-derived searches and public HTTPS downloads")
-    mission_p.add_argument("--search-provider", choices=["duckduckgo", "searxng"], default="duckduckgo")
+    mission_p.add_argument("--search-provider", choices=ENGINES, default="duckduckgo")
     mission_p.add_argument("--max-steps", type=int, choices=range(1, 51), metavar="N", default=4, help="Maximum execution steps")
     mission_p.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto", help="Model provider")
     mission_p.add_argument("--model", type=str, default=None, help="Model name")
@@ -108,7 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
     def web_options(command: argparse.ArgumentParser) -> None:
         command.add_argument("--enable-web-research", action="store_true",
                              help="Permit explicitly online research missions on this server")
-        command.add_argument("--search-provider", choices=["duckduckgo", "searxng"], default="duckduckgo")
+        command.add_argument("--search-provider", choices=ENGINES, default="duckduckgo")
 
     # nova serve
     serve_p = subparsers.add_parser("serve", help="Launch FastAPI REST & WebSocket server")
