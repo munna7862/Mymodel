@@ -1,11 +1,15 @@
 """End-to-end mission contracts with deterministic provider and page fixtures."""
 
 import asyncio
-from unittest.mock import AsyncMock
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import httpx
 
 import pytest
 
-from nova.cli.main import build_parser
+from nova.api.app import create_app
+from nova.cli.main import build_parser, run_mission_command
 from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.model.mock import MockProvider
 from nova.model.ollama import OllamaProvider
@@ -140,3 +144,134 @@ async def test_cancel_during_fetch_never_promotes():
     with pytest.raises(asyncio.CancelledError):
         await task
     assert not collector.list_samples()
+
+
+@pytest.mark.asyncio
+async def test_local_evidence_short_circuits_network():
+    from nova.scraping.pipeline import WebIngestionPipeline
+
+    pipeline = WebIngestionPipeline()
+    for name in ["alpha", "beta"]:
+        await pipeline.ingest_scraped_document(await page(result(name).url))
+    client = web()
+    mission = await ResearchMissionRunner(provider=OllamaProvider(), web=client).execute_mission(
+        GOAL, max_steps=1, generate=AsyncMock(return_value=ANSWER))
+    assert mission.verification.status == "verified"
+    client.search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_conflicting_uncited_page_preserved_on_followup():
+    client = web()
+    client.search.side_effect = [[result("a"), result("b")], [result("c"), result("d")]]
+
+    async def conflicting(url):
+        if url == result("b").url:
+            return ScrapedDocument(url=url, status_code=200,
+                raw_content="<p>Saturn does not have a ring system made of ice and rock.</p>")
+        return await page(url)
+
+    client.fetch.side_effect = conflicting
+    generate = AsyncMock(side_effect=["notes", FACT + " [1].", FACT + " [1][3]."])
+    mission = await ResearchMissionRunner(provider=OllamaProvider(), web=client).execute_mission(
+        GOAL, max_steps=1, generate=generate)
+    assert len(mission.web.queries) == 2
+    assert "conflicting evidence" in mission.web.queries[1].query
+    assert mission.verification.status == "conflicting"
+    assert mission.verification.prior_conflicts[0].conflicts[0].index == 2
+    assert not mission.verification.verified
+
+
+@pytest.mark.asyncio
+async def test_global_budgets_cover_all_queries_and_revisions():
+    client = web()
+    client.search.side_effect = [[result(f"site{n}{i}") for i in range(12)] for n in range(3)]
+    generate = AsyncMock(return_value="Insufficient evidence.")
+    mission = await ResearchMissionRunner(provider=OllamaProvider(), web=client).execute_mission(
+        "Saturn rings and Jupiter moons", max_steps=1, generate=generate)
+    assert client.search.await_count == 3 and client.fetch.await_count == 6
+    assert generate.await_count == 3
+    assert not mission.verification.verified
+
+
+@pytest.mark.asyncio
+async def test_network_timeout_is_reported_without_retry(monkeypatch):
+    client = web()
+
+    async def slow(query):
+        await asyncio.Event().wait()
+
+    client.search.side_effect = slow
+    monkeypatch.setattr("nova.search.live.NETWORK_SECONDS", 0.025)
+    mission = await ResearchMissionRunner(provider=OllamaProvider(), web=client).execute_mission(
+        GOAL, max_steps=1, generate=AsyncMock(return_value=ANSWER))
+    assert mission.web.queries[0].status == "timed out"
+    assert client.search.await_count == 1
+    assert not mission.sources and not mission.verification.verified
+
+
+@pytest.mark.asyncio
+async def test_search_failure_never_becomes_evidence():
+    from nova.search.providers import SearchProviderError
+
+    client = web()
+    client.search.side_effect = SearchProviderError("private error")
+    mission = await ResearchMissionRunner(provider=OllamaProvider(), web=client).execute_mission(
+        GOAL, max_steps=1, generate=AsyncMock(return_value=ANSWER))
+    assert all(q.status == "failed" for q in mission.web.queries)
+    assert "private error" not in str(mission.to_dict())
+    assert not mission.sources and not mission.verification.verified
+    client.fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_cli_online_progress(capsys):
+    client = web()
+    provider = OllamaProvider()
+    with patch("nova.cli.main.resolve_model_provider", return_value=provider), \
+            patch("nova.cli.main.LiveResearch", return_value=client), \
+            patch.object(provider, "generate", return_value=type("Response", (), {"text": ANSWER})()):
+        args = build_parser().parse_args(["mission", GOAL, "--online", "--max-steps", "1"])
+        assert await run_mission_command(args) == 0
+    output = capsys.readouterr().out
+    assert "Search (found)" in output and "Page (accepted)" in output
+    assert "Verified memories saved: 1" in output
+
+
+@pytest.mark.asyncio
+async def test_api_consent_preview_and_report():
+    identity = str(Path(__file__).resolve().parents[2] / "config/identity.yaml")
+    mission_path = "/api/v1/missions"
+    body = {"online": True, "max_steps": 1, "goal": GOAL}
+    async with httpx.AsyncClient(base_url="http://localhost", transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"response": ANSWER, "done": True}))) as model:
+        app = create_app(provider=OllamaProvider(client=model), identity_path=identity)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as api:
+            assert (await api.post(mission_path, json=body)).status_code == 403
+            client = app.state.web_research = web()
+            assert (await api.get("/api/v1/status")).json()["web_engine"] == "duckduckgo"
+            assert (await api.post(mission_path, json={**body, "online": "false"})).status_code == 422
+            cross = await api.post(mission_path, headers={"origin": "https://other.org"}, json=body)
+            assert cross.status_code == 403
+            preview = await api.post(mission_path, json={**body, "dry_run": True})
+            assert preview.json()["status"] == "PLANNED"
+            client.search.assert_not_awaited()
+
+            async def complete(payload):
+                launch = await api.post(mission_path, json=payload)
+                assert launch.status_code == 202, launch.text
+                mid = launch.json()["mission_id"]
+                for _ in range(200):
+                    detail = (await api.get(f"{mission_path}/{mid}")).json()
+                    if detail["status"] == "COMPLETED":
+                        return detail
+                    await asyncio.sleep(0.02)
+                pytest.fail(str(detail))
+
+            assert (await complete({**body, "online": False}))["web"] is None
+            client.search.assert_not_awaited()
+            detail = await complete(body)
+            assert detail["web"]["checks"][0]["coverage"] == 1
+            assert detail["memories_saved"] == 1
+            report = Path(detail["artifacts"][0]).read_text(encoding="utf-8")
+            assert "Web research" in report and "Page (accepted)" in report
