@@ -26,6 +26,7 @@ from nova.evaluation.evaluator import CandidateComparisonReport, EvaluationRepor
 from nova.locking import create_lock
 from nova.evaluation.run_record import (
     RunRecordError,
+    base_profile,
     canonical as record_bytes,
     load_record,
     matches_report,
@@ -394,6 +395,7 @@ class ModelRegistry:
         if (type(record) is not dict or record.get("record_sha256") != record_digest(record)
                 or record.get("run_id") != run_id):
             raise RunRecordError("Stored run record failed its integrity check.")
+        base_profile(record.get("base"))  # a profile withdrawn since import fails the audit (Sprint 46)
         if not matches_report(record, report):
             raise RunRecordError("Report differs from its verified run record.")
 
