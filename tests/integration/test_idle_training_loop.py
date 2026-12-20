@@ -63,7 +63,7 @@ def create_sample(idx: int) -> CandidateSample:
 
 
 @pytest.fixture
-def integrated_scheduler(tmp_path: Path):
+def integrated_scheduler(tmp_path: Path, learning_consented: dict):
     candidates_dir = tmp_path / "candidates"
     champion_dir = tmp_path / "champion"
     candidates_dir.mkdir()
@@ -79,6 +79,7 @@ def integrated_scheduler(tmp_path: Path):
         candidates_dir=str(candidates_dir),
         champion_dir=str(champion_dir),
         interruption_latency_budget_ms=2500.0,
+        **learning_consented,  # Sprint 43: training only runs with opt-in consent
     )
 
     collector = CandidateCollector()
@@ -178,7 +179,8 @@ class TestIdleTrainingLoopIntegration:
 
         # 2. Re-trigger training resumption
         raw_samples = integrated_scheduler["collector"].list_samples()
-        dataset_samples = [{"prompt": s.input_text, "completion": s.target_text} for s in raw_samples]
+        dataset_samples = [{"prompt": s.input_text, "completion": s.target_text,
+             "source_type": s.source_type.value, "lineage_hash": s.provenance.lineage_hash} for s in raw_samples]
 
         resume_result = scheduler.resume_training(
             candidate_id=pause_result.candidate_id,

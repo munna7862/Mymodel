@@ -222,6 +222,10 @@ def build_parser() -> argparse.ArgumentParser:
     train_dpo.add_argument("--vram-limit", type=float, default=4.0, help="Maximum allowed VRAM in GB")
     train_dpo.add_argument("--json", action="store_true", help="Output metrics as JSON")
 
+    # nova learning (Sprint 43 opt-in consent)
+    from nova.cli.learning_cmd import add_learning_parser
+    add_learning_parser(subparsers)
+
     # nova model (hot-reload / canary)
     model_p = subparsers.add_parser("model", help="Live model runtime hot-reloading and canary telemetry")
     model_sub = model_p.add_subparsers(dest="model_action", help="Model runtime action")
@@ -1011,6 +1015,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         return asyncio.run(run_training_command(args))
     elif args.command == "model":
         return asyncio.run(run_model_command(args))
+    elif args.command == "learning":
+        from nova.cli.learning_cmd import run_learning_command
+        return run_learning_command(args)
     elif args.command == "plan":
         from nova.cli.plan_cmd import run_plan_command
         provider = resolve_model_provider(args)
