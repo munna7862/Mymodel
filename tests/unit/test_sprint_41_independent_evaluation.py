@@ -1,0 +1,267 @@
+"""Sprint 41: independent evaluation records, their verifier and the registry cross-check.
+
+A fake scorer stands in for the model, so the whole path runs offline without torch.
+"""
+
+import ast
+import datetime
+import hashlib
+import json
+import random
+from pathlib import Path
+
+import pytest
+
+from experiments.adapter import evaluate as harness
+from experiments.adapter import evidence as ev
+from nova.evaluation import run_record as rr
+from nova.evaluation.evaluator import CandidateComparisonReport, EvaluationVerdict
+from nova.training.model_registry import ModelRegistry, PromotionControlError, artifact_sha256
+from nova.training.promotion import PromotionEngine, PromotionVerdict
+
+GPU = {"device": "cuda:0 NVIDIA GeForce RTX 3050", "torch": "fake", "cuda": "12.6"}
+ROWS = ev.generate()
+BY_PROMPT = {row.prompt(): row for rows in ROWS.values() for row in rows}
+
+
+def oracle(prompts):
+    return [[1.0 if c == BY_PROMPT[p].choice else 0.0 for c in "ABN"] for p in prompts]
+
+
+def always_a(prompts):
+    return [[1.0, 0.0, 0.0] for _ in prompts]
+
+
+def ticking_clock():
+    moments = iter([datetime.datetime(2026, 12, 20, 18, 0, tzinfo=datetime.timezone.utc),
+                    datetime.datetime(2026, 12, 20, 18, 0, 5, tzinfo=datetime.timezone.utc)])
+    return lambda: next(moments)
+
+
+def run(split="test_ood", scorer=oracle, adapter=None, runtime=GPU):
+    return harness.evaluate(split, scorer, adapter_sha256=adapter, runtime=runtime, clock=ticking_clock())
+
+
+def reseal(record):
+    """Re-digest a tampered record, as an attacker editing the file would."""
+    body = {k: v for k, v in record.items() if k not in ("run_id", "record_sha256")}
+    digest = hashlib.sha256(rr.canonical(body)).hexdigest()
+    return {**body, "run_id": digest[:24], "record_sha256": digest}
+
+
+@pytest.fixture(scope="module")
+def dataset(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("ds") / "evidence"
+    ev.export(folder)
+    return folder
+
+
+def adapter_dir(tmp_path, name="cand", payload=b"weights"):
+    folder = tmp_path / name
+    folder.mkdir()
+    (folder / "adapter_model.safetensors").write_bytes(payload)
+    (folder / "adapter_config.json").write_text('{"r": 8}', encoding="utf-8")
+    return folder
+
+
+# ---------------------------------------------------------------- shared definitions agree
+
+def test_pinned_splits_match_sprint_38():
+    assert rr.PINNED_SPLITS == ev.PINNED_TESTS
+
+
+def test_artifact_digest_matches_registry(tmp_path):
+    folder = adapter_dir(tmp_path)
+    (folder / "sub").mkdir()
+    (folder / "sub" / "x.txt").write_text("y", encoding="utf-8")
+    assert harness.artifact_sha256(folder) == artifact_sha256(folder)
+    assert harness.artifact_sha256(folder / "adapter_config.json") == artifact_sha256(folder / "adapter_config.json")
+
+
+def test_independent_scoring_matches_sprint_38(dataset):
+    rng = random.Random(41)
+    for split in ("test_iid", "test_ood"):
+        rows = ROWS[split]
+        dicts = json.loads((dataset / f"{split}.json").read_bytes())
+        for _ in range(5):
+            preds = [{"id": r.id, "choice": rng.choice("ABN")} for r in rows]
+            assert rr.canonical(rr.score_split(dicts, {p["id"]: p["choice"] for p in preds})) == \
+                rr.canonical(ev.score(rows, preds))
+
+
+# ---------------------------------------------------------------- harness
+
+def test_harness_is_independent_of_the_trainer():
+    tree = ast.parse(Path(harness.__file__).read_text(encoding="utf-8"))
+    imported = {getattr(n, "module", None) or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    imported |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    assert not any("learn" in m or "diagnostics" in m for m in imported)
+    text = Path(harness.__file__).read_text(encoding="utf-8")
+    for forbidden in ("save_pretrained", "backward(", "optimizer", "requires_grad_(True)"):
+        assert forbidden not in text
+
+
+@pytest.mark.parametrize("split", ["train", "validation", "test"])
+def test_only_frozen_held_out_splits(split):
+    with pytest.raises(ValueError, match="held-out"):
+        run(split=split)
+
+
+@pytest.mark.parametrize("bad", [lambda p: [[1.0, 0.0]] * len(p), lambda p: [[1.0, 0.0, 0.0]] * (len(p) - 1),
+                                 lambda p: [[float("nan"), 0.0, 0.0]] * len(p)])
+def test_scorer_output_is_validated(bad):
+    with pytest.raises(ValueError, match="finite"):
+        run(scorer=bad)
+
+
+def test_oracle_and_constant_records_score_as_expected():
+    good = run(scorer=oracle)
+    assert all(s["complete_groups"] == 1 for s in good["scores"].values())
+    const = run(scorer=always_a)
+    assert all(s["complete_groups"] == 0 for s in const["scores"].values())
+    assert good["run_id"] == good["record_sha256"][:24]
+
+
+def test_record_is_written_once_and_canonically(tmp_path):
+    record = run()
+    path = tmp_path / "r.json"
+    harness.write_record(record, path)
+    assert path.read_bytes() == rr.canonical(record)
+    with pytest.raises(ValueError, match="already exists"):
+        harness.write_record(record, path)
+
+
+# ---------------------------------------------------------------- verifier
+
+def test_genuine_record_verifies(dataset):
+    record = run(adapter="ab" * 32)
+    assert rr.verify_record(json.loads(json.dumps(record)), dataset) is not None
+    report = rr.report_from_record(record, "cand")
+    assert report.evidence_source == "controlled_evaluation"
+    assert report.model_artifact_sha256 == "ab" * 32
+    assert report.evaluation_device == GPU["device"]
+    assert report.dimension_scores[rr.SOURCE_SELECTION].score == 1.0
+    assert report.total_duration_ms == 5000.0
+
+
+def _flip_first(record):
+    first = record["predictions"][0]
+    first["choice"] = "N" if first["choice"] != "N" else "A"
+
+
+@pytest.mark.parametrize("tamper,message", [
+    (lambda r: _flip_first(r), "Recorded scores"),
+    (lambda r: r["scores"]["conflict"].update(accuracy=0.123), "Recorded scores"),
+    (lambda r: r["predictions"].pop(), "cover exactly"),
+    (lambda r: r["predictions"].append(dict(r["predictions"][0])), "duplicated"),
+    (lambda r: r["benchmark"].update(split="test_iid"), "frozen held-out"),
+    (lambda r: r["benchmark"].update(split="train"), "frozen held-out"),
+    (lambda r: r["runtime"].update(device=" "), "device"),
+    (lambda r: r.update(finished_utc=r["started_utc"]), "finish after"),
+    (lambda r: r.update(adapter_sha256="not-a-digest"), "Adapter digest"),
+    (lambda r: r["evaluator"].update(name="someone.else"), "Evaluator identity"),
+    (lambda r: r.update(extra="private text"), "schema"),
+])
+def test_tampered_records_fail_even_when_resealed(dataset, tamper, message):
+    record = json.loads(json.dumps(run()))
+    tamper(record)
+    with pytest.raises(rr.RunRecordError, match=message) as err:
+        rr.verify_record(reseal(record), dataset)
+    assert "private text" not in str(err.value)
+
+
+def test_edited_record_without_reseal_fails_self_digest(dataset):
+    record = json.loads(json.dumps(run()))
+    _flip_first(record)
+    with pytest.raises(rr.RunRecordError, match="self-digest"):
+        rr.verify_record(record, dataset)
+
+
+def test_split_file_must_match_pin(dataset, tmp_path):
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    rows = json.loads((dataset / "test_ood.json").read_bytes())
+    rows[0]["choice"] = "N" if rows[0]["choice"] != "N" else "A"
+    (copy / "test_ood.json").write_bytes(rr.canonical(rows))
+    with pytest.raises(rr.RunRecordError, match="pinned digest"):
+        rr.verify_record(run(), copy)
+
+
+# ---------------------------------------------------------------- registry cross-check
+
+def _registry(tmp_path):
+    reg = ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
+    reg.register_initial_champion(model_id="base", base_model_name_or_path="base", overall_score=0.5)
+    return reg
+
+
+def _import(reg, tmp_path, dataset, record, name):
+    path = tmp_path / f"{record['run_id']}.json"
+    harness.write_record(record, path)
+    return reg.import_evaluation(path, dataset, name)
+
+
+def test_import_stores_verified_record_and_report_round_trips(tmp_path, dataset):
+    reg = _registry(tmp_path)
+    report = _import(reg, tmp_path, dataset, run(scorer=always_a), "base")
+    assert (tmp_path / "registry" / "evaluations" / f"{report.report_id[5:]}.json").exists()
+    reg.verify_report_record(report)
+
+
+def test_import_refuses_unverifiable_record(tmp_path, dataset):
+    reg = _registry(tmp_path)
+    record = json.loads(json.dumps(run()))
+    _flip_first(record)
+    path = tmp_path / "bad.json"
+    path.write_bytes(rr.canonical(reseal(record)))
+    with pytest.raises(rr.RunRecordError):
+        reg.import_evaluation(path, dataset, "cand")
+    assert not (tmp_path / "registry" / "evaluations").exists() or \
+        not any((tmp_path / "registry" / "evaluations").iterdir())
+
+
+@pytest.mark.parametrize("field,value", [("evaluation_device", "cuda:1 Other"), ("overall_score", 1.0),
+                                         ("model_artifact_sha256", "cd" * 32)])
+def test_report_must_equal_its_record(tmp_path, dataset, field, value):
+    reg = _registry(tmp_path)
+    report = _import(reg, tmp_path, dataset, run(scorer=always_a), "base")
+    setattr(report, field, value)
+    with pytest.raises(rr.RunRecordError, match="differs"):
+        reg.verify_report_record(report)
+
+
+@pytest.mark.asyncio
+async def test_hand_built_controlled_reports_cannot_promote(tmp_path, dataset):
+    """Closes the Sprint 42 gap: claiming evidence_source='controlled_evaluation' is not enough."""
+    from tests.unit.test_sprint_42_promotion_controls import compare, report
+    reg = _registry(tmp_path)
+    folder = adapter_dir(tmp_path)
+    cmp = compare(report("base", 0.80), report("cand", 0.90))
+    cmp.candidate_report.model_artifact_sha256 = artifact_sha256(folder)
+    decision = PromotionEngine().evaluate(cmp)
+    assert decision.is_promoted  # the policy alone would accept these hand-built reports
+    with pytest.raises(PromotionControlError, match="verified evaluation run"):
+        await reg.promote_candidate(
+            candidate_id="cand", base_model_name_or_path="base", comparison=cmp,
+            promotion_decision=decision, adapter_path=str(folder),
+            adapter_hash=artifact_sha256(folder), approved_by="munna",
+        )
+    assert reg.get_active_champion().version == "v1"
+
+
+def test_benchmark_alone_never_makes_an_adapter_promotable(tmp_path, dataset):
+    """The Sprint 38 benchmark covers source selection only, so critical dimensions stay missing."""
+    reg = _registry(tmp_path)
+    folder = adapter_dir(tmp_path)
+    champ = _import(reg, tmp_path, dataset, run(scorer=always_a), "base")
+    cand = _import(reg, tmp_path, dataset, run(scorer=oracle, adapter=artifact_sha256(folder)), "cand")
+    cmp = CandidateComparisonReport(
+        candidate_model="cand", champion_model="base", benchmark_hash=cand.benchmark_hash,
+        candidate_score=cand.overall_score, champion_score=champ.overall_score,
+        overall_delta=cand.overall_score - champ.overall_score, overall_relative_delta_pct=0.0,
+        dimension_deltas={}, candidate_hard_fails=0, champion_hard_fails=0,
+        verdict=EvaluationVerdict.PROMOTABLE, candidate_report=cand, champion_report=champ,
+    )
+    decision = PromotionEngine().evaluate(cmp)
+    assert decision.verdict == PromotionVerdict.INCONCLUSIVE
+    assert any("factuality" in r for r in decision.rejection_reasons)
