@@ -1,4 +1,9 @@
-"""Replay a legacy SmolLM2-135M evaluation locally without publishing a new record."""
+"""Replay an evaluation record locally without publishing a new record.
+
+Sprint 45 replays Sprint 41-form records against the pinned SmolLM2-135M snapshot. Sprint 48 adds records
+for other approved base profiles (Sprint 46): those need ``--snapshot DIR``, which must hold exactly the
+profile's pinned files before scoring and still hold them afterwards.
+"""
 from __future__ import annotations
 
 import argparse
@@ -36,35 +41,56 @@ def _check_adapter(adapter: Path | None, expected: str | None) -> None:
         raise Refusal("Adapter digest differs from the record.")
 
 
-def _read_record(path: Path, dataset: Path) -> dict:
+def _read_record(path: Path, dataset: Path, snapshot: Path | None) -> tuple[dict, str]:
     record = records.load_record(path)
     if not isinstance(record, dict) or not isinstance(record.get("base"), dict):
         raise Refusal("Missing evaluation record or base identity.")
-    if records.canonical(record["base"]) != records.canonical(records.PINNED_BASE):
-        raise Refusal("Only the exact legacy SmolLM2-135M base is supported.")
+    profile = records.base_profile(record["base"])
     records.verify_record(record, dataset)
-    if (record["base"]["revision"] != harness.REVISION
-            or record["base"]["files"] != harness.HASHES):
-        raise Refusal("The local harness uses a different base snapshot.")
+    if profile == records.LEGACY_PROFILE:
+        if snapshot is not None:
+            raise Refusal("The 135M base replays from the pinned local snapshot; omit --snapshot.")
+        if (record["base"]["revision"] != harness.REVISION
+                or record["base"]["files"] != harness.HASHES):
+            raise Refusal("The local harness uses a different base snapshot.")
+    else:
+        if snapshot is None:
+            raise Refusal("This record's base profile requires an explicit local --snapshot directory.")
+        if (harness.APPROVED_BASES.get(profile) != records.APPROVED_BASES[profile]
+                or records.canonical(record["base"]) != records.canonical(harness.profile_base(profile))):
+            raise Refusal("The local harness and verifier disagree about this base profile.")
     benchmark = record["benchmark"]
     split = benchmark["split"]
     if (benchmark["split_sha256"] != harness.PINNED_TESTS[split]
             or benchmark["prompts_sha256"] != harness.PINNED_PROMPTS[split]):
         raise Refusal("Replay and record benchmark identities differ.")
-    return record
+    return record, profile
 
 
-def replay(path: Path, dataset: Path, adapter: Path | None = None) -> dict:
+def _check_snapshot(snapshot: Path, files: dict) -> None:
+    try:
+        harness.validate_snapshot(snapshot, files)
+    except (OSError, ValueError) as exc:
+        raise Refusal("The local snapshot differs from the record's base profile.") from exc
+
+
+def replay(path: Path, dataset: Path, adapter: Path | None = None, snapshot: Path | None = None) -> dict:
     """Compare choices by id. A match says nothing about the origin of the recorded predictions."""
-    for local in (path, dataset, adapter):
+    for local in (path, dataset, adapter, snapshot):
         if local is not None and (local.as_posix().startswith("//") or str(local).startswith("\\\\")):
             raise Refusal("Network paths are unsupported.")
-    record = _read_record(path, dataset)
+    record, profile = _read_record(path, dataset, snapshot)
     split = record["benchmark"]["split"]
     expected = record["adapter_sha256"]
     _check_adapter(adapter, expected)
-    # The shared loader validates all four base files and uses local files only.
-    scorer, runtime, tokens = harness.torch_scorer(adapter)
+    legacy = profile == records.LEGACY_PROFILE
+    files = None if legacy else harness.APPROVED_BASES[profile]["files"]
+    if legacy:
+        # The shared loader validates all four base files and uses local files only.
+        scorer, runtime, tokens = harness.torch_scorer(adapter)
+    else:
+        _check_snapshot(snapshot, files)
+        scorer, runtime, tokens = harness.torch_scorer(adapter, base_dir=snapshot, files=files)
     if tokens != record["base"]["choice_token_ids"]:
         raise Refusal("Loaded choice tokens differ from the recorded A/B/N order.")
     logits: list[Sequence[float]] = []
@@ -76,8 +102,10 @@ def replay(path: Path, dataset: Path, adapter: Path | None = None) -> dict:
 
     # The harness pins rendered prompts, checks finite triples and resolves ties itself.
     fresh = harness.evaluate(split, capture, adapter_sha256=expected, runtime=runtime,
-                             choice_token_ids=tokens)
+                             choice_token_ids=tokens, profile=None if legacy else profile)
     _check_adapter(adapter, expected)
+    if not legacy:
+        _check_snapshot(snapshot, files)
     if records.canonical(fresh["base"]) != records.canonical(record["base"]):
         raise Refusal("The replay base differs from the record.")
 
@@ -97,14 +125,14 @@ def replay(path: Path, dataset: Path, adapter: Path | None = None) -> dict:
         raise Refusal("Replay did not cover the whole recorded split.")
     return {
         "status": "mismatch" if mismatches else "match",
-        "run_id": record["run_id"], "device": runtime["device"], "split": split,
+        "run_id": record["run_id"], "device": runtime["device"], "split": split, "base_profile": profile,
         "compared": len(logits), "mismatches": mismatches,
     }
 
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
-        raise Refusal("Expected RECORD --dataset DIR [--adapter DIR].")
+        raise Refusal("Expected RECORD --dataset DIR [--adapter DIR] [--snapshot DIR].")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -112,9 +140,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("record", type=Path)
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--adapter", type=Path)
+    parser.add_argument("--snapshot", type=Path)
     try:
         args = parser.parse_args(argv)
-        result = replay(args.record, args.dataset, args.adapter)
+        result = replay(args.record, args.dataset, args.adapter, args.snapshot)
     except (Refusal, records.RunRecordError) as exc:
         result = {"status": "refused", "reason": str(exc)}
     except Exception:

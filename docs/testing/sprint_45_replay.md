@@ -17,7 +17,9 @@ Replay uses the harness on the current device, including its in-context A/B/N to
 | --- | --- |
 | 0 | Every row ID reproduced its recorded choice. |
 | 1 | Inspect each mismatch ID, recorded and replayed choices and the gap between the two highest replay logits. A zero margin means a top tie. Small margins can be sensitive to precision but still count as mismatches. |
-| 2 | Replay refused. Check the record, frozen split, base, token order, adapter identity and installed dependencies. Profiled bases are outside this replay format. |
+| 2 | Replay refused. Check the record, frozen split, base, token order, adapter identity and installed dependencies. |
+
+**Sprint 48, approved base profiles.** A record that names an approved base profile (Sprint 46) needs `--snapshot DIR` with exactly that profile's pinned files; replay checks them before scoring and again before reporting, and refuses if they differ or changed. A 135M record refuses `--snapshot`. An unknown or withdrawn profile, or a profile on which the harness and verifier disagree, is refused. The JSON result names the `base_profile`. No real non-135M profile is pinned yet.
 
 Replay does not publish a record, write the registry or authorize activation. Matching choices cannot authenticate the original run or establish model quality. CPU fixture tests replace the loader and scorer. Hardware reproducibility is unverified.
 

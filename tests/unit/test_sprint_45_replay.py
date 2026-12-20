@@ -89,8 +89,8 @@ def test_invalid_inputs_refused_before_model_load(invoke, tmp_path, heldout_data
         (dataset / "test_ood.json").write_bytes(b"[]")
     code, result = call(record if problem == "digest" else reseal(record), dataset=dataset)
     assert code == 2 and result["status"] == "refused"
-    if problem == "profile":
-        assert "135M" in result["reason"]
+    if problem == "profile":  # Sprint 48: unknown profiles are refused by the shared verifier
+        assert "not an approved evaluation base" in result["reason"]
     loader.assert_not_called()
 
 
