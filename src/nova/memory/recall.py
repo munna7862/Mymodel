@@ -98,6 +98,10 @@ class RecallReport(BaseModel):
         return "\n".join(lines)
 
 
+def contains_controls(value: str) -> bool:
+    return bool(_CONTROLS.search(value))
+
+
 def local_provider(provider: ModelProvider) -> bool:
     """An externally hosted Ollama service must not silently receive local memories."""
     if isinstance(provider, OllamaProvider):
@@ -197,7 +201,7 @@ def assess_claim(item: MemoryItem, now: datetime, freshness: timedelta,
         if not isinstance(evidence, list) or not 2 <= len(evidence) <= 9:
             return None, "invalid evidence"
         for ref in evidence:
-            if _CONTROLS.search(ref["uri"]):
+            if contains_controls(ref["uri"]):
                 return None, "unsafe evidence"
             meta = ref["metadata"]
             age = now - datetime.fromisoformat(meta["fetched_at"])
@@ -211,7 +215,7 @@ def assess_claim(item: MemoryItem, now: datetime, freshness: timedelta,
             return None, "invalid evidence"
         audit = WebSecuritySanitizer().sanitize(item.content)
         if (audit.injection_detected or audit.sanitized_text != item.content
-                or _CONTROLS.search(item.content) or re.search(r"\[/?INST\]", item.content, re.I)):
+                or contains_controls(item.content) or re.search(r"\[/?INST\]", item.content, re.I)):
             return None, "unsafe evidence"
         sources = [
             RecallSource(url=urlsplit(ref["uri"])._replace(query="", fragment="").geturl(),

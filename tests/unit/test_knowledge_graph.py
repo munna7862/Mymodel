@@ -20,7 +20,10 @@ async def in_memory_kg_store():
     """Provide an isolated in-memory SQLite KnowledgeGraphStore fixture."""
     store = KnowledgeGraphStore(db_url="sqlite+aiosqlite:///:memory:")
     await store.initialize()
-    return store
+    try:
+        yield store
+    finally:
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -205,8 +208,11 @@ async def test_json_and_graphml_export_import(in_memory_kg_store: KnowledgeGraph
         # Import into fresh store
         fresh_store = KnowledgeGraphStore(db_url="sqlite+aiosqlite:///:memory:")
         await fresh_store.initialize()
-        count = await fresh_store.import_graphml(str(gml_path))
-        assert count >= 2
-        earth_rels = await fresh_store.find_relations(subject="Earth")
-        assert len(earth_rels) == 1
-        assert earth_rels[0].object_name == "Sun"
+        try:
+            count = await fresh_store.import_graphml(str(gml_path))
+            assert count >= 2
+            earth_rels = await fresh_store.find_relations(subject="Earth")
+            assert len(earth_rels) == 1
+            assert earth_rels[0].object_name == "Sun"
+        finally:
+            await fresh_store.close()

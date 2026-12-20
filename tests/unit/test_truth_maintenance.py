@@ -26,7 +26,10 @@ async def tms_setup():
     await kg_store.initialize()
     error_journal = ErrorJournalStore()
     tms = TruthMaintenanceEngine(kg_store=kg_store, error_journal=error_journal)
-    return kg_store, error_journal, tms
+    try:
+        yield kg_store, error_journal, tms
+    finally:
+        await kg_store.close()
 
 
 @pytest.mark.asyncio

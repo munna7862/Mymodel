@@ -134,19 +134,22 @@ def verified_memories(result: MissionResult) -> list[MemoryItemCreate]:
     return list(items.values())
 
 
-async def _persist(store: SQLiteMemoryStore, result: MissionResult, items: list[MemoryItemCreate]) -> int:
+async def _persist(store: SQLiteMemoryStore, result: MissionResult, items: list[MemoryItemCreate],
+                   target_ids: frozenset[str] | None = None) -> int:
     if not result.refresh:
         return len(await store.create_many(items))
     report = result.verification
     if report is None or report.prior_conflicts or report.status != "verified":
         result.changes = RefreshSummary(skipped=len(items))
     else:
-        result.changes = await refresh_verified(store, items)
+        result.changes = await refresh_verified(store, items, target_ids=target_ids)
     return result.changes.saved
 
 
-async def save_verified(result: MissionResult) -> int:
+async def save_verified(result: MissionResult, *, target_ids: frozenset[str] | None = None) -> int:
     """CLI and API persistence after successful delivery, with a short-lived store."""
+    if target_ids is not None and not result.refresh:
+        raise ValueError("Targeted persistence requires a refresh mission.")
     items = verified_memories(result)
     if not items:
         if result.refresh:
@@ -155,7 +158,7 @@ async def save_verified(result: MissionResult) -> int:
     store = SQLiteMemoryStore(db_url="sqlite+aiosqlite:///data/memory/nova_memory.db")
     try:
         await store.initialize()
-        return await _persist(store, result, items)
+        return await _persist(store, result, items, target_ids)
     finally:
         await store.close()
 

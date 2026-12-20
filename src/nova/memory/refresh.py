@@ -52,7 +52,7 @@ def _related(a: str, b: str) -> bool:
     return bool(left and right and left.groups() == right.groups())
 
 
-def _historical(row: MemoryDBModel) -> dict[str, tuple[datetime, str]]:
+def historical_sources(row: MemoryDBModel) -> dict[str, tuple[datetime, str]]:
     """Older records may have expired. Check their original evidence before linking."""
     data = row.provenance
     if (not row.source_id or data["lineage"] != CandidateCollector.research_lineage(
@@ -88,7 +88,7 @@ async def _revise(session: AsyncSession, new: MemoryItem, previous: list[MemoryD
     reasons: set[str] = set()
     for old in previous:
         try:
-            sources = _historical(old)
+            sources = historical_sources(old)
             latest = max(date for date, _ in sources.values())
             if old.source_id == new.source_id or fresh.oldest <= latest:
                 summary.skipped += 1
@@ -147,7 +147,8 @@ async def _revise(session: AsyncSession, new: MemoryItem, previous: list[MemoryD
         _queue(session, new.id, OutboxAction.UPSERT)
 
 
-async def refresh_verified(store: SQLiteMemoryStore, items: list[MemoryItemCreate]) -> RefreshSummary:
+async def refresh_verified(store: SQLiteMemoryStore, items: list[MemoryItemCreate], *,
+                           target_ids: frozenset[str] | None = None) -> RefreshSummary:
     """Serialize competing refreshes before reading predecessors. Never edit an old claim."""
     if not items or len(items) > 16:
         return RefreshSummary(skipped=len(items))
@@ -176,6 +177,11 @@ async def refresh_verified(store: SQLiteMemoryStore, items: list[MemoryItemCreat
         prior = {row.id: row for row in records}
         now = datetime.now(timezone.utc)
         for candidate, group in zip(items, groups):
+            # A scheduled mission may only revise a group that still contains
+            # one of the records selected before generation started.
+            if target_ids is not None and target_ids.isdisjoint(group):
+                summary.skipped += 1
+                continue
             await _revise(session, MemoryItem(**candidate.model_dump()), [prior[k] for k in group], now, summary)
     return summary
 

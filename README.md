@@ -105,6 +105,35 @@ Only fully verified refresh reports with no recorded conflicts can update memory
 
 Refresh uses conservative English rules for negation, selected single-valued relationships and simple counts such as *Atlas has 12 stations*. Reworded findings or historical measurements may not qualify. Use ordinary missions for new topics. A refresh checks at most 16 findings against 10,000 stored research records with at most 128 related records. It skips ambiguous or oversized batches. Local history shows each saved decision, reason, mission, source and prior version. Skipped attempts do not create revisions.
 
+### Schedule local knowledge maintenance
+
+From the project root, preview the queue without starting a model or changing memory. Then start the worker in its own terminal if you want periodic checks.
+
+```sh
+uv run nova maintenance plan
+uv run nova maintenance watch
+```
+
+The worker checks immediately, then waits between cycles. Keep the terminal open and stop with Ctrl+C. Starting NOVA, the dashboard or the API alone does not enable maintenance. Use `uv run nova maintenance run` for one governed cycle. A manually started cycle may defer because typing counts as activity. Use `--model` to select a locally installed Ollama tag and `--config` for a different scheduler YAML file.
+
+NOVA groups eligible verified claims by their original mission question. It prioritizes disputes, changed sources, expired evidence and aging evidence in that order. Importance and age break ties. The planner checks up to 10,000 records. It skips invalid evidence and simulations. Preview includes the original questions, so treat its output as private. A due topic may still be cooling down.
+
+| Setting in [config/scheduler.yaml](config/scheduler.yaml) | Default |
+| --- | --- |
+| `interval_minutes` | 60 minutes after each cycle |
+| `age_days` | 30 days since the oldest supporting fetch |
+| `cooldown_hours` | 24 hours per normalized goal |
+| `cycle_limit` | 2 attempts per cycle, one at a time |
+| `daily_limit` | 6 attempts per rolling 24 hours |
+| `max_steps` | 2 research steps plus synthesis |
+| `timeout_seconds` | 120 seconds per research attempt, excluding atomic persistence |
+
+The worker uses the existing idle, power, CPU, memory and available GPU checks before generation and polls while it runs. The default idle threshold is 20 minutes. The current idle probe supports Windows and defers if it cannot confirm inactivity. User activity or resource pressure interrupts generation. Failed and interrupted attempts consume budget. Keep the scheduler databases under `data/memory` to preserve cooldowns and budgets across restarts.
+
+Scheduled research uses the local index and Ollama on loopback. Use a local model and a trusted local daemon. The worker refuses explicitly cloud-tagged models. It never starts web research or training. If the index has no newer corroboration, ingest fresh documents or authorize an online refresh manually. Only groups containing a selected record can be revised, under the same verification rules as manual refresh.
+
+Read the last cycle and 20 recent attempts with `uv run nova maintenance status`, or open **Missions → Knowledge maintenance** and select **Update report**. The local read-only endpoint `GET /api/v1/maintenance` omits questions and evidence. Cycle completion means the worker finished checking the queue. Inspect each attempt for failure, interruption or changes. Use `uv run nova memory history` for actual prior and revised findings, linked by mission ID.
+
 ### Opt-in live research
 
 The default mission checks local documents only. For a single web-enabled mission with a running Ollama model, use one of these commands.
