@@ -277,3 +277,16 @@ async def test_changed_index_does_not_release_disputed_claims():
     report = await recall(GOAL)
     assert not report.items and "conflict" in report.refresh_reasons
     assert await save_verified(mission(mid="retry", days=0.5)) == 0
+
+
+@pytest.mark.asyncio
+async def test_history_reads_early_revisions_without_reasons():
+    from nova.memory.refresh import history
+
+    await seed()
+    await save_verified(mission())
+    with sqlite3.connect(DB) as db:
+        db.execute("UPDATE memories SET provenance=json_remove(provenance, '$.refresh.reasons') WHERE version=2")
+    db.close()
+    entry, = await history(1)
+    assert entry["decision"] == "corrected" and entry["reasons"] == []

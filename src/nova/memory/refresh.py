@@ -222,7 +222,8 @@ async def history(limit: int) -> list[dict[str, Any]]:
             if not change:
                 continue
             previous = await session.scalars(research.where(MemoryDBModel.id.in_(change["previous"])))
-            entries.append(HistoryEntry(at=change["at"], decision=change["decision"], reasons=change["reasons"],
+            entries.append(HistoryEntry(at=change["at"], decision=change["decision"],
+                                        reasons=change.get("reasons", []),
                                         previous=[_revision(old) for old in previous],
                                         finding=_revision(row)).model_dump(mode="json"))
         return entries
