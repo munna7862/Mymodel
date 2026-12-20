@@ -302,3 +302,42 @@ async def test_invalid_database_has_sanitized_preview(capsys):
     args = build_parser().parse_args(["maintenance", "plan", "--config", str(config)])
     assert await run_maintenance(args) == 1
     assert "Maintenance unavailable" in capsys.readouterr().err
+
+
+@pytest.mark.asyncio
+async def test_scheduled_persistence_cannot_change_an_unselected_topic():
+    await seed("Atlas")
+    await seed("Delta", 2)
+    selected, = await plan(Policy())
+    hits = await seed("Temporary", 1, claim="Delta has 15 stations")
+    # Remove the fixture row so the existing Delta group is the only matching target.
+    with sqlite3.connect(DATABASE) as db:
+        db.execute("UPDATE memories SET status='ARCHIVED' WHERE source_id='Temporary-1'")
+    db.close()
+    report = verify("Delta has 15 stations [1][2].", hits, simulated=False)
+    result = MissionResult("refresh", selected.goal, MissionStatus.COMPLETED,
+                           report.answer(), verification=report, refresh=True)
+    assert await save_verified(result, target_ids=frozenset(selected.ids)) == 0
+    assert result.changes.skipped == 1
+    assert [m.claim for m in (await recall("Delta stations")).items] == ["Delta has 12 stations"]
+
+
+@pytest.mark.asyncio
+async def test_budget_opens_after_rolling_day_and_resource_recovery():
+    from nova.scheduler.maintenance import LEDGER
+    from nova.scheduler.resource_manager import HardwareSnapshot, ResourceGovernor
+
+    await seed()
+    scheduler = worker(daily_limit=1)
+    governor = ResourceGovernor.from_yaml(Path(__file__).resolve().parents[2] / "config/scheduler.yaml")
+    governor.idle_detector.get_inactivity_seconds = Mock(return_value=7200)
+    governor.telemetry.collect = Mock(return_value=HardwareSnapshot(ac_connected=False))
+    scheduler.governor = governor
+    assert (await scheduler.cycle()).state == "deferred"
+    assert "AC_POWER_DISCONNECTED" in status().last.reasons
+    governor.telemetry.collect.return_value = HardwareSnapshot(ac_connected=True)
+    assert (await scheduler.cycle()).attempts == 1
+    with sqlite3.connect(LEDGER) as db:
+        db.execute("UPDATE attempts SET started=started-86401")
+    db.close()
+    assert (await scheduler.cycle()).attempts == 1
