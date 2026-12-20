@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from nova.api.app import create_app
 from nova.learning.research import verify
 from nova.memory.recall import DATABASE, recall
 from nova.memory.refresh import history
@@ -130,3 +131,127 @@ async def test_remote_provider_never_runs():
     scheduler.provider.base_url = "https://remote.example"
     assert (await scheduler.cycle()).state == "provider_blocked"
     scheduler.provider.generate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_periodic_watch_rescans_and_stops(monkeypatch):
+    scheduler = worker(interval_minutes=2, cycle_limit=1)
+    schedule = scheduler.watch()
+    assert (await anext(schedule)).state == "idle"
+    await seed()
+    await seed("Beta")
+    pause = AsyncMock()
+    from nova.scheduler import maintenance
+    with monkeypatch.context() as ctx:
+        ctx.setattr(maintenance.asyncio, "sleep", pause)
+        second = await anext(schedule)
+    assert second.due == 2 and second.attempts == 1
+    assert pause.await_args_list[0].args == (120,)
+    await schedule.aclose()
+    assert (await worker().cycle()).attempts == 1
+
+
+@pytest.mark.asyncio
+async def test_interruption_before_commit_and_timeout(monkeypatch):
+    await seed()
+    scheduler = worker()
+    monkeypatch.setattr("nova.scheduler.maintenance.POLL_SECONDS", 0.01)
+    scheduler.governor.evaluate.side_effect = [
+        ResourceDecision(state=ResourceState.READY, is_eligible=True),
+        ResourceDecision(state=ResourceState.BLOCKED, is_eligible=False, should_pause=True,
+                         reasons=["GPU_TEMPERATURE_EXCEEDED"]),
+    ]
+
+    async def stall(*args, **kwargs):
+        await asyncio.Event().wait()
+
+    scheduler.provider.generate.side_effect = stall
+    assert (await scheduler.cycle()).state == "deferred"
+    assert status().recent[0].outcome == "interrupted"
+    await seed("Other")
+    other = worker(timeout_seconds=1)
+    other.provider.generate.side_effect = stall
+    await asyncio.wait_for(other.cycle(), 5)
+    assert status().recent[0].outcome == "timeout"
+    assert not await history(10)
+
+
+@pytest.mark.asyncio
+async def test_priority_disputes_expiration_and_simulation():
+    await seed("Ancient", 370)
+    await seed("Dispute", 2)
+    await seed("Dispute", 1, 19)
+    await seed("Simulated")
+    with sqlite3.connect(DATABASE) as db:
+        db.execute("UPDATE memories SET is_simulation=1 WHERE source_id='Simulated-60'")
+    db.close()
+    assert [job.reason for job in await plan(Policy())] == ["dispute", "expired"]
+
+
+@pytest.mark.asyncio
+async def test_failure_and_crash_recovery():
+    from nova.scheduler.maintenance import LEDGER
+
+    await seed()
+    scheduler = worker()
+    scheduler.provider.generate.side_effect = RuntimeError("private diagnostic")
+    await scheduler.cycle()
+    assert status().recent[0].outcome == "failed"
+    assert "diagnostic" not in status().model_dump_json()
+    with sqlite3.connect(LEDGER) as db:
+        db.execute("UPDATE attempts SET report=json_set(report, '$.outcome','running')")
+    db.close()
+    assert (await worker().cycle()).state == "cooldown"
+    assert status().recent[0].outcome == "interrupted"
+
+
+@pytest.mark.asyncio
+async def test_report_local_only():
+    import httpx
+    from nova.model.mock import MockProvider
+
+    await seed()
+    await worker().cycle()
+    app = create_app(provider=MockProvider(), identity_path=str(Path(__file__).resolve().parents[2] / "config/identity.yaml"))
+    for host, origin, code in [("127.0.0.1", "http://localhost", 200),
+                               ("127.0.0.1", "https://elsewhere.example", 403),
+                               ("10.1.1.1", "http://localhost", 403)]:
+        transport = httpx.ASGITransport(app=app, client=(host, 8000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as api:
+            r = await api.get("/api/v1/maintenance", headers={"Origin": origin})
+            assert r.status_code == code and "Atlas" not in r.text
+            if code == 200:
+                assert r.json()["last"]["attempts"] == 1
+    await app.state.agent.close()
+
+
+@pytest.mark.asyncio
+async def test_cli_local_transport_and_config(monkeypatch, capsys):
+    import httpx
+    from nova.cli.main import build_parser
+    from nova.cli.maintenance import run_maintenance
+    from nova.scheduler.resource_manager import ResourceGovernor
+
+    await seed()
+    path = Path("schedule.yml")
+    path.write_text("knowledge_maintenance: {cycle_limit: 0}", encoding="utf-8")
+    args = build_parser().parse_args(["maintenance", "run", "--config", str(path)])
+    assert await run_maintenance(args) == 1
+    path.write_text("knowledge_maintenance: {max_steps: 1}", encoding="utf-8")
+    args.action = "plan"
+    assert await run_maintenance(args) == 0 and "Atlas stations" in capsys.readouterr().out
+    assert status().last is None
+    requests = []
+
+    async def respond(self, method, url, **kwargs):
+        requests.append((method, url))
+        return httpx.Response(200, json={"response": "No evidence."})
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", respond)
+    monkeypatch.setattr(ResourceGovernor, "evaluate", worker().governor.evaluate)
+    args.action = "run"
+    assert await run_maintenance(args) == 0
+    assert requests == [("POST", "http://127.0.0.1:11434/api/generate")] * 2
+    args.action = "status"
+    assert await run_maintenance(args) == 0
+    assert "no_change" in capsys.readouterr().out
