@@ -123,7 +123,7 @@ class ConsentStore:
                 fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 os.close(fd)
                 break
-            except FileExistsError:
+            except (FileExistsError, PermissionError):  # Windows: a lock being deleted raises EACCES
                 if time.monotonic() >= deadline:
                     raise LearningBusyError(f"Consent is locked ('{self.lock_path}').")
                 time.sleep(0.02)
@@ -234,7 +234,7 @@ class CycleLedger:
             try:
                 self._acquire(self.lock_path)
                 break
-            except FileExistsError:
+            except (FileExistsError, PermissionError):  # Windows: a lock being deleted raises EACCES
                 if time.monotonic() >= deadline:
                     raise LearningBusyError(f"Learning ledger is locked ('{self.lock_path}').")
                 time.sleep(0.05)
@@ -247,7 +247,7 @@ class CycleLedger:
         """Only one cycle at a time, across processes. A crash leaves the marker for manual removal."""
         try:
             self._acquire(self.running_path)
-        except FileExistsError:
+        except (FileExistsError, PermissionError):  # Windows: a lock being deleted raises EACCES
             raise LearningBusyError(
                 f"Another learning cycle is running ('{self.running_path}'). If no NOVA process is "
                 "running, it was left by a crash; remove it after checking."

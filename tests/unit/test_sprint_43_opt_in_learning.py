@@ -438,17 +438,23 @@ def test_revocation_waits_for_an_in_progress_registration(env, monkeypatch):
 
 def test_concurrent_grants_and_revokes_leave_one_valid_file(env):
     grant(env)  # start from a consent so every revoke writes a new version
+    failures = []
+
     def flip(i):
-        if i % 2:
-            env["store"].revoke()
-        else:
-            grant(env)
+        try:
+            if i % 2:
+                env["store"].revoke()
+            else:
+                grant(env)
+        except Exception as e:  # surface thread failures instead of losing them
+            failures.append(repr(e))
 
     threads = [threading.Thread(target=flip, args=(i,)) for i in range(12)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
+    assert failures == []
     consent, problem = env["store"].read()
     assert consent is not None and problem is None
     folder = Path(env["paths"]["consent_path"]).parent
@@ -467,3 +473,19 @@ def test_ledger_failure_still_clears_the_running_marker(env, monkeypatch):
     with pytest.raises(OSError):
         sched.run_cycle(candidate_samples_override=samples())
     assert not Path(env["paths"]["ledger_path"] + ".running").exists()
+
+
+def test_lock_being_deleted_on_windows_is_retried(env, monkeypatch):
+    """On Windows, creating a lock file that another thread is deleting raises PermissionError."""
+    import nova.scheduler.learning_gate as lg
+    calls = {"n": 0}
+    original_open = lg.os.open
+
+    def flaky_open(path, flags, *args):
+        if str(path).endswith(".lock") and calls["n"] < 2:
+            calls["n"] += 1
+            raise PermissionError(13, "Access is denied")
+        return original_open(path, flags, *args)
+
+    monkeypatch.setattr(lg.os, "open", flaky_open)
+    assert grant(env).version == 1 and calls["n"] == 2

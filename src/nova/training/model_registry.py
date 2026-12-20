@@ -278,7 +278,7 @@ class ModelRegistry:
         """Hold the exclusive lock, reload state from disk and clear a crash-leftover canary."""
         try:
             fd = os.open(self.lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
+        except (FileExistsError, PermissionError):  # Windows: a lock being deleted raises EACCES
             raise RegistryLockedError(
                 f"Registry is locked by another operation ('{self.lock_file}'). "
                 "If no NOVA process is running, the lock is stale from a crash; remove it after checking."
@@ -334,7 +334,7 @@ class ModelRegistry:
         """Rewrite the pointer from the manifest, which is the source of truth."""
         try:
             fd = os.open(self.lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
+        except (FileExistsError, PermissionError):  # Windows: a lock being deleted raises EACCES
             raise RegistryLockedError(f"Registry is locked by another operation ('{self.lock_file}').")
         try:
             os.close(fd)
