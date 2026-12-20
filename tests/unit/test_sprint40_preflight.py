@@ -152,6 +152,17 @@ class Sprint40Test(unittest.TestCase):
         self.assertEqual(json.loads(buf.getvalue())["reason"], "nvidia_telemetry_unavailable")
         self.assertFalse((self.root / "out").exists())
 
+    def test_reload_returns_same_predictions_or_refuses(self):
+        from unittest.mock import Mock
+        model = Mock()
+        artifact = self.root / "adapter"
+        cuda._check_reload(model, artifact, lambda: [0, 1], [0, 1])
+        model.load_adapter.assert_called_once_with(str(artifact), adapter_name="verify_saved",
+                                                   is_trainable=False, local_files_only=True)
+        model.set_adapter.assert_called_once_with("verify_saved")
+        with self.assertRaisesRegex(cli.Refused, "saved_adapter_predictions_changed"):
+            cuda._check_reload(model, artifact, lambda: [0, 2], [0, 1])
+
     def test_hardware_limits(self):
         battery = SimpleNamespace(power_plugged=True)
         psutil = SimpleNamespace(sensors_battery=lambda: battery,
