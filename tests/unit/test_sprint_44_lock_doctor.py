@@ -143,3 +143,91 @@ def test_busy_consent_lock_message_points_to_doctor(tmp_path):
     write_owner(ledger.running_path)
     with pytest.raises(LearningBusyError, match="doctor"):
         ledger.begin_cycle()
+
+
+# ---------------------------------------------------------------- review fixes (Kira, #54)
+
+@pytest.mark.parametrize("change", [
+    {"process_started": None}, {"process_started": float("nan")}, {"process_started": 0},
+    {"process_started": True}, {"pid": 0}, {"pid": -5}, {"pid": True}, {"host": ""}, {"created_utc": None},
+])
+def test_incomplete_owner_stamp_is_unknown_and_kept(tmp_path, change):
+    lock = tmp_path / "x.lock"
+    write_owner(lock)
+    record = json.loads(lock.read_text())
+    record.update(change)
+    lock.write_text(json.dumps(record))
+    assert clear_if_stale(lock).state == "unknown_owner" and lock.exists()
+
+
+def test_owner_that_cannot_be_inspected_is_kept(tmp_path, monkeypatch):
+    import psutil
+
+    from nova import locking
+
+    lock = tmp_path / "x.lock"
+    write_owner(lock)
+
+    class Denied:
+        def __init__(self, pid):
+            raise psutil.AccessDenied(pid)
+
+    monkeypatch.setattr(locking.psutil, "Process", Denied)
+    status = clear_if_stale(lock)
+    assert status.state == "unverifiable" and lock.exists()
+
+
+def test_running_doctor_guard_blocks_a_second_clear(tmp_path):
+    from nova.locking import guard_path
+
+    lock = tmp_path / "x.lock"
+    write_owner(lock)
+    create_lock(guard_path(lock), "other doctor")
+    status = clear_if_stale(lock)
+    assert status.state == "doctor_busy" and lock.exists()
+    guard_path(lock).unlink()
+    assert clear_if_stale(lock).state == "cleared" and not guard_path(lock).exists()
+
+
+def test_replacement_owner_after_a_clear_is_never_removed(tmp_path):
+    lock = tmp_path / "x.lock"
+    write_owner(lock)
+    assert clear_if_stale(lock).state == "cleared"
+    create_lock(lock, "replacement worker")
+    assert clear_if_stale(lock).state == "live" and lock.exists()
+
+
+def test_concurrent_doctors_never_remove_a_new_owner(tmp_path):
+    import threading
+
+    lock = tmp_path / "x.lock"
+    for _ in range(20):
+        write_owner(lock)
+        taken = threading.Event()
+        errors = []
+
+        def worker():
+            while True:
+                try:
+                    create_lock(lock, "worker")
+                    taken.set()
+                    return
+                except (FileExistsError, PermissionError):
+                    pass
+
+        def doctor():
+            try:
+                for _ in range(30):
+                    clear_if_stale(lock)
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
+
+        threads = [threading.Thread(target=worker)] + [threading.Thread(target=doctor) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        assert not errors and taken.is_set()
+        status = inspect_lock(lock)
+        assert status.state == "live" and status.owner["purpose"] == "worker"
+        lock.unlink()

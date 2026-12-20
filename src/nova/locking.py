@@ -2,9 +2,9 @@
 
 Every NOVA lock file is created with O_EXCL and holds a small JSON owner record (pid, host, process start
 time, purpose, created time). A lock is *stale* only when it was taken on this host and its owner process
-is gone (or the pid now belongs to a newer process). Only stale locks are ever cleared, and clearing
-re-reads the record first so a lock that changed hands is left alone. Locks with no readable owner record
-(older versions or a crash mid-write) are reported, never removed automatically.
+is confirmed gone (or the pid now belongs to a newer process). Only stale locks are ever cleared, under a
+per-lock doctor guard. Locks with no complete owner record (older versions or a crash mid-write), from
+another host, or whose owner can't be inspected are reported, never removed automatically.
 """
 
 from __future__ import annotations
@@ -15,26 +15,31 @@ import os
 import socket
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Union
+import math
+from typing import Optional, Tuple, Union
 
 import psutil
 
 
-def _process_started(pid: int) -> Optional[float]:
-    """Start time of a running process, or None if it is gone (an exited zombie counts as gone)."""
+def _observe(pid: int) -> Tuple[str, Optional[float]]:
+    """("alive", start time), ("absent", None) when the process is gone (an exited zombie counts as gone),
+    or ("unknown", None) when it can't be inspected, for example access denied."""
     try:
         process = psutil.Process(pid)
         if process.status() == psutil.STATUS_ZOMBIE:
-            return None
-        return process.create_time()
-    except (psutil.Error, ValueError, OSError):
-        return None
+            return "absent", None
+        return "alive", process.create_time()
+    except psutil.NoSuchProcess:  # includes psutil.ZombieProcess
+        return "absent", None
+    except Exception:
+        return "unknown", None
 
 
 def owner_record(purpose: str) -> bytes:
     pid = os.getpid()
+    state, started = _observe(pid)
     return json.dumps({
-        "pid": pid, "host": socket.gethostname(), "process_started": _process_started(pid),
+        "pid": pid, "host": socket.gethostname(), "process_started": started if state == "alive" else None,
         "purpose": purpose, "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }, sort_keys=True).encode("utf-8")
 
@@ -55,7 +60,7 @@ class LockStatus:
     path: Path
     held: bool
     owner: Optional[dict]
-    state: str  # "free", "live", "stale", "unknown_owner", "other_host"
+    state: str  # free, live, stale, unknown_owner, other_host, unverifiable; doctor: cleared, doctor_busy
     detail: str
 
     def as_dict(self) -> dict:
@@ -63,7 +68,12 @@ class LockStatus:
                 "owner": self.owner}
 
 
+def _is_number(value: object) -> bool:
+    return type(value) in (int, float) and math.isfinite(value) and value > 0
+
+
 def _read_owner(path: Path) -> Optional[dict]:
+    """The owner record, or None unless it is complete: positive pid, host, purpose, finite start time."""
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
@@ -74,8 +84,10 @@ def _read_owner(path: Path) -> Optional[dict]:
         data = json.loads(raw)
     except (UnicodeDecodeError, ValueError):
         return None
-    if (type(data) is not dict or type(data.get("pid")) is not int or not isinstance(data.get("host"), str)
-            or not isinstance(data.get("purpose"), str)):
+    if (type(data) is not dict or type(data.get("pid")) is not int or data["pid"] <= 0
+            or not isinstance(data.get("host"), str) or not data["host"]
+            or not isinstance(data.get("purpose"), str) or not _is_number(data.get("process_started"))
+            or not isinstance(data.get("created_utc"), str)):
         return None
     return data
 
@@ -88,29 +100,52 @@ def inspect_lock(path: Union[str, Path]) -> LockStatus:
         return LockStatus(path, False, None, "free", "not held")
     if owner is None:
         return LockStatus(path, True, None, "unknown_owner",
-                          "held, but the file has no owner record; check no NOVA process is running, then "
-                          "remove it by hand")
+                          "held, but the file has no complete owner record; check no NOVA process is running, "
+                          "then remove it by hand")
     if owner["host"] != socket.gethostname():
         return LockStatus(path, True, owner, "other_host", f"held by a process on host {owner['host']}")
-    started = _process_started(owner["pid"])
-    recorded = owner.get("process_started")
-    if started is None:
+    state, started = _observe(owner["pid"])
+    if state == "unknown":
+        return LockStatus(path, True, owner, "unverifiable",
+                          f"owner process {owner['pid']} can't be inspected; left in place")
+    if state == "absent":
         return LockStatus(path, True, owner, "stale", f"owner process {owner['pid']} is no longer running")
-    if isinstance(recorded, (int, float)) and abs(started - recorded) > 1.0:
+    if abs(started - owner["process_started"]) > 1.0:
         return LockStatus(path, True, owner, "stale",
                           f"pid {owner['pid']} now belongs to a different, newer process")
     return LockStatus(path, True, owner, "live", f"held by running process {owner['pid']} ({owner['purpose']})")
 
 
+def guard_path(path: Union[str, Path]) -> Path:
+    path = Path(path)
+    return path.with_name(path.name + ".doctor")
+
+
 def clear_if_stale(path: Union[str, Path]) -> LockStatus:
-    """Remove the lock only if it is stale now and its owner record is unchanged since inspection."""
-    status = inspect_lock(path)
-    if status.state != "stale":
-        return status
+    """Remove the lock only if it is stale, serialized with any other doctor clearing the same lock.
+
+    A stale lock's owner is gone, so the only process that can remove it is a doctor, and doctors take
+    an exclusive guard file first. While the stale file exists no worker can take the lock, so the file
+    inspected under the guard is the file removed. An interrupted doctor leaves its guard behind; that
+    fails closed (reported as doctor_busy) until someone removes the guard by hand.
+    """
+    path = Path(path)
+    guard = guard_path(path)
     try:
-        if _read_owner(Path(path)) != status.owner:
-            return inspect_lock(path)
-        Path(path).unlink()
-    except FileNotFoundError:
-        return LockStatus(Path(path), False, None, "free", "released by its owner meanwhile")
-    return LockStatus(Path(path), False, status.owner, "cleared", status.detail)
+        create_lock(guard, f"nova doctor clearing {path.name}")
+    except (FileExistsError, PermissionError):
+        status = inspect_lock(path)
+        return LockStatus(path, status.held, status.owner, "doctor_busy",
+                          f"another nova doctor is clearing this lock, or an interrupted one left {guard}; "
+                          "check no doctor is running, then remove that file by hand")
+    try:
+        status = inspect_lock(path)
+        if status.state != "stale":
+            return status
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return LockStatus(path, False, None, "free", "released meanwhile")
+        return LockStatus(path, False, status.owner, "cleared", status.detail)
+    finally:
+        guard.unlink(missing_ok=True)
