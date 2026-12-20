@@ -71,7 +71,8 @@ class QualityGate:
     PII_PATTERNS = [
         ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b")),
         ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
-        ("credit_card", re.compile(r"\b(?:\d{4}[-\s]?){3}\d{4}\b")),
+        # Not inside a longer word/dash run, so UUIDs such as chunk ids are not cards.
+        ("credit_card", re.compile(r"(?<![\w-])(?:\d{4}[-\s]?){3}\d{4}(?![\w-])")),
     ]
 
     def __init__(
