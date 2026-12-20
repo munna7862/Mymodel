@@ -38,8 +38,12 @@ def ticking_clock():
     return lambda: next(moments)
 
 
-def run(split="test_ood", scorer=oracle, adapter=None, runtime=GPU):
-    return harness.evaluate(split, scorer, adapter_sha256=adapter, runtime=runtime, clock=ticking_clock())
+TOKENS = [330, 389, 442]
+
+
+def run(split="test_ood", scorer=oracle, adapter=None, runtime=GPU, tokens=TOKENS):
+    return harness.evaluate(split, scorer, adapter_sha256=adapter, runtime=runtime,
+                            choice_token_ids=tokens, clock=ticking_clock())
 
 
 def reseal(record):
@@ -66,8 +70,12 @@ def adapter_dir(tmp_path, name="cand", payload=b"weights"):
 
 # ---------------------------------------------------------------- shared definitions agree
 
-def test_pinned_splits_match_sprint_38():
+def test_pinned_inputs_match_their_sources():
+    from experiments.adapter import pilot
     assert rr.PINNED_SPLITS == ev.PINNED_TESTS
+    assert rr.PINNED_BASE["revision"] == pilot.REVISION and rr.PINNED_BASE["files"] == pilot.HASHES
+    report = json.loads(Path("reports/sprint_37_learning.json").read_text(encoding="utf-8"))
+    assert rr.PINNED_BASE["choice_token_ids"] == report["tokens"]
 
 
 def test_artifact_digest_matches_registry(tmp_path):
@@ -160,6 +168,10 @@ def _flip_first(record):
     (lambda r: r.update(finished_utc=r["started_utc"]), "finish after"),
     (lambda r: r.update(adapter_sha256="not-a-digest"), "Adapter digest"),
     (lambda r: r["evaluator"].update(name="someone.else"), "Evaluator identity"),
+    (lambda r: r["base"].update(choice_token_ids=[389, 330, 442]), "choice tokens"),
+    (lambda r: r["base"].update(choice_token_ids=[330, 389, 999]), "choice tokens"),
+    (lambda r: r["base"].update(revision="0" * 40), "pinned evaluation inputs"),
+    (lambda r: r["base"]["files"].update({"model.safetensors": "0" * 64}), "pinned evaluation inputs"),
     (lambda r: r.update(extra="private text"), "schema"),
 ])
 def test_tampered_records_fail_even_when_resealed(dataset, tamper, message):
@@ -232,7 +244,7 @@ def test_report_must_equal_its_record(tmp_path, dataset, field, value):
 
 @pytest.mark.asyncio
 async def test_hand_built_controlled_reports_cannot_promote(tmp_path, dataset):
-    """Closes the Sprint 42 gap: claiming evidence_source='controlled_evaluation' is not enough."""
+    """Claiming evidence_source='controlled_evaluation' is not enough; activation stays disabled."""
     from tests.unit.test_sprint_42_promotion_controls import compare, report
     reg = _registry(tmp_path)
     folder = adapter_dir(tmp_path)
@@ -240,10 +252,35 @@ async def test_hand_built_controlled_reports_cannot_promote(tmp_path, dataset):
     cmp.candidate_report.model_artifact_sha256 = artifact_sha256(folder)
     decision = PromotionEngine().evaluate(cmp)
     assert decision.is_promoted  # the policy alone would accept these hand-built reports
-    with pytest.raises(PromotionControlError, match="verified evaluation run"):
+    with pytest.raises(PromotionControlError, match="activation is disabled"):
         await reg.promote_candidate(
             candidate_id="cand", base_model_name_or_path="base", comparison=cmp,
             promotion_decision=decision, adapter_path=str(folder),
+            adapter_hash=artifact_sha256(folder), approved_by="munna",
+        )
+    assert reg.get_active_champion().version == "v1"
+
+
+@pytest.mark.asyncio
+async def test_resealed_fabricated_record_still_cannot_activate(tmp_path, dataset):
+    """Anyone who can write a record can recompute its digest: a fabricated, perfectly scoring record
+    imports as reproducible-looking evidence but never activates a candidate."""
+    from tests.unit.test_sprint_42_promotion_controls import compare, report
+    reg = _registry(tmp_path)
+    folder = adapter_dir(tmp_path)
+    fabricated = reseal(json.loads(json.dumps(run(scorer=oracle, adapter=artifact_sha256(folder)))))
+    path = tmp_path / "fabricated.json"
+    path.write_bytes(rr.canonical(fabricated))
+    imported = reg.import_evaluation(path, dataset, "cand")
+    reg.verify_report_record(imported)  # passes the audit check: it is internally consistent
+    cmp = compare(report("base", 0.80, duration=5000.0), report("cand", 0.90))
+    cmp.candidate_report = imported.model_copy(update={"dimension_scores": cmp.candidate_report.dimension_scores,
+                                                       "overall_score": 0.90})
+    cmp.champion_report.benchmark_hash = cmp.benchmark_hash = imported.benchmark_hash
+    with pytest.raises(PromotionControlError, match="activation is disabled"):
+        await reg.promote_candidate(
+            candidate_id="cand", base_model_name_or_path="base", comparison=cmp,
+            promotion_decision=PromotionEngine().evaluate(cmp), adapter_path=str(folder),
             adapter_hash=artifact_sha256(folder), approved_by="munna",
         )
     assert reg.get_active_champion().version == "v1"

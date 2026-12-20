@@ -62,7 +62,7 @@ def _now() -> datetime.datetime:
 
 
 def evaluate(split: str, scorer: Scorer, *, adapter_sha256: Optional[str], runtime: dict,
-             clock: Callable[[], datetime.datetime] = _now) -> dict:
+             choice_token_ids: Sequence[int], clock: Callable[[], datetime.datetime] = _now) -> dict:
     """Score one frozen held-out split and return a self-digested run record."""
     if split not in PINNED_TESTS:
         raise ValueError("Only the frozen held-out splits can be evaluated")
@@ -85,7 +85,7 @@ def evaluate(split: str, scorer: Scorer, *, adapter_sha256: Optional[str], runti
     record = {
         "schema": SCHEMA,
         "evaluator": {"name": "experiments.adapter.evaluate", "source_sha256": source_sha256()},
-        "base": {"revision": REVISION, "files": dict(HASHES)},
+        "base": {"revision": REVISION, "files": dict(HASHES), "choice_token_ids": list(choice_token_ids)},
         "adapter_sha256": adapter_sha256,
         "benchmark": {"name": BENCHMARK, "version": BENCHMARK_VERSION, "split": split,
                       "split_sha256": PINNED_TESTS[split]},
@@ -112,7 +112,7 @@ def write_record(record: dict, destination: Path) -> None:
     os.replace(temp, destination)
 
 
-def torch_scorer(adapter: Optional[Path], *, batch: int = 12) -> tuple[Scorer, dict]:
+def torch_scorer(adapter: Optional[Path], *, batch: int = 12) -> tuple[Scorer, dict, list[int]]:
     """Load the pinned base (and adapter) read-only and score A/B/N with a constrained forward pass."""
     validate_files(BASE)
     os.environ.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", TOKENIZERS_PARALLELISM="false")
@@ -149,7 +149,7 @@ def torch_scorer(adapter: Optional[Path], *, batch: int = 12) -> tuple[Scorer, d
             out.extend(logits.cpu().tolist())
         return out
 
-    return scorer, runtime
+    return scorer, runtime, [x[0] for x in answers]
 
 
 def main() -> None:
@@ -161,8 +161,9 @@ def main() -> None:
     if args.out.exists():
         raise SystemExit("Refusing to replace an existing record")
     adapter_sha = artifact_sha256(args.adapter) if args.adapter else None
-    scorer, runtime = torch_scorer(args.adapter)
-    record = evaluate(args.split, scorer, adapter_sha256=adapter_sha, runtime=runtime)
+    scorer, runtime, token_ids = torch_scorer(args.adapter)
+    record = evaluate(args.split, scorer, adapter_sha256=adapter_sha, runtime=runtime,
+                      choice_token_ids=token_ids)
     if args.adapter and artifact_sha256(args.adapter) != adapter_sha:
         raise SystemExit("Adapter changed during evaluation")
     write_record(record, args.out)

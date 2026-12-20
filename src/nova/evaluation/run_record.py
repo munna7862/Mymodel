@@ -36,6 +36,18 @@ PINNED_SPLITS: Dict[str, str] = {
     "test_iid": "41e1b2657972d04e13c410ac4a16a32ae75d6d9e0400b1e0664ae9528bca4d19",
     "test_ood": "ddd488d3bc21250dde574c2dd79d693c5805954a66c76caa81dca3cff7cfeb99",
 }
+# Independently pinned evaluation inputs (cross-checked against experiments/adapter/pilot.py in tests).
+PINNED_BASE = {
+    "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "files": {
+        "config.json": "8eb740e8bbe4cff95ea7b4588d17a2432deb16e8075bc5828ff7ba9be94d982a",
+        "tokenizer.json": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+        "tokenizer_config.json": "4ec77d44f62efeb38d7e044a1db318f6a939438425312dfa333b8382dbad98df",
+        "model.safetensors": "5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c",
+    },
+    # Token ids for " A", " B", " N" in this order (Sprint 37 report). Reordered ids would swap labels.
+    "choice_token_ids": [330, 389, 442],
+}
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _RUN_ID = re.compile(r"^[0-9a-f]{24}$")
 _FIELDS = {
@@ -133,10 +145,8 @@ def verify_record(record: Any, dataset_dir: Union[str, Path]) -> Dict[str, Any]:
             or not isinstance(evaluator.get("source_sha256"), str)
             or not _HEX64.match(evaluator["source_sha256"])):
         raise RunRecordError("Evaluator identity is invalid.")
-    base = record["base"]
-    if (type(base) is not dict or not isinstance(base.get("revision"), str) or type(base.get("files")) is not dict
-            or not base["files"] or not all(isinstance(v, str) and _HEX64.match(v) for v in base["files"].values())):
-        raise RunRecordError("Base model identity is invalid.")
+    if canonical(record["base"]) != canonical(PINNED_BASE):
+        raise RunRecordError("Base model, revision or choice tokens differ from the pinned evaluation inputs.")
     runtime = record["runtime"]
     if type(runtime) is not dict or not isinstance(runtime.get("device"), str) or not runtime["device"].strip():
         raise RunRecordError("Runtime device is missing.")
