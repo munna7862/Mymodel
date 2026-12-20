@@ -13,6 +13,7 @@ import datetime
 import json
 import os
 import socket
+import time
 from dataclasses import dataclass
 from pathlib import Path
 import math
@@ -60,7 +61,7 @@ class LockStatus:
     path: Path
     held: bool
     owner: Optional[dict]
-    state: str  # free, live, stale, unknown_owner, other_host, unverifiable; doctor: cleared, doctor_busy
+    state: str  # free, live, stale, unknown_owner, other_host, unverifiable; doctor: cleared, doctor_busy, in_use
     detail: str
 
     def as_dict(self) -> dict:
@@ -116,6 +117,10 @@ def inspect_lock(path: Union[str, Path]) -> LockStatus:
     return LockStatus(path, True, owner, "live", f"held by running process {owner['pid']} ({owner['purpose']})")
 
 
+_UNLINK_ATTEMPTS = 50
+_UNLINK_PAUSE = 0.02
+
+
 def guard_path(path: Union[str, Path]) -> Path:
     path = Path(path)
     return path.with_name(path.name + ".doctor")
@@ -134,18 +139,23 @@ def clear_if_stale(path: Union[str, Path]) -> LockStatus:
     try:
         create_lock(guard, f"nova doctor clearing {path.name}")
     except (FileExistsError, PermissionError):
-        status = inspect_lock(path)
-        return LockStatus(path, status.held, status.owner, "doctor_busy",
+        # Don't open the lock here: on Windows an open handle makes the guard holder's unlink fail.
+        return LockStatus(path, path.exists(), None, "doctor_busy",
                           f"another nova doctor is clearing this lock, or an interrupted one left {guard}; "
                           "check no doctor is running, then remove that file by hand")
     try:
         status = inspect_lock(path)
         if status.state != "stale":
             return status
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            return LockStatus(path, False, None, "free", "released meanwhile")
-        return LockStatus(path, False, status.owner, "cleared", status.detail)
+        for attempt in range(_UNLINK_ATTEMPTS):
+            try:
+                path.unlink()
+                return LockStatus(path, False, status.owner, "cleared", status.detail)
+            except FileNotFoundError:
+                return LockStatus(path, False, None, "free", "released meanwhile")
+            except PermissionError:  # Windows: another process has the file open for reading
+                time.sleep(_UNLINK_PAUSE)
+        return LockStatus(path, True, status.owner, "in_use",
+                          "stale, but the file is open in another process; run the doctor again")
     finally:
         guard.unlink(missing_ok=True)

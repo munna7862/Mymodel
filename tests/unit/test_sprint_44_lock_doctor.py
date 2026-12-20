@@ -231,3 +231,27 @@ def test_concurrent_doctors_never_remove_a_new_owner(tmp_path):
         status = inspect_lock(lock)
         assert status.state == "live" and status.owner["purpose"] == "worker"
         lock.unlink()
+
+
+def test_windows_sharing_violation_on_clear_is_retried_then_kept(tmp_path, monkeypatch):
+    from nova import locking
+
+    lock = tmp_path / "x.lock"
+    write_owner(lock)
+    real_unlink = Path.unlink
+    calls = {"n": 0}
+
+    def flaky(self, missing_ok=False):
+        if self == lock and calls["n"] < 3:
+            calls["n"] += 1
+            raise PermissionError(13, "used by another process")
+        return real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", flaky)
+    monkeypatch.setattr(locking, "_UNLINK_PAUSE", 0)
+    assert clear_if_stale(lock).state == "cleared" and not lock.exists()
+
+    write_owner(lock)
+    calls["n"] = -10**6  # always fails
+    status = clear_if_stale(lock)
+    assert status.state == "in_use" and lock.exists() and not locking.guard_path(lock).exists()

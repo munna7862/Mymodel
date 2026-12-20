@@ -41,7 +41,7 @@ def run_doctor_command(args: argparse.Namespace) -> int:
         else:
             for s in statuses:
                 print(f"[{s.state.upper()}] {s.path}: {s.detail}")
-        blocked = [s for s in statuses if s.state in ("stale", "unknown_owner", "unverifiable", "doctor_busy")]
+        blocked = [s for s in statuses if s.state in ("stale", "unknown_owner", "unverifiable", "doctor_busy", "in_use")]
         return 1 if blocked else 0
     if action == "repair-pointer":
         from nova.training.model_registry import ModelRegistry, ModelRegistryError
