@@ -13,7 +13,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from nova.api.app import create_app
-from nova.cli.main import build_parser, run_chat_command
+from nova.cli.main import build_parser, main, run_chat_command
 from nova.identity.manager import IdentityManager
 from nova.memory.recall import MAX_CONTEXT, MAX_ITEMS, recall
 from nova.model.mock import MockProvider
@@ -326,3 +326,12 @@ async def test_claim_controls_are_excluded_from_display_and_prompt(control):
     report = await recall(QUESTION)
     assert not report.items and "unsafe evidence" in report.refresh_reasons
     assert control not in report.display() and control not in report.augment(QUESTION)
+
+
+@pytest.mark.parametrize("command", [["serve"], ["dashboard", "--no-browser"]])
+def test_chat_servers_disable_websocket_compression(command):
+    Path("config").mkdir()
+    Path("config/identity.yaml").write_bytes(Path(IDENTITY).read_bytes())
+    with patch("uvicorn.run") as run:
+        assert main([*command, "--provider", "mock"]) == 0
+    assert run.call_args.kwargs.get("ws_per_message_deflate", True) is False
