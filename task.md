@@ -269,3 +269,12 @@ Independent technical and security reviews approved f648747. The strict regressi
 ### Sprint 35 review outcome
 
 Independent technical and security reviews approved `345b191`. The strict regression passed 830 tests with eight hardware exclusions. The [QA report](docs/testing/qa_review_sprint_35.md) covers product acceptance, evidence controls and limitations. [PR #43](https://github.com/munna7862/Mymodel/pull/43) awaits human merge.
+
+## Sprint 36 | Measured LoRA training pilot
+
+- [x] Confirm merged PR #43 and define acceptance.
+- [ ] Specify offline tests and the paired benchmark.
+- [ ] Train, reload and compare an isolated adapter under resource limits.
+- [ ] Review, verify and submit the PR.
+
+## Sprint Review Comments & Refinement Loop
