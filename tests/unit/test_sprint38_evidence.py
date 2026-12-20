@@ -1,12 +1,52 @@
 """Release gates for the original synthetic evidence fixture; no model required."""
 from copy import deepcopy
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from experiments.adapter import evidence as ev
+from experiments.adapter.diagnostics import partitions, probes
+from experiments.adapter.pilot import cases
+
+
+# An independent parser for the public prompt contract; do not inspect Row facts
+# or use the generator's answer() when deriving a label from model input.
+QUESTION_GRAMMARS = (
+    r"How many (?P<property>[a-z]+) does (?P<entity>[A-Za-z]+) have\?",
+    r"Give the count of (?P<property>[a-z]+) recorded for (?P<entity>[A-Za-z]+)\.",
+    r"For (?P<entity>[A-Za-z]+), which report gives the tally of (?P<property>[a-z]+)\?",
+)
+SOURCE_GRAMMARS = (
+    r"(?P<entity>[A-Za-z]+) has (?P<value>[0-9]+) (?P<property>[a-z]+)\.",
+    r"The record lists (?P<value>[0-9]+) (?P<property>[a-z]+) at (?P<entity>[A-Za-z]+)\.",
+    r"An inventory for (?P<entity>[A-Za-z]+) counts (?P<value>[0-9]+) (?P<property>[a-z]+)\.",
+)
+
+
+def parse_line(line, grammars):
+    answers = [m.groupdict() for grammar in grammars if (m := re.fullmatch(grammar, line))]
+    if len(answers) != 1:
+        raise ValueError("Unexpected or ambiguous public prompt grammar")
+    return answers[0]
+
+
+def parse_prompt(prompt):
+    instructions, question, a, b, end = prompt.splitlines()
+    if not instructions.startswith("Which source answers the question?") or (
+        not a.startswith("A: ") or not b.startswith("B: ") or end != "Answer:"
+    ):
+        raise ValueError("Unexpected rendering of public prompt")
+    requested = parse_line(question, QUESTION_GRAMMARS)
+    facts = {label: parse_line(line[3:], SOURCE_GRAMMARS)
+             for label, line in (("A", a), ("B", b))}
+    matching = [label for label, fact in facts.items()
+                if all(fact[key] == requested[key] for key in ("entity", "property"))]
+    if len(matching) == 2 and facts["A"]["value"] == facts["B"]["value"]:
+        raise ValueError("Agreeing sources are ambiguous")
+    return matching[0] if len(matching) == 1 else "N", (a[3:], b[3:]), facts
 
 
 class EvidenceTest(TestCase):
@@ -25,6 +65,40 @@ class EvidenceTest(TestCase):
                 prompt = row.prompt()
                 for hidden in (row.id, row.family, row.origin, row.slice, row.permitted_use):
                     self.assertNotIn(hidden, prompt)
+
+    def test_every_rendered_prompt_independently_round_trips(self):
+        for split, rows in self.rows.items():
+            with self.subTest(split=split):
+                for row in rows:
+                    self.assertEqual(parse_prompt(row.prompt())[0], row.choice)
+        # Simulate a renderer changing which property was asked without changing
+        # the Row choice or structured facts; the independent reader detects it.
+        row = next(r for r in self.rows["train"] if r.slice == "property_switch")
+        other = row.b.property if row.choice == "A" else row.a.property
+        lines = row.prompt().splitlines()
+        lines[1] = lines[1].replace(row.property, other, 1)
+        self.assertNotEqual(parse_prompt("\n".join(lines))[0], row.choice)
+
+    def test_old_rendered_sources_and_facts_are_disjoint(self):
+        historical = [*cases(), *partitions(3701), *partitions(3719), *probes().values()]
+        old_sources = {source.casefold() for group in historical for row in group
+                       for source in (row.first, row.second)}
+        old_props = set()
+        old_facts = set()
+        for source in old_sources:
+            parsed = re.fullmatch(r"(port[0-9]+) has ([0-9]+) (?:open )?([a-z]+)\.", source)
+            self.assertIsNotNone(parsed)
+            entity, value, prop = parsed.groups()
+            old_props.add(prop)
+            old_facts.add((entity, prop, int(value)))
+        self.assertTrue({"stations", "employees"} <= old_props)
+        for rows in self.rows.values():
+            for row in rows:
+                _, sources, facts = parse_prompt(row.prompt())
+                self.assertTrue(old_sources.isdisjoint(s.casefold() for s in sources))
+                for f in facts.values():
+                    self.assertNotIn((f["entity"].casefold(), f["property"], int(f["value"])), old_facts)
+                    self.assertNotIn(f["property"], old_props)
 
     def test_rejects_wrong_origin_extra_text_leak_duplicates_and_omissions(self):
         mutations = (
