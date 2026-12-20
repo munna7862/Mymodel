@@ -237,13 +237,11 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     valid: dict[str, RecalledClaim] = {}
     withheld: dict[str, str] = {}
     scores: dict[str, tuple[int, int]] = {}
-    normalized: dict[str, str] = {}
     relevant = set()
     for item in items:
         key = item.content.casefold()
-        normalized[key] = query.expand(item.content)
         raw = set(_terms(item.content))
-        overlap = query.overlap(raw.union(_terms(normalized[key])))
+        overlap = query.overlap(raw.union(_terms(query.expand(item.content))))
         if not overlap:
             continue
         direct = overlap & ((literal & raw) | concepts.shared_phrases(context, item.content))
@@ -263,10 +261,11 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
 
     conflicting = set()
     keys = list(valid)
+    forms = concepts.conflict_forms([valid[key].claim for key in keys])
     for i, left in enumerate(keys):
-        for right in keys[i + 1:]:
+        for j, right in enumerate(keys[i + 1:], i + 1):
             if (left in relevant or right in relevant) and (
-                claims_conflict(left, right) or claims_conflict(normalized[left], normalized[right])
+                claims_conflict(left, right) or claims_conflict(forms[i], forms[j])
             ):
                 conflicting.update((left, right))
     reasons = {reason for key, reason in withheld.items() if key in relevant and key not in valid}

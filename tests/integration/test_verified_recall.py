@@ -481,7 +481,7 @@ async def test_semantic_subjects_and_phrase_labels():
 @pytest.mark.asyncio
 async def test_acronym_contradictions_in_both_directions():
     await save(item(CORPUS[4]), item("The VLT does not observe stars", mission="b"))
-    for question in ["VLT stars", "Very Large Telescope stars"]:
+    for question in ["VLT stars", "Very Large Telescope stars", "vlt stars", "very large telescope stars"]:
         result = await recall(question)
         assert not result.items and "conflict" in result.refresh_reasons
 

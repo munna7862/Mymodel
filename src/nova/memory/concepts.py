@@ -105,6 +105,25 @@ class Query:
         return normalize(claim)
 
 
+def conflict_forms(claims: list[str]) -> list[str]:
+    """Fold names only when the candidate evidence itself also contains the acronym."""
+    acronyms = {m[0] for text in claims for m in re.finditer(r"\b[A-Z]{3,6}\b", text)}
+    if not acronyms:
+        return [normalize(text) for text in claims]
+
+    def contract(match: re.Match[str]) -> str:
+        words = match[0].split()
+        # Preserve a leading determiner, e.g. "The Very Large Telescope".
+        for start in range(len(words) - 2):
+            short = "".join(word[0] for word in words[start:])
+            if short in acronyms:
+                return " ".join(words[:start] + [short])
+        return match[0]
+
+    title = re.compile(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){2,6}\b")
+    return [normalize(title.sub(contract, text)) for text in claims]
+
+
 def query(terms: list[str], prior: list[str], text: str) -> Query:
     words = tuple(dict.fromkeys(prior + terms))[:8]
     capitals = {m[0].lower() for m in re.finditer(r"\b[A-Z]{3,6}\b", text)}
