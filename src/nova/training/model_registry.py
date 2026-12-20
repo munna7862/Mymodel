@@ -23,6 +23,15 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple, Un
 from pydantic import BaseModel, Field, field_validator
 
 from nova.evaluation.evaluator import CandidateComparisonReport, EvaluationReport
+from nova.evaluation.run_record import (
+    RunRecordError,
+    canonical as record_bytes,
+    load_record,
+    matches_report,
+    record_digest,
+    report_from_record,
+    verify_record,
+)
 from nova.training.promotion import (
     PromotionDecision,
     PromotionEngine,
@@ -247,6 +256,7 @@ class ModelRegistry:
         self.manifest_file = self.registry_dir / "registry_manifest.json"
         self.pointer_file = self.champion_dir / "active_champion.json"
         self.lock_file = self.registry_dir / ".registry.lock"
+        self.records_dir = self.registry_dir / "evaluations"
         self.policy = policy or PromotionPolicy()
         # Report fields are caller-supplied, so by default no report can activate a candidate.
         # Sprint 41 replaces this default with verification against imported run records.
@@ -342,6 +352,52 @@ class ModelRegistry:
             return self._read_pointer()
         finally:
             self.lock_file.unlink(missing_ok=True)
+
+    # ------------------------------------------------------------------------
+    # Evaluation Run Records (Sprint 41): reproducibility evidence, not an activation key
+    # ------------------------------------------------------------------------
+
+    def import_evaluation(
+        self, record_path: Union[str, Path], dataset_dir: Union[str, Path], model_name: str,
+    ) -> EvaluationReport:
+        """Verify a run record against the frozen split and pinned inputs, store it and return its report.
+
+        A record proves that its stored predictions score as stated on the pinned split with the pinned
+        base and choice tokens. It does not prove a model produced those predictions: anyone who can write
+        a record can recompute its digest. Records therefore never enable activation on their own.
+        """
+        record = verify_record(load_record(record_path), dataset_dir)
+        self.records_dir.mkdir(parents=True, exist_ok=True)
+        target = self.records_dir / f"{record['run_id']}.json"
+        data = record_bytes(record)
+        fd, staging = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".staging", dir=self.records_dir)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(staging, target)  # never replaces an existing record
+            except FileExistsError:
+                if target.read_bytes() != data:
+                    raise RunRecordError("A different record is already stored under this run id.")
+        finally:
+            Path(staging).unlink(missing_ok=True)
+        return report_from_record(record, model_name)
+
+    def verify_report_record(self, report: EvaluationReport) -> None:
+        """Audit check: the report must equal a run record previously imported into this registry."""
+        if report.evidence_source != "controlled_evaluation" or not report.report_id.startswith("eval_"):
+            raise RunRecordError("Report does not reference an evaluation run record.")
+        run_id = report.report_id[len("eval_"):]
+        if not re.fullmatch(r"[0-9a-f]{24}", run_id):
+            raise RunRecordError("Report does not reference an evaluation run record.")
+        record = load_record(self.records_dir / f"{run_id}.json")
+        if (type(record) is not dict or record.get("record_sha256") != record_digest(record)
+                or record.get("run_id") != run_id):
+            raise RunRecordError("Stored run record failed its integrity check.")
+        if not matches_report(record, report):
+            raise RunRecordError("Report differs from its verified run record.")
 
     def _commit_activation(
         self,
