@@ -9,5 +9,6 @@ Build on merged PR #44. The Sprint 36 base and adapter always chose A. Establish
 | 37.3 Validate learning | Measure gradients, actual weight updates and a deliberate 18-example memorization run. Investigate any failure to reach 95% training accuracy. |
 | 37.4 Compare | Run at least two bounded LoRA configurations, select by validation only and compare the saved and reloaded winner against the unadapted model on fresh questions. Report gains, regressions, abstention, source accuracy and order consistency. Record negative outcomes. |
 | 37.5 Accept | Demonstrate improved held-out accuracy over base and constant selection. Retain the Sprint 36 controls for power, thermal, memory, local artifacts and exclusion. Require offline tests, independent technical and security reviews and CI. No deployment or promotion. |
+| 37.6 Probe transfer | Added after the primary evaluation. Freeze the winner and test longer identifiers, paraphrased questions and distractors mentioning the right subject with the wrong property. Publish results separately without reselection. |
 
 The 135M pilot is a diagnostic of source selection. Training on real private data, scaling to 3B, and production promotion are outside this sprint.
