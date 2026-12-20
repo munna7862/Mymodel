@@ -9,7 +9,7 @@ import json
 import re
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, List, Literal, Optional, Set, Tuple, Union
 
 from pydantic import BaseModel, Field
 
@@ -81,6 +81,13 @@ class EvaluationReport(BaseModel):
     model_artifact_sha256: Optional[str] = Field(
         default=None,
         description="Digest of the exact adapter artifact evaluated (see nova.training.model_registry.artifact_sha256).",
+    )
+    evidence_source: Literal["unspecified", "synthetic", "manual", "controlled_evaluation"] = Field(
+        default="unspecified",
+        description=(
+            "Where this report came from. Only 'controlled_evaluation' can support promotion; "
+            "hand-built, synthetic (CPU CI) and manual reports cannot."
+        ),
     )
     evaluation_device: Optional[str] = Field(
         default=None,

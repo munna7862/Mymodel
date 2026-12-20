@@ -55,6 +55,7 @@ def _build_report(model_name: str, score: float, duration_ms: float = 500.0) -> 
         },
         total_duration_ms=duration_ms,
         evaluation_device="cuda:0 NVIDIA GeForce RTX 3050",
+        evidence_source="controlled_evaluation",
     )
 
 

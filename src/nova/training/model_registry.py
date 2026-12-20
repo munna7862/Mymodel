@@ -704,6 +704,8 @@ class ModelRegistry:
             }},
         )
 
+        # Re-verify immediately before the activation write: the canary probe may have taken time.
+        self._verify_artifact(adapter_path, adapter_hash)
         manifest.versions[new_version_str] = new_champion
         manifest.canary_version = None
 

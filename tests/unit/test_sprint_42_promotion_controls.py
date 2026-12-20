@@ -42,12 +42,12 @@ CRITICAL = (
 
 
 def report(name: str, score: float, *, duration: float = 1000.0, device=GPU, hard_fails: int = 0,
-           drop: tuple = (), bench: str = BENCH) -> EvaluationReport:
+           drop: tuple = (), bench: str = BENCH, source: str = "controlled_evaluation") -> EvaluationReport:
     dims = {d: DimensionScore(dimension=d, total_cases=10, passed_cases=9, score=score)
             for d in CRITICAL if d not in drop}
     return EvaluationReport(model_name=name, benchmark_hash=bench, total_cases=30, passed_cases=27,
                             overall_score=score, hard_fail_count=hard_fails, dimension_scores=dims,
-                            total_duration_ms=duration, evaluation_device=device)
+                            total_duration_ms=duration, evaluation_device=device, evidence_source=source)
 
 
 def compare(champ: EvaluationReport, cand: EvaluationReport) -> CandidateComparisonReport:
@@ -128,8 +128,28 @@ def test_cpu_or_unlabelled_evidence_cannot_promote(device):
     assert any("CUDA" in r for r in decision.rejection_reasons)
 
 
+@pytest.mark.parametrize("source", ["unspecified", "synthetic", "manual"])
+def test_label_only_evidence_cannot_promote(source):
+    cmp = compare(report("champ", 0.80, source=source), report("cand", 0.90, source=source))
+    decision = PromotionEngine().evaluate(cmp)
+    assert decision.verdict == PromotionVerdict.INCONCLUSIVE
+    assert any("controlled evaluation" in r for r in decision.rejection_reasons)
+
+
+@pytest.mark.asyncio
+async def test_registry_refuses_label_only_evidence_with_cuda_and_approver(tmp_path):
+    """A CUDA label and a named approver on hand-built reports must not activate a real candidate."""
+    reg = registry(tmp_path)
+    cmp = compare(report("champ", 0.80, source="manual"), report("cand", 0.90, source="manual"))
+    forged = PromotionEngine(PromotionPolicy(require_controlled_evidence=False)).evaluate(cmp)
+    assert forged.is_promoted
+    with pytest.raises(PromotionControlError, match="controlled evaluation"):
+        await promote(reg, tmp_path, cmp=cmp, decision=forged)
+    assert reg.get_active_champion().version == "v1"
+
+
 def test_accelerator_requirement_can_be_disabled_explicitly():
-    policy = PromotionPolicy(require_accelerator_evidence=False)
+    policy = PromotionPolicy(require_accelerator_evidence=False, require_controlled_evidence=False)
     cmp = compare(report("champ", 0.80, device="cpu"), report("cand", 0.90, device="cpu"))
     assert PromotionEngine(policy).evaluate(cmp).is_promoted
 
@@ -452,11 +472,16 @@ def test_pointer_mismatch_fails_closed_and_repairs(tmp_path):
         ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
 
 
-def test_repair_pointer_rewrites_from_manifest(tmp_path):
-    reg = registry(tmp_path)
+def test_repair_pointer_rewrites_from_manifest_in_a_fresh_process(tmp_path):
+    registry(tmp_path)
     pointer = tmp_path / "champion" / "active_champion.json"
     pointer.write_text(json.dumps({"active_version": "v9", "model_id": "x"}), encoding="utf-8")
-    repaired = reg.repair_pointer()
+    with pytest.raises(RegistryCorruptionError):
+        ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
+    fresh = ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion", repair=True)
+    with pytest.raises(RegistryCorruptionError):
+        fresh.rollback()  # repair mode does not skip verification for mutations
+    repaired = fresh.repair_pointer()
     assert repaired.active_version == "v1"
     assert ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
 

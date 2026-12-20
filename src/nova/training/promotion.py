@@ -86,6 +86,13 @@ class PromotionPolicy(BaseModel):
         default=True,
         description="Hard requirement that simulation separation delta must be >= -max_critical_regression.",
     )
+    require_controlled_evidence: bool = Field(
+        default=True,
+        description=(
+            "If True, both reports must come from a controlled evaluation run. Synthetic, manual or "
+            "unspecified reports are INCONCLUSIVE, whatever device label or approver they carry."
+        ),
+    )
     require_accelerator_evidence: bool = Field(
         default=True,
         description=(
@@ -237,6 +244,13 @@ class PromotionEngine:
                     f"Missing evidence: {side} total_duration_ms must be a positive finite number "
                     f"(got {rep.total_duration_ms!r}); latency cannot be compared."
                 )
+        if policy.require_controlled_evidence:
+            for side, rep in (("candidate", candidate_rep), ("champion", champion_rep)):
+                if rep.evidence_source != "controlled_evaluation":
+                    inconclusive_reasons.append(
+                        f"Missing evidence: {side} report source is '{rep.evidence_source}', "
+                        "not a controlled evaluation run. Labels alone cannot promote."
+                    )
         if policy.require_accelerator_evidence:
             for side, rep in (("candidate", candidate_rep), ("champion", champion_rep)):
                 if not _is_accelerator_device(rep.evaluation_device):

@@ -27,4 +27,8 @@ Four tests wrote the manifest directly without the pointer; they now write the p
 
 ## Limits
 
+Kira's code review of `4459362` raised the same three points; the head after it also requires `evidence_source == "controlled_evaluation"` on both reports (synthetic, manual and unspecified reports are INCONCLUSIVE, and a regression shows a CUDA label plus an approver on hand-built reports cannot activate a candidate), and re-verifies the adapter immediately before the activation write.
+
+`evidence_source`, like the device label, is still a field the caller fills in. Sprint 41 (independent evaluation) will make the evaluator the only writer of a run record that the registry cross-checks, so a hand-built report can't claim to be controlled. Until then, these fields separate synthetic and manual data from evaluation output by convention, not by proof.
+
 The accelerator check trusts the device label written into the report. Sprint 41's independent evaluator should record it from the runtime rather than from configuration. The lock is a plain lock file: a crash can leave it behind, and the error names the file to remove after checking no NOVA process is running.

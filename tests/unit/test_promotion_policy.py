@@ -65,6 +65,7 @@ def _build_mock_report(
         dimension_scores=dim_scores,
         total_duration_ms=duration_ms,
         evaluation_device=evaluation_device,
+        evidence_source="controlled_evaluation",
     )
 
 
