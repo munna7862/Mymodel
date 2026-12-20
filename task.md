@@ -245,3 +245,4 @@ Independent technical and security reviews approved b782c56. All 798 non-hardwar
 
 - [Dev Architect] -> [Senior SDE]: Detect disputes across normalized claims and distinct goals before applying age limits. Preserve both IDs and the higher importance. Sanitize database failures on CLI preview.
 - [Security Officer] -> [Senior SDE]: Exclude unsafe evidence URLs and refuse explicitly cloud-tagged models before reserving an attempt.
+- [SDET Architect] -> [Senior SDE]: The full regression emitted intermittent SQLite thread warnings. Close in-memory knowledge graph stores before their fixture event loops finish and rerun with thread exceptions treated as failures.
