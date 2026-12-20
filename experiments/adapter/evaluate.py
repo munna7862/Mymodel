@@ -22,6 +22,7 @@ import json
 import math
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 from typing import Callable, Optional, Sequence
@@ -337,6 +338,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         if args.split or args.out or args.adapter or args.base_profile:
             parser.error("--propose-profile does not evaluate")
         entry = propose_profile(args.propose_profile, args.snapshot, args.manifest, args.model_id, args.revision)
+        print("UNAPPROVED proposal: the files match the manifest and the choice ids come from this snapshot's "
+              "tokenizer, but nothing is trusted until a reviewed change adds the entry to APPROVED_BASES.",
+              file=sys.stderr, flush=True)
         print(json.dumps(entry, indent=2, sort_keys=True), flush=True)
         return
     if not (args.split and args.out):

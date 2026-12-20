@@ -273,7 +273,9 @@ def test_propose_cli_prints_the_entry_and_writes_nothing(tmp_path, capsys, monke
     before = sorted(p.name for p in tmp_path.rglob("*"))
     harness.main(["--propose-profile", "fake-3b", "--snapshot", str(snap), "--manifest", str(man),
                   "--model-id", FAKE["model_id"], "--revision", FAKE["revision"]])
-    assert json.loads(capsys.readouterr().out) == {"fake-3b": FAKE}
+    out = capsys.readouterr()
+    assert json.loads(out.out) == {"fake-3b": FAKE}
+    assert out.err.startswith("UNAPPROVED proposal")
     assert sorted(p.name for p in tmp_path.rglob("*")) == before
 
 
@@ -287,3 +289,13 @@ def test_propose_cli_prints_the_entry_and_writes_nothing(tmp_path, capsys, monke
 def test_cli_argument_rules(argv):
     with pytest.raises(SystemExit):
         harness.main(argv)
+
+
+def test_the_profile_name_is_in_the_record_digest(fake_profile):
+    record = run(profile=fake_profile, tokens=FAKE["choice_token_ids"])
+    renamed = {**record, "base": {**record["base"], "profile": "fake-3b-other"}}
+    assert rr.record_digest(renamed) != record["record_sha256"]
+
+
+def test_shipped_profiles_are_only_the_135m_base():
+    assert set(rr.APPROVED_BASES) == {rr.LEGACY_PROFILE} == set(harness.APPROVED_BASES)
