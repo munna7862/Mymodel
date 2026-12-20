@@ -986,7 +986,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         from nova.api.app import create_app
         app = create_app(provider=resolve_model_provider(args),
                          web_engine=args.search_provider if args.enable_web_research else None)
-        uvicorn.run(app, host=args.host, port=args.port)
+        # Avoid stalled compressed WebSocket frames in local Chromium clients.
+        uvicorn.run(app, host=args.host, port=args.port, ws_per_message_deflate=False)
         return 0
     elif args.command in ("dashboard", "ui"):
         from nova.cli.dashboard_cmd import handle_dashboard_command
