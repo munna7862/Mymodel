@@ -36,6 +36,11 @@ PINNED_SPLITS: Dict[str, str] = {
     "test_iid": "41e1b2657972d04e13c410ac4a16a32ae75d6d9e0400b1e0664ae9528bca4d19",
     "test_ood": "ddd488d3bc21250dde574c2dd79d693c5805954a66c76caa81dca3cff7cfeb99",
 }
+# Digest of the exact model-visible prompts, as canonical [{"id", "prompt"}] in row order.
+PINNED_PROMPTS: Dict[str, str] = {
+    "test_iid": "af4b94617e12ce10552675026bcba8da83c11f6ae11beaeba63fc5929f3c8eb3",
+    "test_ood": "07a71c0c04859cf7d058eee84662c2996b3e7a22f155cb4fbac8ffd9b0f19a3f",
+}
 # Independently pinned evaluation inputs (cross-checked against experiments/adapter/pilot.py in tests).
 PINNED_BASE = {
     "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
@@ -153,7 +158,8 @@ def verify_record(record: Any, dataset_dir: Union[str, Path]) -> Dict[str, Any]:
     benchmark = record["benchmark"]
     if (type(benchmark) is not dict or benchmark.get("name") != BENCHMARK
             or benchmark.get("version") != BENCHMARK_VERSION or benchmark.get("split") not in PINNED_SPLITS
-            or benchmark.get("split_sha256") != PINNED_SPLITS[benchmark["split"]]):
+            or benchmark.get("split_sha256") != PINNED_SPLITS[benchmark["split"]]
+            or benchmark.get("prompts_sha256") != PINNED_PROMPTS[benchmark["split"]]):
         raise RunRecordError("Benchmark identity does not match a frozen held-out split.")
     started, finished = _parse_time(record["started_utc"]), _parse_time(record["finished_utc"])
     if not finished > started:

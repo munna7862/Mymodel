@@ -370,13 +370,19 @@ class ModelRegistry:
         self.records_dir.mkdir(parents=True, exist_ok=True)
         target = self.records_dir / f"{record['run_id']}.json"
         data = record_bytes(record)
-        if target.exists():
-            if target.read_bytes() != data:
-                raise RunRecordError("A different record is already stored under this run id.")
-        else:
-            temp = target.with_suffix(".tmp")
-            temp.write_bytes(data)
-            os.replace(temp, target)
+        fd, staging = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".staging", dir=self.records_dir)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(staging, target)  # never replaces an existing record
+            except FileExistsError:
+                if target.read_bytes() != data:
+                    raise RunRecordError("A different record is already stored under this run id.")
+        finally:
+            Path(staging).unlink(missing_ok=True)
         return report_from_record(record, model_name)
 
     def verify_report_record(self, report: EvaluationReport) -> None:

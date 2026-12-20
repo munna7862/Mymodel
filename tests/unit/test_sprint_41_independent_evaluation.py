@@ -73,6 +73,8 @@ def adapter_dir(tmp_path, name="cand", payload=b"weights"):
 def test_pinned_inputs_match_their_sources():
     from experiments.adapter import pilot
     assert rr.PINNED_SPLITS == ev.PINNED_TESTS
+    assert rr.PINNED_PROMPTS == harness.PINNED_PROMPTS
+    assert {s: harness.prompts_sha256(ROWS[s]) for s in rr.PINNED_PROMPTS} == rr.PINNED_PROMPTS
     assert rr.PINNED_BASE["revision"] == pilot.REVISION and rr.PINNED_BASE["files"] == pilot.HASHES
     report = json.loads(Path("reports/sprint_37_learning.json").read_text(encoding="utf-8"))
     assert rr.PINNED_BASE["choice_token_ids"] == report["tokens"]
@@ -168,6 +170,7 @@ def _flip_first(record):
     (lambda r: r.update(finished_utc=r["started_utc"]), "finish after"),
     (lambda r: r.update(adapter_sha256="not-a-digest"), "Adapter digest"),
     (lambda r: r["evaluator"].update(name="someone.else"), "Evaluator identity"),
+    (lambda r: r["benchmark"].update(prompts_sha256="0" * 64), "frozen held-out"),
     (lambda r: r["base"].update(choice_token_ids=[389, 330, 442]), "choice tokens"),
     (lambda r: r["base"].update(choice_token_ids=[330, 389, 999]), "choice tokens"),
     (lambda r: r["base"].update(revision="0" * 40), "pinned evaluation inputs"),
@@ -302,3 +305,103 @@ def test_benchmark_alone_never_makes_an_adapter_promotable(tmp_path, dataset):
     decision = PromotionEngine().evaluate(cmp)
     assert decision.verdict == PromotionVerdict.INCONCLUSIVE
     assert any("factuality" in r for r in decision.rejection_reasons)
+
+
+# ---------------------------------------------------------------- Kira's review of d33b296
+
+def test_rendering_change_is_refused_before_inference(monkeypatch):
+    original = ev.Row.prompt
+    monkeypatch.setattr(ev.Row, "prompt", lambda self: original(self).replace("neither", "none"))
+    called = []
+    with pytest.raises(ValueError, match="Rendered prompts"):
+        harness.evaluate("test_ood", lambda p: called.append(1) or oracle(p), adapter_sha256=None,
+                         runtime=GPU, choice_token_ids=TOKENS)
+    assert not called
+
+
+def _fake_encoder(bad_prompt=None):
+    ids = {"A": 330, "B": 389, "N": 442}
+
+    def encode(text):
+        stripped = text.strip()
+        if stripped in ids:
+            return [ids[stripped]]
+        for c in "ABN":
+            if text.endswith(" " + c) and len(text) > 2:
+                prompt = text[:-2]
+                if prompt == bad_prompt and c == "N":
+                    return [len(prompt), 7, ids[c]]  # the choice merges with the prompt's last token
+                return [len(prompt), ids[c]]
+        return [len(text)]
+    return encode
+
+
+def test_choice_boundaries_checked_in_context():
+    prompts = [r.prompt() for r in ROWS["test_ood"][:5]]
+    assert harness.check_choice_boundaries(_fake_encoder(), prompts) == TOKENS
+    with pytest.raises(ValueError, match="boundary"):
+        harness.check_choice_boundaries(_fake_encoder(bad_prompt=prompts[3]), prompts)
+
+
+def test_adapter_must_be_the_two_file_directory(tmp_path):
+    folder = adapter_dir(tmp_path)
+    harness.require_adapter_shape(folder)
+    (folder / "README.md").write_text("card")
+    with pytest.raises(ValueError, match="exactly"):
+        harness.require_adapter_shape(folder)
+    with pytest.raises(ValueError, match="exactly"):
+        harness.require_adapter_shape(folder / "adapter_config.json")
+
+
+def test_record_path_inside_a_model_input_is_refused(tmp_path):
+    base, folder = tmp_path / "base", adapter_dir(tmp_path)
+    base.mkdir()
+    for inside in (folder / "r.json", base / "sub" / "r.json", folder):
+        with pytest.raises(ValueError, match="outside"):
+            harness.check_output_location(inside, [base, folder])
+    harness.check_output_location(tmp_path / "runs" / "r.json", [base, folder])
+
+
+def test_concurrent_writers_never_clobber(tmp_path):
+    import threading
+    first, second = run(scorer=oracle), run(scorer=always_a)
+    path = tmp_path / "r.json"
+    errors = []
+
+    def write(record):
+        try:
+            harness.write_record(record, path)
+        except ValueError as e:
+            errors.append(e)
+
+    threads = [threading.Thread(target=write, args=(rec,)) for rec in (first, second) * 4]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(errors) == 7
+    assert path.read_bytes() in (rr.canonical(first), rr.canonical(second))
+    assert [p.name for p in tmp_path.iterdir()] == ["r.json"]
+
+
+def test_failed_publish_leaves_nothing(tmp_path, monkeypatch):
+    def broken_link(src, dst):
+        raise OSError("disk full")
+    monkeypatch.setattr(harness.os, "link", broken_link)
+    with pytest.raises(OSError):
+        harness.write_record(run(), tmp_path / "r.json")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_import_never_replaces_a_stored_record(tmp_path, dataset):
+    reg = _registry(tmp_path)
+    record = run(scorer=always_a)
+    stored = tmp_path / "registry" / "evaluations" / f"{record['run_id']}.json"
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(b"something else")
+    path = tmp_path / "in.json"
+    harness.write_record(record, path)
+    with pytest.raises(rr.RunRecordError, match="already stored"):
+        reg.import_evaluation(path, dataset, "base")
+    assert stored.read_bytes() == b"something else"
+    assert [p.name for p in stored.parent.iterdir()] == [stored.name]

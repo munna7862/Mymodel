@@ -17,6 +17,7 @@ import datetime
 import hashlib
 import math
 import os
+import tempfile
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
@@ -27,6 +28,12 @@ SCHEMA = "nova.evaluation_run/1"
 BENCHMARK = "sprint38_evidence"
 BENCHMARK_VERSION = 1
 CHOICES = "ABN"
+FILES = ("adapter_config.json", "adapter_model.safetensors")
+# Must equal nova.evaluation.run_record.PINNED_PROMPTS (cross-checked in tests).
+PINNED_PROMPTS = {
+    "test_iid": "af4b94617e12ce10552675026bcba8da83c11f6ae11beaeba63fc5929f3c8eb3",
+    "test_ood": "07a71c0c04859cf7d058eee84662c2996b3e7a22f155cb4fbac8ffd9b0f19a3f",
+}
 # A scorer maps prompts to one (A, B, N) logit triple per prompt.
 Scorer = Callable[[Sequence[str]], Sequence[Sequence[float]]]
 
@@ -53,6 +60,39 @@ def artifact_sha256(adapter_path: Path) -> str:
     return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
 
 
+def require_adapter_shape(adapter: Path) -> None:
+    """Sprint 39 contract: a directory holding exactly the two loader files; anything else fails closed."""
+    path = Path(adapter)
+    if path.is_symlink() or not path.is_dir() or sorted(p.name for p in path.iterdir()) != list(FILES):
+        raise ValueError("Adapter must be a directory with exactly adapter_config.json and adapter_model.safetensors")
+
+
+def check_output_location(destination: Path, inputs: Sequence[Path]) -> None:
+    """Refuse to write a record inside (or above) a model input, before any inference runs."""
+    out = Path(destination).resolve()
+    for item in inputs:
+        root = Path(item).resolve()
+        if out == root or out.is_relative_to(root):
+            raise ValueError("Record path must be outside the base and adapter directories")
+
+
+def prompts_sha256(rows) -> str:
+    return hashlib.sha256(canonical([{"id": r.id, "prompt": r.prompt()} for r in rows])).hexdigest()
+
+
+def check_choice_boundaries(encode: Callable[[str], list], prompts: Sequence[str]) -> list[int]:
+    """Each choice must append exactly one expected token to every actual prompt, in context."""
+    endings = [encode(" " + c) for c in CHOICES]
+    if any(len(e) != 1 for e in endings) or len({e[0] for e in endings}) != 3:
+        raise ValueError("Expected three distinct single-token choices")
+    ids = [e[0] for e in endings]
+    for prompt in prompts:
+        prefix = encode(prompt)
+        if not prefix or any(encode(prompt + " " + c) != prefix + [i] for c, i in zip(CHOICES, ids)):
+            raise ValueError("Choice token boundary changes in context")
+    return ids
+
+
 def source_sha256() -> str:
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
@@ -69,6 +109,8 @@ def evaluate(split: str, scorer: Scorer, *, adapter_sha256: Optional[str], runti
     rows = generate()[split]
     if digest(payload({split: rows})[split]) != PINNED_TESTS[split]:
         raise ValueError("Held-out split differs from its pinned digest")
+    if prompts_sha256(rows) != PINNED_PROMPTS[split]:
+        raise ValueError("Rendered prompts differ from their pinned digest")
     started = clock()
     logits = list(scorer([row.prompt() for row in rows]))
     if len(logits) != len(rows) or any(
@@ -88,7 +130,7 @@ def evaluate(split: str, scorer: Scorer, *, adapter_sha256: Optional[str], runti
         "base": {"revision": REVISION, "files": dict(HASHES), "choice_token_ids": list(choice_token_ids)},
         "adapter_sha256": adapter_sha256,
         "benchmark": {"name": BENCHMARK, "version": BENCHMARK_VERSION, "split": split,
-                      "split_sha256": PINNED_TESTS[split]},
+                      "split_sha256": PINNED_TESTS[split], "prompts_sha256": PINNED_PROMPTS[split]},
         "runtime": dict(runtime),
         "predictions": predictions,
         "scores": score(rows, predictions),
@@ -102,14 +144,25 @@ def evaluate(split: str, scorer: Scorer, *, adapter_sha256: Optional[str], runti
 
 
 def write_record(record: dict, destination: Path) -> None:
-    """Write canonical bytes atomically; never replace an existing record."""
+    """Publish canonical bytes without ever replacing an existing record, even under a race.
+
+    Bytes go to a unique staging file, then ``os.link`` publishes it; linking fails if the target
+    exists, so two writers can't clobber each other. The staging file is always removed.
+    """
     destination = Path(destination)
-    if destination.exists() or destination.is_symlink():
-        raise ValueError("Destination already exists")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temp = destination.with_name(f".{destination.name}.tmp")
-    temp.write_bytes(canonical(record))
-    os.replace(temp, destination)
+    fd, staging = tempfile.mkstemp(prefix=f".{destination.name}.", suffix=".staging", dir=destination.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(canonical(record))
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(staging, destination)
+        except FileExistsError:
+            raise ValueError("Destination already exists")
+    finally:
+        Path(staging).unlink(missing_ok=True)
 
 
 def torch_scorer(adapter: Optional[Path], *, batch: int = 12) -> tuple[Scorer, dict, list[int]]:
@@ -127,6 +180,9 @@ def torch_scorer(adapter: Optional[Path], *, batch: int = 12) -> tuple[Scorer, d
     if any(len(x) != 1 for x in answers) or len({x[0] for x in answers}) != 3:
         raise ValueError("Expected distinct single-token completions")
     ids = torch.tensor([x[0] for x in answers], device=device)
+    def encode(text: str) -> list:
+        return tokenizer.encode(text, add_special_tokens=False)
+
     model = AutoModelForCausalLM.from_pretrained(
         BASE, local_files_only=True, use_safetensors=True, trust_remote_code=False,
         dtype=torch.float16 if device == "cuda" else torch.float32, device_map={"": device},
@@ -140,6 +196,8 @@ def torch_scorer(adapter: Optional[Path], *, batch: int = 12) -> tuple[Scorer, d
 
     @torch.inference_mode()
     def scorer(prompts: Sequence[str]) -> list[list[float]]:
+        if check_choice_boundaries(encode, prompts) != ids.tolist():
+            raise ValueError("Choice tokens differ between isolated and in-context encoding")
         out: list[list[float]] = []
         for i in range(0, len(prompts), batch):
             enc = tokenizer(list(prompts[i:i + batch]), add_special_tokens=False, padding=True,
@@ -160,6 +218,9 @@ def main() -> None:
     args = parser.parse_args()
     if args.out.exists():
         raise SystemExit("Refusing to replace an existing record")
+    check_output_location(args.out, [BASE] + ([args.adapter] if args.adapter else []))
+    if args.adapter:
+        require_adapter_shape(args.adapter)
     adapter_sha = artifact_sha256(args.adapter) if args.adapter else None
     scorer, runtime, token_ids = torch_scorer(args.adapter)
     record = evaluate(args.split, scorer, adapter_sha256=adapter_sha, runtime=runtime,
