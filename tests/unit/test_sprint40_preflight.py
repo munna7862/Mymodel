@@ -113,6 +113,25 @@ class Sprint40Test(unittest.TestCase):
         with self.assertRaisesRegex(cli.Refused, "invalid_output"):
             cuda._target(self.model, self.manifest, self.manifest)
 
+    def test_ambiguous_windows_output_leaf_refused(self):
+        for name in ("run.", "run ", "run:stream"):
+            with self.subTest(name=name), self.assertRaisesRegex(cli.Refused, "invalid_output"):
+                cuda._target(self.model, self.manifest, self.root / name)
+
+    def test_output_resolves_existing_parent_not_missing_leaf(self):
+        actual_resolve = Path.resolve
+        output = self.root / "new"
+        expected = actual_resolve(self.root, strict=True) / output.name
+
+        def existing_only(path, *args, **kwargs):
+            if path == output:
+                raise AssertionError("do not resolve the missing output leaf")
+            self.assertTrue(kwargs.get("strict"))
+            return actual_resolve(path, *args, **kwargs)
+
+        with patch.object(Path, "resolve", existing_only):
+            self.assertEqual(cuda._target(self.model, self.manifest, output), expected)
+
     def test_artifact_metadata_no_machine_path(self):
         adapter = self.root / "adapter"
         adapter.mkdir()
