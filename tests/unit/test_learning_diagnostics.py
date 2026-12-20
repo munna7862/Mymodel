@@ -81,3 +81,28 @@ def test_recorded_learning_results():
     assert score(test, after)["accuracy"] > max(1/3, score(test, before)["accuracy"])
     assert result["max_temp_c"] < 78
     assert result["min_free_vram_mib"] >= 1536 and result["min_free_ram_mib"] >= 4096
+
+
+def test_frozen_transfer_probes():
+    import json
+    from pathlib import Path
+
+    from experiments.adapter.diagnostics import probes
+
+    reports = Path(__file__).resolve().parents[2] / "reports"
+    primary = json.loads((reports / "sprint_37_learning.json").read_text(encoding="utf-8"))
+    report = json.loads((reports / "sprint_37_transfer.json").read_text(encoding="utf-8"))
+    assert primary["weights_sha256"] == report["weights_sha256"]
+    groups = probes()
+    assert len(groups) == 3 and names(groups["long_ids"]).isdisjoint(names(sum(partitions(), [])))
+    for key, rows in groups.items():
+        assert len(rows) == len({x.prompt() for x in rows}) == 180
+        assert names(rows) == names(groups["long_ids"])
+        for row in rows:
+            subject, = re.findall(r"Port\d+", row.question)
+            correct = [c for c, source in zip("AB", [row.first, row.second])
+                       if subject in source and "open stations" in source]
+            assert correct == ([] if row.label == "N" else [row.label])
+        item = report["tests"][key]
+        assert score(rows, item["before"]) == item["base"]
+        assert score(rows, item["after"]) == item["adapter"]

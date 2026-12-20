@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from .diagnostics import SEED, labels, partitions, score, select
+from .diagnostics import SEED, labels, partitions, probes, score, select
 from .pilot import BASE, TARGET, REVISION, Case, cases, compare, digest, exclusive_run, sample, validate_files
 
 OUTPUT = Path("models/pilot-37")
@@ -31,7 +31,7 @@ def release_idle_pages() -> None:
             raise ctypes.WinError(ctypes.get_last_error())
 
 
-def run(folder: Path, *, replay_original: bool = True) -> dict:
+def run(folder: Path, *, replay_original: bool = True, transfer: bool = False) -> dict:
     validate_files(BASE)
     samples = [sample()]
     uuid = subprocess.check_output(["nvidia-smi", "-i", "0", "--query-gpu=uuid",
@@ -64,7 +64,8 @@ def run(folder: Path, *, replay_original: bool = True) -> dict:
     ids = torch.tensor([x[0] for x in answers], device="cuda")
     train, validation, test = partitions()
     original = cases()[1]
-    for row in original + train + validation + test:
+    groups = probes() if transfer else {}
+    for row in (sum(groups.values(), []) if transfer else original + train + validation + test):
         prefix = tokenizer.encode(row.prompt(), add_special_tokens=False)
         full = tokenizer.encode(row.prompt() + " " + row.label, add_special_tokens=False)
         if len(prefix) > 96 or full != prefix + answers[CHOICES.index(row.label)]:
@@ -101,6 +102,25 @@ def run(folder: Path, *, replay_original: bool = True) -> dict:
         return {"predictions": "".join(CHOICES[i] for i in values.argmax(-1).tolist()),
                 "mean_probabilities": probabilities.mean(0).tolist(),
                 "mean_margin": (top[:, 0] - top[:, 1]).mean().item()}
+
+    if transfer:
+        recorded = json.loads(Path("reports/sprint_37_learning.json").read_text(encoding="utf-8"))
+        winner_dir = OUTPUT / "upper"
+        config_hash = "3e70ecfcaa25277459f0de6561d40bc23f3a380409a5819f469d04109ed38671"
+        if (recorded["selected"] != "upper" or digest(winner_dir / "adapter_config.json") != config_hash
+                or digest(winner_dir / "adapter_model.safetensors") != recorded["weights_sha256"]):
+            raise ValueError("Expected the frozen Sprint 37 adapter")
+        adapted = PeftModel.from_pretrained(base(), winner_dir, local_files_only=True)
+        tests = {}
+        for key, rows in groups.items():
+            with adapted.disable_adapter():
+                before = evaluate(adapted, rows)["predictions"]
+            after = evaluate(adapted, rows)["predictions"]
+            tests[key] = dict(before=before, after=after, base=score(rows, before), adapter=score(rows, after))
+        guard()
+        return dict(weights_sha256=recorded["weights_sha256"], tests=tests,
+                    max_temp_c=max(x.temp for x in samples), min_free_ram_mib=min(x.free_ram for x in samples),
+                    min_free_vram_mib=min(x.free_vram for x in samples))
 
     def replay() -> dict:
         old = json.loads(Path("reports/sprint_36_adapter.json").read_text(encoding="utf-8"))
@@ -194,8 +214,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--without-replay", action="store_true",
                         help="Train from the pinned base without the local Sprint 36 artifacts.")
+    parser.add_argument("--transfer", action="store_true", help="Evaluate the recorded winner without training.")
     args = parser.parse_args()
-    with exclusive_run(OUTPUT) as staged:
-        result = run(staged, replay_original=not args.without_replay)
+    with exclusive_run(OUTPUT.with_name("transfer-37") if args.transfer else OUTPUT) as staged:
+        result = run(staged, replay_original=not args.without_replay, transfer=args.transfer)
         (staged / "report.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    print(result["paired"], flush=True)
+    print("Transfer complete" if args.transfer else result["paired"], flush=True)

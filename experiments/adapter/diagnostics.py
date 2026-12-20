@@ -1,5 +1,6 @@
 """Sprint 37. Deterministic family splits and paired source-selection metrics."""
 import random
+import re
 
 from .pilot import Case, compare
 
@@ -31,6 +32,28 @@ def partitions(seed: int = SEED) -> tuple[list[Case], list[Case], list[Case]]:
 
 def labels(rows: list[Case]) -> str:
     return "".join(x.label for x in rows)
+
+
+def probes() -> dict[str, list[Case]]:
+    """Paired transfer checks on 30 new families, never used for selection."""
+    groups: dict[str, list[Case]] = {"long_ids": [], "paraphrase": [], "wrong_property": []}
+    for row in partitions(3719)[1][:180]:
+        def extend(text: str) -> str:
+            return re.sub(r"Port(\d+)", r"Port7\1", text)
+
+        question, first, second = map(extend, (row.question, row.first, row.second))
+        subject = question.split()[2]
+        groups["long_ids"].append(Case(question, first, second, row.label))
+        groups["paraphrase"].append(Case(
+            f"What is the number of stations currently open at {subject}?", first, second, row.label))
+
+        def distract(source: str) -> str:
+            if subject in source:
+                return source
+            return f"{subject} has {source.split()[2]} employees."
+
+        groups["wrong_property"].append(Case(question, distract(first), distract(second), row.label))
+    return groups
 
 
 def score(rows: list[Case], predictions: str) -> dict[str, float]:
