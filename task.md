@@ -197,3 +197,12 @@ The independent reviewer approved the final implementation through 169a113. The 
 ### Sprint 31 review outcome
 
 The independent technical and security reviewer approved the implementation through f03dc8e. The Node chat regression and 764 Python tests passed with eight hardware exclusions. The [acceptance report](docs/testing/qa_review_sprint_31.md) covers the browser HTTP fallback and the separate live WebSocket check. [PR #39](https://github.com/munna7862/Mymodel/pull/39) awaits human merge.
+
+## Sprint 32 | Semantic memory and intelligent retrieval
+
+- [x] Plan the sprint against merged PR #39.
+- [ ] Catalogue and reproduce retrieval gaps.
+- [ ] Implement offline concept ranking and explain matches.
+- [ ] Review, benchmark, verify chat surfaces and open the PR.
+
+## Sprint Review Comments & Refinement Loop
