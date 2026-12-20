@@ -1,7 +1,6 @@
 """Exercise refresh with real evidence verification and file-backed SQLite."""
 import asyncio
 import hashlib
-import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -10,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+from nova.api.app import create_app
 from nova.cli.main import build_parser, run_memory_command
 from nova.learning.research import verify
 from nova.memory.recall import recall
@@ -38,9 +38,7 @@ def mission(claim=NEW, days=1, *, refresh=True, mid="new", domains=("alpha", "be
     report = verify(f"{claim} [1][2].", hits(claim, days, domains), simulated=False,
                     now=datetime.now(timezone.utc) - timedelta(days=days - 1))
     assert report.verified
-    result = MissionResult(mid, GOAL, MissionStatus.COMPLETED, report.answer(), verification=report)
-    result.refresh = refresh
-    return result
+    return MissionResult(mid, GOAL, MissionStatus.COMPLETED, report.answer(), verification=report, refresh=refresh)
 
 
 async def seed(days=50):
@@ -125,3 +123,84 @@ async def test_concurrent_replay():
 def test_refresh_consent():
     args = build_parser().parse_args(["mission", GOAL, "--refresh"])
     assert args.refresh and not args.online
+
+
+@pytest.mark.asyncio
+async def test_mission_api_refresh_then_restart():
+    import httpx
+    from nova.model.schemas import GenerationResult
+    from nova.scraping.pipeline import WebIngestionPipeline
+    from nova.scraping.schemas import ScrapedDocument
+
+    await seed()
+    pipeline = WebIngestionPipeline()
+    for hit in hits(NEW):
+        doc = ScrapedDocument(url=hit["url"], status_code=200, raw_content=f"<p>{hit['excerpt']}</p>")
+        assert (await pipeline.ingest_scraped_document(doc)).chunks_count == 1
+
+    provider = OllamaProvider()
+    provider.generate = AsyncMock(return_value=GenerationResult(text=NEW + " [1][2].", model_name="test"))
+    identity = str(Path(__file__).resolve().parents[2] / "config/identity.yaml")
+    app = create_app(provider=provider, identity_path=identity)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
+        url = "/api/v1/missions"
+        params = {"goal": GOAL, "refresh": True, "max_steps": 1}
+        assert (await client.post(url, json=params, headers={"Origin": "https://other.org"})).status_code == 403
+        assert (await client.post(url, json={**params, "refresh": "yes"})).status_code == 422
+        response = await client.post(url, json=params, headers={"Origin": "http://localhost"})
+        mid = response.json()["mission_id"]
+        task = app.state.missions[mid].get("task")
+        if task:
+            await asyncio.wait_for(task, 10)
+        data = (await client.get(f"{url}/{mid}")).json()
+        assert data["refresh"] and data["changes"]["corrected"] == 1, data
+        assert data["status"] == "COMPLETED" and data["memories_saved"] == 1
+        assert data["web"] is None
+    await app.state.agent.close()
+    app = create_app(provider=provider, identity_path=identity)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
+        response = await client.post("/api/v1/chat", json={"message": GOAL})
+        assert [m["claim"] for m in response.json()["recall"]["items"]] == [NEW]
+    await app.state.agent.close()
+
+
+@pytest.mark.asyncio
+async def test_online_refresh_uses_independent_search_despite_cached_answer():
+    from nova.search.live import LiveResearch
+    from nova.search.providers import SearchResult
+    from nova.scraping.schemas import ScrapedDocument
+
+    await seed()
+    web = LiveResearch()
+    web.search = AsyncMock(return_value=[
+        SearchResult(rank=i, url=h["url"], title="Stations", snippet="snippet", source_engine="duckduckgo")
+        for i, h in enumerate(hits(NEW), 1)
+    ])
+
+    async def fetch(url):
+        return ScrapedDocument(url=url, status_code=200,
+                               raw_content=f"<p>{NEW}.</p><p>Observation from {url.split('/')[2]}.</p>")
+
+    web.fetch = AsyncMock(side_effect=fetch)
+    runner = ResearchMissionRunner(provider=OllamaProvider(), web=web)
+    generate = AsyncMock(return_value=NEW + " [1][2].")
+    with patch.object(runner.tool_registry, "execute", return_value=hits(OLD)) as local:
+        result = await runner.execute_mission(GOAL, max_steps=1, generate=generate, refresh=True)
+    local.assert_not_called()
+    assert web.search.await_count and web.fetch.await_count == 2
+    assert all(OLD not in call.args[0] for call in generate.await_args_list)
+    assert await save_verified(result) == 1 and result.changes.corrected == 1
+
+
+@pytest.mark.asyncio
+async def test_repeated_update_after_authoritative_disagreement():
+    await seed(8)
+    dispute = mission(days=6, domains=("gamma", "delta"))
+    assert await save_verified(dispute) == 1
+    assert not (await recall(GOAL)).items
+    resolution = mission(mid="resolution")
+    assert await save_verified(resolution) == 1 and resolution.changes.corrected == 1
+    assert (await recall(GOAL)).items[0].claim == NEW
+    with sqlite3.connect(DB) as db:
+        assert db.execute("SELECT count(*) FROM memories WHERE status='SUPERSEDED'").fetchone()[0] == 2
+    db.close()
