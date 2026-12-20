@@ -108,3 +108,66 @@ async def test_web_limits_survive_restart():
             await worker(questions, online_daily_limit=1, query_limit=1, page_limit=2).cycle()
         assert search.await_count == 1 and fetch.await_count == 2
         assert len(status().recent) == 1
+    assert not await history(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["alias", "failure", "timeout", "cap"])
+async def test_countercheck_required_before_publication(case, monkeypatch):
+    question = "How many moons does Jupiter have?"
+    claim = "Jupiter has 12 moons"
+    monkeypatch.setattr("nova.search.live.NETWORK_SECONDS", 0.5)
+
+    async def fetch(url):
+        if "gamma" in url:
+            if case == "failure":
+                raise OSError("offline")
+            if case == "timeout":
+                await asyncio.sleep(5)
+            return ScrapedDocument(url=url, status_code=200,
+                                   raw_content="<p>Jupiter has 15 natural satellites.</p>")
+        return await pages(claim)(url)
+
+    with patch.object(LiveResearch, "search", side_effect=[[result("alpha"), result("beta")], [result("gamma")]]), \
+            patch.object(LiveResearch, "fetch", side_effect=fetch):
+        await worker((question,), claim, page_limit=2 if case == "cap" else 4).cycle()
+    attempt = status().recent[0]
+    assert attempt.queries == (1 if case == "cap" else 2)
+    assert attempt.outcome == ("failed" if case in {"failure", "timeout"} else "no_change")
+    assert not await history(1)
+
+
+@pytest.mark.asyncio
+async def test_cli_preview_and_invalid_permission(capsys):
+    from nova.cli.main import build_parser
+    from nova.cli.maintenance import run_maintenance
+
+    config = str(Path(IDENTITY).with_name("scheduler.yaml"))
+    args = build_parser().parse_args(["maintenance", "plan", "--config", config, "--research", QUESTION])
+    with patch.object(LiveResearch, "search") as search:
+        assert await run_maintenance(args) == 0
+        assert QUESTION in capsys.readouterr().out
+        assert not Path("data").exists()
+        args.research = ["private\nquestion"]
+        assert await run_maintenance(args) == 1
+        assert "private" not in capsys.readouterr().err
+        search.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_activity_interrupts_network_and_charges_attempt(monkeypatch):
+    monkeypatch.setattr("nova.scheduler.maintenance.POLL_SECONDS", 0.02)
+    scheduler = worker()
+    started = asyncio.Event()
+
+    async def stall(query):
+        started.set()
+        await asyncio.sleep(10)
+
+    scheduler.governor.evaluate.side_effect = lambda **kw: ResourceDecision(
+        state=ResourceState.READY, is_eligible=not started.is_set())
+    with patch.object(LiveResearch, "search", side_effect=stall):
+        await scheduler.cycle()
+    assert status().recent[0].outcome == "interrupted"
+    assert (await worker().cycle()).attempts == 0
+    assert not await history(1)

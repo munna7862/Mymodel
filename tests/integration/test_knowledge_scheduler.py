@@ -341,3 +341,34 @@ async def test_budget_opens_after_rolling_day_and_resource_recovery():
         db.execute("UPDATE attempts SET started=started-86401")
     db.close()
     assert (await scheduler.cycle()).attempts == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed_page", [False, True])
+async def test_authorized_online_refresh_uses_operator_spelling(failed_page):
+    from unittest.mock import patch
+    from nova.scraping.schemas import ScrapedDocument
+    from nova.search.live import LiveResearch
+    from nova.search.providers import SearchResult
+
+    await seed(goal="ATLAS  stations")
+    approved = "Atlas stations"
+    scheduler = worker()
+    scheduler.provider.generate.return_value = GenerationResult(text="Atlas has 15 stations [1][2].", model_name="test")
+    public = Maintenance(Policy(), scheduler.provider, scheduler.governor, questions=(approved,))
+    hits = [SearchResult(rank=1, url=f"https://{site}.org/data", title="Data", snippet="",
+                         source_engine="duckduckgo") for site in ("first", "second", "third")]
+
+    async def fetch(url):
+        if "third" in url:
+            raise OSError("unavailable")
+        return ScrapedDocument(url=url, status_code=200,
+                               raw_content=f"<p>Atlas has 15 stations.</p><p>Source {url.split('/')[2]}.</p>")
+
+    assert not (await plan(Policy()))[0].online
+    with patch.object(LiveResearch, "search", side_effect=[hits[:2], hits[2:] if failed_page else []]) as search, \
+            patch.object(LiveResearch, "fetch", side_effect=fetch):
+        await public.cycle()
+    assert [call.args[0] for call in search.await_args_list] == [approved, approved + " conflicting evidence"]
+    assert status().recent[0].outcome == ("failed" if failed_page else "completed")
+    assert (await recall(approved)).items[0].claim == ("Atlas has 12 stations" if failed_page else "Atlas has 15 stations")

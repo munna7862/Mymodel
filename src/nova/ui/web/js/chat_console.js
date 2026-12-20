@@ -290,6 +290,7 @@ export class AgentChatConsole {
         if (goal.value.trim() && goal.value !== question &&
             !window.confirm("Replace the current mission goal with this question?")) return;
         goal.value = question;
+        goal.dataset.fromChat = "true";
         document.getElementById("mission-refresh").checked = !missing;
         document.getElementById("mission-online").checked = false;
         document.getElementById("nav-tab-missions").click();

@@ -106,7 +106,8 @@ def local_provider(provider: ModelProvider) -> bool:
     """An externally hosted Ollama service must not silently receive local memories."""
     if isinstance(provider, OllamaProvider):
         try:
-            return urlsplit(provider.base_url).hostname in {"localhost", "127.0.0.1", "::1"}
+            return (urlsplit(provider.base_url).hostname in {"localhost", "127.0.0.1", "::1"}
+                    and not provider.model_name.strip().casefold().endswith((":cloud", "-cloud")))
         except ValueError:
             return False
     return isinstance(provider, MockProvider)

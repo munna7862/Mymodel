@@ -143,6 +143,7 @@ export class MissionControlManager {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           goal, max_steps: maxSteps,
+          from_chat: goalInput.dataset.fromChat === "true",
           refresh: document.getElementById("mission-refresh")?.checked === true,
           online: document.getElementById("mission-online")?.checked === true,
         }),

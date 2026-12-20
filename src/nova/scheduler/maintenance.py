@@ -130,10 +130,15 @@ class Maintenance:
             attempt.outcome = "failed"
             return
         # Only the atomic finalization is outside the inference deadline.
-        if trace and (not trace.queries or any(q.status in {"failed", "timed out", "cancelled"}
-                                              for q in trace.queries)):
-            attempt.outcome = "failed"
-            return
+        if trace:
+            if (any(q.status not in {"found", "empty"} for q in trace.queries)
+                    or any(p.status not in {"accepted", "duplicate", "rejected"} for p in trace.pages)):
+                attempt.outcome = "failed"
+                return
+            # Smaller budgets may exhaust the session before the second search.
+            if len(trace.queries) < 2:
+                attempt.outcome = "no_change"
+                return
         if topic.reason == "gap":
             report = result.verification
             if (not trace or not report or report.status != "verified" or report.prior_conflicts
@@ -148,8 +153,7 @@ class Maintenance:
         attempt.outcome = "completed" if saved else "no_change"
 
     async def _cycle(self, db: sqlite3.Connection, cycle: Cycle) -> None:
-        if (not isinstance(self.provider, OllamaProvider) or not local_provider(self.provider)
-                or self.provider.model_name.strip().casefold().endswith((":cloud", "-cloud"))):
+        if not isinstance(self.provider, OllamaProvider) or not local_provider(self.provider):
             cycle.state = "provider_blocked"
             return
         queue = await plan(self.policy, self.questions)
