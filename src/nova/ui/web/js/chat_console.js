@@ -266,7 +266,8 @@ export class AgentChatConsole {
       const details = document.createElement("details");
       line(details, "summary", `Research supplied to the model (${report.items.length})`);
       report.items.forEach((item, i) => {
-        line(details, "p", `[M${i + 1}] ${item.claim}`);
+        const label = item.match_type === "concept" ? " (Concept match)" : "";
+        line(details, "p", `[M${i + 1}] ${item.claim}${label}`);
         for (const source of item.sources) {
           line(details, "small", `Ingested ${source.fetched_at.slice(0, 10)} · ${source.url}`);
         }

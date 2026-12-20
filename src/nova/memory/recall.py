@@ -13,11 +13,12 @@ from typing import AsyncIterator, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import bindparam, or_, select, text
+from sqlalchemy import bindparam, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from nova.learning.research import MAX_AGE, MAX_RISK, claims_conflict
+from nova.memory import concepts
 from nova.memory.models import MemoryDBModel, MemoryItem, MemoryStatus, MemoryType
 from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.model.mock import MockProvider
@@ -37,6 +38,7 @@ _IGNORE = set("""
     explain fact facts find for from give had has have how if in information is it its known many me
     into know like made more most much my of on or out please remember research say show some
     tell than that to us up what where would details detail related regarding currently updated
+    type types kind kinds example examples usually typically common commonly main basic specific
     the their them then there these they this those was were what when where which who
     why will with would you your our nova latest current today now recent recently
 """.split())
@@ -51,6 +53,7 @@ class RecallSource(BaseModel):
 
 class RecalledClaim(BaseModel):
     claim: str
+    match_type: Literal["literal", "concept"] = "literal"
     mission_id: str
     sources: list[RecallSource]
 
@@ -84,7 +87,8 @@ class RecallReport(BaseModel):
     def display(self) -> str:
         lines = []
         for i, item in enumerate(self.items, 1):
-            lines.append(f"[M{i}] {item.claim}")
+            suffix = " (Concept match)" if item.match_type == "concept" else ""
+            lines.append(f"[M{i}] {item.claim}{suffix}")
             lines.extend(f"  {s.fetched_at.date()}  {s.url}" for s in item.sources)
         if self.refresh_reasons:
             lines.append("Refresh needed (" + ", ".join(self.refresh_reasons) + "). Run a new research mission.")
@@ -130,7 +134,7 @@ async def _reader(store: SQLiteMemoryStore | None, path: Path) -> AsyncIterator[
         await engine.dispose()
 
 
-async def _snapshot(session: AsyncSession, terms: list[str]) -> tuple[list[MemoryItem], set[tuple[str, str]]]:
+async def _snapshot(session: AsyncSession, pattern: str) -> tuple[list[MemoryItem], set[tuple[str, str]]]:
     """Read candidate claims and any current ingestion metadata from the same database."""
     tables = set((await session.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))).scalars())
     if "memories" not in tables:
@@ -140,7 +144,7 @@ async def _snapshot(session: AsyncSession, terms: list[str]) -> tuple[list[Memor
         MemoryDBModel.type == MemoryType.SEMANTIC.value,
         MemoryDBModel.source_type == "verified_research",
         MemoryDBModel.is_simulation.is_(False),
-        or_(*(MemoryDBModel.content.ilike(f"%{term}%") for term in terms)),
+        MemoryDBModel.content.regexp_match(pattern),
     ).order_by(MemoryDBModel.created_at.desc(), MemoryDBModel.id).limit(MAX_CANDIDATES + 1)
     rows = (await session.execute(query)).scalars().all()
     if len(rows) > MAX_CANDIDATES:
@@ -207,17 +211,20 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     """Look up active verified claims and suppress disputed or obsolete findings."""
     if not enabled:
         return RecallReport(status="disabled")
-    terms = _terms(message)[:8]
+    terms = _terms(concepts.normalize(message))[:8]
     follow_up = bool(previous_user and (_FOLLOW_UP.search(message) or
                      (not terms and re.search(r"\b(that|more|details)\b", message, re.I))))
-    prior = _terms(previous_user)[:4] if follow_up else []
-    terms = list(dict.fromkeys(prior + terms))[:8]
+    prior = _terms(concepts.normalize(previous_user))[:4] if follow_up else []
+    context = previous_user + " " + message if follow_up else message
+    query = concepts.query(terms, prior, context)
+    terms = list(query.terms)
+    literal = set(_terms(context)[:8])
     if not terms or (store is None and not database.is_file()):
         return RecallReport()
     try:
         async with asyncio.timeout(2):
             async with _reader(store, database) as session:
-                items, indexed = await _snapshot(session, terms)
+                items, indexed = await _snapshot(session, query.pattern())
     except OverflowError:
         return RecallReport(status="review", refresh_reasons=["too many matches"])
     except (SQLAlchemyError, RuntimeError, OSError, TimeoutError, ValueError, TypeError):
@@ -229,18 +236,24 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     freshness = timedelta(days=30) if time_sensitive else MAX_AGE
     valid: dict[str, RecalledClaim] = {}
     withheld: dict[str, str] = {}
-    scores: dict[str, int] = {}
+    scores: dict[str, tuple[int, int]] = {}
     relevant = set()
     for item in items:
         key = item.content.casefold()
-        overlap = set(terms).intersection(_terms(item.content))
+        raw = set(_terms(item.content))
+        overlap = query.overlap(raw.union(_terms(query.expand(item.content))))
         if not overlap:
             continue
-        # Keep weaker matches for conflict detection, never as unrelated context.
-        scores[key] = len(overlap)
-        if len(overlap) >= min(len(terms), 2) and (not prior or overlap.intersection(prior)):
+        direct = overlap & ((literal & raw) | concepts.shared_phrases(context, item.content))
+        conceptual = direct != overlap
+        scores[key] = (-len(overlap), -len(direct))
+        # Require every topic feature. Shared predicates alone cannot identify a subject.
+        # Retain partial hits only to catch contradictory evidence below.
+        if len(overlap) == len(terms):
             relevant.add(key)
         fact, reason = _assess(item, now, freshness, indexed)
+        if fact and conceptual:
+            fact.match_type = "concept"
         if fact is None:
             withheld[key] = reason
         elif key not in valid or fact.oldest > valid[key].oldest:
@@ -248,15 +261,18 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
 
     conflicting = set()
     keys = list(valid)
+    forms = concepts.conflict_forms([valid[key].claim for key in keys])
     for i, left in enumerate(keys):
-        for right in keys[i + 1:]:
-            if (left in relevant or right in relevant) and claims_conflict(left, right):
+        for j, right in enumerate(keys[i + 1:], i + 1):
+            if (left in relevant or right in relevant) and (
+                claims_conflict(left, right) or claims_conflict(forms[i], forms[j])
+            ):
                 conflicting.update((left, right))
     reasons = {reason for key, reason in withheld.items() if key in relevant and key not in valid}
     if conflicting:
         reasons.add("conflict")
     ranked = sorted((key for key in valid if key in relevant and key not in conflicting),
-                    key=lambda k: (-scores[k], -valid[k].oldest.timestamp(), k))
+                    key=lambda k: (scores[k], -valid[k].oldest.timestamp(), k))
     selected = []
     for key in ranked:
         candidate = selected + [valid[key]]

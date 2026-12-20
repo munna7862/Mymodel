@@ -59,10 +59,18 @@ In **Agent Chat**, clear **Use verified research** to skip lookup for subsequent
 
 - Recall uses local SQLite records with verified evidence. It works with a loopback Ollama server or the mock provider. The API restricts recall to local clients and checks the origin for browser requests. Keep the server on loopback.
 - Recall checks source integrity and withholds expired, changed, unsafe or conflicting evidence. The age limit is 365 days, or 30 days for questions with words such as *latest* or *current*. Age starts at fetch time. To refresh a finding, run a new research mission. Chat never searches the web to update a claim.
-- Lookup uses up to eight keywords, simple English plural matching and the last user question for short follow-ups. It can miss paraphrases. More than 128 candidate matches trigger a review message. At most four claims fit within 2,000 characters of added prompt context.
+- Lookup uses up to eight topic terms and can use the last user question for short follow-ups. More than 128 candidate matches trigger a review message. At most four claims fit within 2,000 characters of added prompt context.
 - The CLI no longer loads arbitrary recent database entries into each prompt. Recent conversation history still provides context. Disabling recall skips verified research lookup without deleting history or changing chat storage.
 
 For JSON and SSE at `POST /api/v1/chat` and chat frames at `/api/v1/ws/chat`, send `"use_memory": false` to opt out. Inspect `recall` in the JSON response or final SSE completion object, or `metadata.recall` in the WebSocket `done` frame. A report contains `items`, `refresh_reasons` and a status of `matched`, `review`, `empty`, `disabled` or `unavailable`. A `review` report can still include independent claims that passed all checks.
+
+### How concept matching works
+
+If a verified mission saved *Jupiter has several natural satellites*, asking *Jupiter moons* can now retrieve that finding. The CLI and dashboard label it **Concept match**. The API reports `match_type` as `literal` or `concept` on each item. The stored sentence and evidence remain unchanged.
+
+NOVA uses a [local English vocabulary](src/nova/memory/concepts.py) for synonyms, multiword expressions and selected categories. A question about fuel can match gasoline. A question specifically about gasoline requires more than the word *fuel*. An uppercase abbreviation such as *VLT* can match *Very Large Telescope* when another topic word such as *stars* also matches. Ambiguous abbreviations can still be wrong.
+
+All retained topic terms must match. NOVA ranks more literal matches first and uses source freshness to break ties. Long questions with extra qualifiers or wording outside the vocabulary may miss relevant findings. Try a shorter topic or run a new research mission. The matcher runs locally without downloading an embedding model or building a second index.
 
 ## Mission behavior and recovery
 

@@ -326,3 +326,167 @@ async def test_claim_controls_are_excluded_from_display_and_prompt(control):
     report = await recall(QUESTION)
     assert not report.items and "unsafe evidence" in report.refresh_reasons
     assert control not in report.display() and control not in report.augment(QUESTION)
+
+
+# Every question runs against all distractors. None means abstain.
+CORPUS = [
+    "Automobiles can consume gasoline",
+    "Jupiter has several natural satellites",
+    "Photovoltaic panels generate electricity",
+    "The central processing unit executes instructions",
+    "The Very Large Telescope observes stars",
+    "Marine mammals require oxygen",
+    "Physicians can study heart attacks",
+    "Artificial intelligence uses training data",
+    "Wind turbines produce electricity",
+    "Saturn has rings made of ice and rock",
+]
+CASES = [
+    ("What fuel do cars use?", 0),
+    ("Jupiter moons", 1),
+    ("Solar panels produce power", 2),
+    ("CPU instructions", 3),
+    ("VLT stars", 4),
+    ("Ocean mammals", 5),
+    ("Doctors researching myocardial infarction", 6),
+    ("AI training", 7),
+    ("Cars and petrol", 0),
+    ("Jupiter natural satellites", 1),
+    ("Saturn rings", 9),
+    ("Wind turbines", 8),
+    ("Neptune moons", None),
+    ("Solar eclipses", None),
+    ("Computer viruses", None),
+    ("Mars natural satellites", None),
+    ("Telescope repairs", None),
+    ("VLT batteries", None),
+    ("Heart rate", None),
+    ("Lunar rocks", None),
+]
+
+
+@pytest.mark.asyncio
+async def test_semantic_benchmark():
+    await save(*(item(claim, mission=str(i)) for i, claim in enumerate(CORPUS)))
+    failures = []
+    for question, index in CASES:
+        report = await recall(question)
+        actual = [m.claim for m in report.items]
+        expected = [] if index is None else [CORPUS[index]]
+        if actual != expected:
+            failures.append((question, actual))
+    print("Mismatches", failures)
+    assert not failures
+
+
+@pytest.mark.asyncio
+async def test_semantic_ranking_and_explanation():
+    await save(item("Automobiles can consume gasoline"), item("Cars can consume petrol", days=7))
+    report = await recall("Cars can consume petrol")
+    assert [m.match_type for m in report.items] == ["literal", "concept"]
+    assert "Concept match" in report.display()
+    assert "Automobiles can consume gasoline" in report.augment("Cars can consume petrol")
+
+
+@pytest.mark.asyncio
+async def test_semantic_conflict():
+    await save(item("Cars can consume petrol"), item("Automobiles can not consume gasoline", mission="b"))
+    report = await recall("Cars petrol")
+    assert not report.items and "conflict" in report.refresh_reasons
+
+
+@pytest.mark.asyncio
+async def test_semantic_followup_and_freshness():
+    await save(item("Jupiter has several natural satellites", days=50))
+    report = await recall("Tell me more", previous_user="Latest Jupiter moons")
+    assert report.refresh_reasons == ["expired"] and not report.items
+    assert not (await recall("Jupiter moons", enabled=False)).items
+
+
+@pytest.mark.asyncio
+async def test_directional_categories_and_unseen_initials():
+    await save(item("Ethanol is produced locally"),
+               item("Fuel is stored locally"),
+               item("The Northern Sky Observatory monitors comets"))
+    assert len((await recall("fuel")).items) == 2
+    assert not (await recall("diesel")).items
+    assert (await recall("NSO comets")).items[0].match_type == "concept"
+    assert not (await recall("NSO")).items
+
+
+@pytest.mark.asyncio
+async def test_semantic_candidate_overflow():
+    await save(*(item(f"Automobiles can carry load {i}", mission=str(i)) for i in range(129)))
+    report = await recall("cars")
+    assert not report.items and report.refresh_reasons == ["too many matches"]
+
+
+@pytest.mark.asyncio
+async def test_semantic_provenance_is_rechecked():
+    claim = item(CORPUS[0])
+    claim.provenance["lineage"] = "changed"
+    await save(claim)
+    report = await recall("cars petrol")
+    assert not report.items and report.status == "review"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+async def test_semantic_transport(stream):
+    await save(item(CORPUS[0]))
+    model = MockProvider(custom_generator=lambda r: "found" if CORPUS[0] in r.prompt else "empty")
+    app = create_app(provider=model, identity_path=IDENTITY)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as api:
+        response = await api.post("/api/v1/chat", json={"message": "cars petrol", "stream": stream})
+    data = ([json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: {")][-1]
+            if stream else response.json())
+    match, = data["recall"]["items"]
+    assert match["match_type"] == "concept" and match["claim"] == CORPUS[0]
+    assert "found" in response.text
+
+
+def test_semantic_websocket():
+    asyncio.run(save(item(CORPUS[0])))
+    app = create_app(provider=MockProvider(custom_generator=lambda _: "answer"), identity_path=IDENTITY)
+    with TestClient(app) as client, client.websocket_connect("/api/v1/ws/chat") as ws:
+        assert ws.receive_json()["type"] == "connected"
+        ws.send_json({"action": "chat", "message": "cars petrol"})
+        assert ws.receive_json()["type"] == "token"
+        assert ws.receive_json()["metadata"]["recall"]["items"][0]["match_type"] == "concept"
+
+
+@pytest.mark.asyncio
+async def test_semantic_cli(capsys):
+    await save(item(CORPUS[0]))
+    args = build_parser().parse_args(["chat", "--prompt", "cars petrol"])
+    with patch("nova.cli.main.resolve_model_provider", return_value=provider()), \
+            patch("nova.orchestrator.runner.IdentityManager", return_value=IdentityManager(config_path=IDENTITY)):
+        assert await run_chat_command(args) == 0
+    out = capsys.readouterr().out
+    assert "Concept match" in out and CORPUS[0] in out and "https://alpha.org/facts" in out
+
+
+@pytest.mark.asyncio
+async def test_semantic_subjects_and_phrase_labels():
+    await save(*(item(claim, mission=str(i)) for i, claim in enumerate(CORPUS)))
+    for question in ("What fuel do aircraft use?", "What fuel do rockets use?",
+                     "Do gas heaters generate electricity?", "Which moons orbit Mars?"):
+        assert not (await recall(question)).items, question
+    assert (await recall("What type of fuel do cars use?")).items[0].claim == CORPUS[0]
+    for phrase, expected in [("solar panels", "concept"), ("photovoltaic panels", "literal")]:
+        result = await recall(f"How do {phrase} generate electricity?")
+        assert result.items[0].match_type == expected
+
+
+@pytest.mark.asyncio
+async def test_acronym_contradictions_in_both_directions():
+    await save(item(CORPUS[4]), item("The VLT does not observe stars", mission="b"))
+    for question in ["VLT stars", "Very Large Telescope stars", "vlt stars", "very large telescope stars"]:
+        result = await recall(question)
+        assert not result.items and "conflict" in result.refresh_reasons
+
+
+@pytest.mark.asyncio
+async def test_short_alias_respects_word_boundaries():
+    await save(item(CORPUS[7]), *(item(f"Rain forests have region {i}", mission=str(i)) for i in range(130)))
+    assert (await recall("Artificial intelligence training data")).items[0].claim == CORPUS[7]
