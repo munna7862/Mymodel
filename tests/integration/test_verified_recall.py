@@ -326,3 +326,78 @@ async def test_claim_controls_are_excluded_from_display_and_prompt(control):
     report = await recall(QUESTION)
     assert not report.items and "unsafe evidence" in report.refresh_reasons
     assert control not in report.display() and control not in report.augment(QUESTION)
+
+
+# Every question runs against all distractors. None means abstain.
+CORPUS = [
+    "Automobiles consume gasoline",
+    "Jupiter has several natural satellites",
+    "Photovoltaic panels generate electricity",
+    "The central processing unit executes instructions",
+    "The Very Large Telescope observes stars",
+    "Marine mammals require oxygen",
+    "Physicians study heart attacks",
+    "Artificial intelligence uses training data",
+    "Wind turbines produce electricity",
+    "Saturn has rings made of ice and rock",
+]
+CASES = [
+    ("What fuel do cars use?", 0),
+    ("Jupiter moons", 1),
+    ("Solar panels produce power", 2),
+    ("CPU instructions", 3),
+    ("VLT stars", 4),
+    ("Ocean mammals", 5),
+    ("Doctors researching myocardial infarction", 6),
+    ("AI training", 7),
+    ("Cars and petrol", 0),
+    ("Jupiter natural satellites", 1),
+    ("Saturn rings", 9),
+    ("Wind turbines", 8),
+    ("Neptune moons", None),
+    ("Solar eclipses", None),
+    ("Computer viruses", None),
+    ("Mars natural satellites", None),
+    ("Telescope repairs", None),
+    ("VLT batteries", None),
+    ("Heart rate", None),
+    ("Lunar rocks", None),
+]
+
+
+@pytest.mark.asyncio
+async def test_semantic_benchmark():
+    await save(*(item(claim, mission=str(i)) for i, claim in enumerate(CORPUS)))
+    failures = []
+    for question, index in CASES:
+        report = await recall(question)
+        actual = [m.claim for m in report.items]
+        expected = [] if index is None else [CORPUS[index]]
+        if actual != expected:
+            failures.append((question, actual))
+    print("Mismatches", failures)
+    assert not failures
+
+
+@pytest.mark.asyncio
+async def test_semantic_ranking_and_explanation():
+    await save(item("Automobiles consume gasoline"), item("Cars consume petrol", days=7))
+    report = await recall("Cars consume petrol")
+    assert [m.match_type for m in report.items] == ["literal", "concept"]
+    assert "Concept match" in report.display()
+    assert "Automobiles consume gasoline" in report.augment("Cars consume petrol")
+
+
+@pytest.mark.asyncio
+async def test_semantic_conflict():
+    await save(item("Cars consume petrol"), item("Automobiles do not consume gasoline", mission="b"))
+    report = await recall("Cars petrol")
+    assert not report.items and "conflict" in report.refresh_reasons
+
+
+@pytest.mark.asyncio
+async def test_semantic_followup_and_freshness():
+    await save(item("Jupiter has several natural satellites", days=50))
+    report = await recall("Tell me more", previous_user="Latest Jupiter moons")
+    assert report.refresh_reasons == ["expired"] and not report.items
+    assert not (await recall("Jupiter moons", enabled=False)).items
