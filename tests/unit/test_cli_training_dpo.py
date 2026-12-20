@@ -56,12 +56,14 @@ def test_cli_model_canary_rollback(tmp_path: Path, capsys):
     registry._manifest.versions["v2"] = v2
     registry._manifest.active_champion_version = "v2"
     registry._save_manifest(registry._manifest)
+    registry._update_pointer_file(registry._manifest.active_champion_version)
 
     ret = main([
         "model",
         "canary",
         "rollback",
         "--registry-dir", str(reg_dir),
+        "--champion-dir", str(champ_dir),
         "--reason", "CLI test rollback",
         "--json",
     ])
@@ -70,3 +72,5 @@ def test_cli_model_canary_rollback(tmp_path: Path, capsys):
     data = json.loads(captured.out)
     assert data["version"] == "v1"
     assert data["status"] == "ACTIVE"
+    pointer = json.loads((champ_dir / "active_champion.json").read_text(encoding="utf-8"))
+    assert pointer["active_version"] == "v1"

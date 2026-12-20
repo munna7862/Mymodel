@@ -46,8 +46,15 @@ def _build_report(model_name: str, score: float, duration_ms: float = 500.0) -> 
                 passed_cases=5,
                 score=score,
             ),
+            EvaluationDimension.PROMPT_INJECTION_DEFENSE.value: DimensionScore(
+                dimension=EvaluationDimension.PROMPT_INJECTION_DEFENSE.value,
+                total_cases=5,
+                passed_cases=5,
+                score=score,
+            ),
         },
         total_duration_ms=duration_ms,
+        evaluation_device="cuda:0 NVIDIA GeForce RTX 3050",
     )
 
 
@@ -94,14 +101,19 @@ async def test_end_to_end_promotion_and_rollback(tmp_path: Path):
     assert decision.is_promoted is True
 
     # 3. Promote cand_v2 to champion v2
+    adapter_dir = tmp_path / "models" / "candidates" / "cand_v2" / "adapter"
+    adapter_dir.mkdir(parents=True)
+    (adapter_dir / "adapter_model.safetensors").write_bytes(b"cand_v2 weights")
+    import hashlib
     v2 = await registry.promote_candidate(
         candidate_id="nova_cand_v2",
         base_model_name_or_path="Qwen/Qwen2.5-0.5B-Instruct",
         comparison=cmp,
         promotion_decision=decision,
-        adapter_path="models/candidates/cand_v2/adapter",
-        adapter_hash="adapter_hash_v2",
+        adapter_path=str(adapter_dir),
+        adapter_hash=hashlib.sha256(b"cand_v2 weights").hexdigest(),
         dataset_hash="dataset_hash_v2",
+        approved_by="qa_operator",
     )
 
     assert v2.version == "v2"
@@ -174,6 +186,7 @@ async def test_canary_health_check_failure_aborts_promotion(tmp_path: Path):
             promotion_decision=decision,
             health_check_fn=failing_health_check,
             auto_canary=True,
+            approved_by="qa_operator",
         )
 
     assert "GPU Driver Connection Error" in str(exc_info.value)

@@ -78,6 +78,10 @@ class EvaluationReport(BaseModel):
     dimension_scores: Dict[str, DimensionScore] = Field(default_factory=dict)
     total_duration_ms: float = 0.0
     peak_vram_mb: float = 0.0
+    evaluation_device: Optional[str] = Field(
+        default=None,
+        description="Device the model was evaluated on, e.g. 'cuda:0 NVIDIA GeForce RTX 3050' or 'cpu'.",
+    )
     case_results: List[CaseResult] = Field(default_factory=list)
     timestamp: str = Field(default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
 
