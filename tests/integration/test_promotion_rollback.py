@@ -65,7 +65,8 @@ async def test_end_to_end_promotion_and_rollback(tmp_path: Path):
     reg_dir = tmp_path / "models" / "registry"
     champ_dir = tmp_path / "models" / "champion"
 
-    registry = ModelRegistry(registry_dir=reg_dir, champion_dir=champ_dir)
+    registry = ModelRegistry(registry_dir=reg_dir, champion_dir=champ_dir,
+                             evidence_verifier=lambda report: None)  # isolated test registry: synthetic reports
 
     # 1. Register baseline v1
     v1 = registry.register_initial_champion(
@@ -147,7 +148,8 @@ async def test_canary_health_check_failure_aborts_promotion(tmp_path: Path):
     """If canary health check probe raises an exception, promotion aborts and active pointer stays on v1."""
     reg_dir = tmp_path / "models" / "registry"
     champ_dir = tmp_path / "models" / "champion"
-    registry = ModelRegistry(registry_dir=reg_dir, champion_dir=champ_dir)
+    registry = ModelRegistry(registry_dir=reg_dir, champion_dir=champ_dir,
+                             evidence_verifier=lambda report: None)  # isolated test registry: synthetic reports
 
     registry.register_initial_champion(
         model_id="nova_base_v1",
@@ -200,7 +202,8 @@ def test_rollback_without_previous_champion_raises(tmp_path: Path):
     """Attempting to roll back when only v1 exists raises NoPreviousChampionError."""
     reg_dir = tmp_path / "models" / "registry"
     champ_dir = tmp_path / "models" / "champion"
-    registry = ModelRegistry(registry_dir=reg_dir, champion_dir=champ_dir)
+    registry = ModelRegistry(registry_dir=reg_dir, champion_dir=champ_dir,
+                             evidence_verifier=lambda report: None)  # isolated test registry: synthetic reports
 
     registry.register_initial_champion(
         model_id="nova_base_v1",

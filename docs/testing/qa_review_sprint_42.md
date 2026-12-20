@@ -29,6 +29,10 @@ Four tests wrote the manifest directly without the pointer; they now write the p
 
 Kira's code review of `4459362` raised the same three points; the head after it also requires `evidence_source == "controlled_evaluation"` on both reports (synthetic, manual and unspecified reports are INCONCLUSIVE, and a regression shows a CUDA label plus an approver on hand-built reports cannot activate a candidate), and re-verifies the adapter immediately before the activation write.
 
+Kira's second review (`61d15f4`): because `evidence_source` is still caller-supplied, **real activation is now disabled by default.** A default `ModelRegistry` refuses every report through its evidence verifier, so a well-formed report with the controlled label, a CUDA label, the right digest and an approver still cannot activate a candidate (regression test). Only explicitly isolated test registries pass a permissive verifier to exercise the transaction with synthetic reports. Sprint 41 will replace the default with verification against imported run records.
+
+The fault-injection tests raise inside the process, so the lock is released by `finally`. A real killed process can leave `.registry.lock` behind; the recovery step is manual: confirm no NOVA process is running, delete the lock file, then open with `repair=True` and run `repair_pointer()` if the journal is pending.
+
 `evidence_source`, like the device label, is still a field the caller fills in. Sprint 41 (independent evaluation) will make the evaluator the only writer of a run record that the registry cross-checks, so a hand-built report can't claim to be controlled. Until then, these fields separate synthetic and manual data from evaluation output by convention, not by proof.
 
 The accelerator check trusts the device label written into the report. Sprint 41's independent evaluator should record it from the runtime rather than from configuration. The lock is a plain lock file: a crash can leave it behind, and the error names the file to remove after checking no NOVA process is running.

@@ -213,6 +213,18 @@ def artifact_sha256(adapter_path: Union[str, Path]) -> str:
     return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
 
 
+class EvidenceNotVerifiedError(ModelRegistryError):
+    """Raised by an evidence verifier when a report cannot be trusted to support activation."""
+    pass
+
+
+def activation_disabled(report: EvaluationReport) -> None:
+    """Default evidence verifier: no evaluation boundary exists yet, so nothing can activate."""
+    raise EvidenceNotVerifiedError(
+        "real activation is disabled until evaluation reports can be verified against run records"
+    )
+
+
 # ============================================================================
 # Versioned Model Registry Engine
 # ============================================================================
@@ -226,6 +238,7 @@ class ModelRegistry:
         champion_dir: Union[str, Path] = "models/champion",
         policy: Optional[PromotionPolicy] = None,
         repair: bool = False,
+        evidence_verifier: Optional[Callable[[EvaluationReport], None]] = None,
     ) -> None:
         """Open a registry. Inconsistent state fails closed unless ``repair=True``, which only allows
         ``repair_pointer()`` to run; every mutation still re-verifies under the lock."""
@@ -235,6 +248,9 @@ class ModelRegistry:
         self.pointer_file = self.champion_dir / "active_champion.json"
         self.lock_file = self.registry_dir / ".registry.lock"
         self.policy = policy or PromotionPolicy()
+        # Report fields are caller-supplied, so by default no report can activate a candidate.
+        # Sprint 41 replaces this default with verification against imported run records.
+        self.evidence_verifier = evidence_verifier or activation_disabled
 
         self.registry_dir.mkdir(parents=True, exist_ok=True)
         self.champion_dir.mkdir(parents=True, exist_ok=True)
@@ -649,6 +665,11 @@ class ModelRegistry:
             champ_eval = comparison.champion_report.model_artifact_sha256
             if not champ_eval or not active_hash or champ_eval.lower() != active_hash.lower():
                 binding.append("champion report was not produced from the active champion's adapter")
+        for side, report in (("candidate", comparison.candidate_report), ("champion", comparison.champion_report)):
+            try:
+                self.evidence_verifier(report)
+            except EvidenceNotVerifiedError as e:
+                binding.append(f"{side} report is not backed by verified evidence ({e})")
         if binding:
             raise PromotionControlError(
                 f"Promotion decision is not bound to this candidate and the current champion: {'; '.join(binding)}."

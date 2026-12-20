@@ -128,6 +128,20 @@ def test_cpu_or_unlabelled_evidence_cannot_promote(device):
     assert any("CUDA" in r for r in decision.rejection_reasons)
 
 
+@pytest.mark.asyncio
+async def test_default_registry_never_activates(tmp_path):
+    """A well-formed report with the controlled label, a CUDA label, the right digest and an approver
+    still cannot activate a real candidate on a default registry."""
+    reg = ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
+    reg.register_initial_champion(model_id="champ", base_model_name_or_path="base", overall_score=0.80)
+    cmp = good()
+    assert PromotionEngine().evaluate(cmp).is_promoted
+    with pytest.raises(PromotionControlError, match="activation is disabled"):
+        await promote(reg, tmp_path, cmp=cmp)
+    assert reg.get_active_champion().version == "v1"
+    assert ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion").list_versions()[-1].version == "v1"
+
+
 @pytest.mark.parametrize("source", ["unspecified", "synthetic", "manual"])
 def test_label_only_evidence_cannot_promote(source):
     cmp = compare(report("champ", 0.80, source=source), report("cand", 0.90, source=source))
@@ -164,8 +178,14 @@ def adapter(tmp_path: Path, name: str, payload: bytes) -> tuple:
     return str(folder), artifact_sha256(folder)
 
 
+def isolated_test_evidence(report: EvaluationReport) -> None:
+    """Explicitly isolated test registries accept synthetic reports so the transaction can be exercised.
+    The default registry refuses every report (see test_default_registry_never_activates)."""
+
+
 def registry(tmp_path: Path) -> ModelRegistry:
-    reg = ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
+    reg = ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion",
+                        evidence_verifier=isolated_test_evidence)
     reg.register_initial_champion(model_id="champ", base_model_name_or_path="base", overall_score=0.80)
     return reg
 
@@ -224,7 +244,8 @@ async def test_stale_decision_after_champion_changed_is_refused(tmp_path):
 @pytest.mark.asyncio
 async def test_registry_policy_wins_over_caller_policy(tmp_path):
     reg = ModelRegistry(registry_dir=tmp_path / "r", champion_dir=tmp_path / "c",
-                        policy=PromotionPolicy(min_overall_improvement=0.5))
+                        policy=PromotionPolicy(min_overall_improvement=0.5),
+                        evidence_verifier=isolated_test_evidence)
     reg.register_initial_champion(model_id="champ", base_model_name_or_path="base", overall_score=0.8)
     with pytest.raises(PromotionControlError, match="REJECTED_SUBTHRESHOLD"):
         await promote(reg, tmp_path, decision=PromotionEngine().evaluate(good()))
@@ -373,7 +394,8 @@ def _fail_on(monkeypatch, reg: ModelRegistry, method: str, call: int):
 
 
 def _reopen(tmp_path: Path) -> ModelRegistry:
-    return ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
+    return ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion",
+                         evidence_verifier=isolated_test_evidence)
 
 
 def _pointer(tmp_path: Path) -> str:
@@ -493,7 +515,8 @@ async def test_canary_left_by_crash_is_cleared(tmp_path):
     data = json.loads(manifest.read_text(encoding="utf-8"))
     data["canary_version"] = "v2"
     manifest.write_text(json.dumps(data), encoding="utf-8")
-    reopened = ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
+    reopened = ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion",
+                             evidence_verifier=isolated_test_evidence)
     v2 = await promote(reopened, tmp_path)
     assert v2.version == "v2"
     assert json.loads(manifest.read_text(encoding="utf-8"))["canary_version"] is None
