@@ -52,8 +52,7 @@ def launch_web_dashboard(
         threading.Thread(target=_open_delayed, daemon=True).start()
 
     try:
-        # Avoid stalled compressed WebSocket frames in local Chromium clients.
-        uvicorn.run(app, host=host, port=port, log_level="info", ws_per_message_deflate=False)
+        uvicorn.run(app, host=host, port=port, log_level="info")
         return 0
     except KeyboardInterrupt:
         print("\n[*] Dashboard server stopped cleanly by user.")
