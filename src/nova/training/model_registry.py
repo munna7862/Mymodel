@@ -23,6 +23,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple, Un
 from pydantic import BaseModel, Field, field_validator
 
 from nova.evaluation.evaluator import CandidateComparisonReport, EvaluationReport
+from nova.locking import create_lock
 from nova.evaluation.run_record import (
     RunRecordError,
     canonical as record_bytes,
@@ -277,15 +278,13 @@ class ModelRegistry:
     def _mutation(self) -> Iterator[ModelRegistryManifest]:
         """Hold the exclusive lock, reload state from disk and clear a crash-leftover canary."""
         try:
-            fd = os.open(self.lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            create_lock(self.lock_file, "model registry mutation")
         except (FileExistsError, PermissionError):  # Windows: a lock being deleted raises EACCES
             raise RegistryLockedError(
                 f"Registry is locked by another operation ('{self.lock_file}'). "
-                "If no NOVA process is running, the lock is stale from a crash; remove it after checking."
+                "If no NOVA process is running, run `nova doctor locks --fix` to clear a stale lock."
             )
         try:
-            os.write(fd, str(os.getpid()).encode("ascii"))
-            os.close(fd)
             manifest = self._load_manifest()
             self._verify_pointer(manifest)
             self._manifest = manifest
@@ -333,11 +332,10 @@ class ModelRegistry:
     def repair_pointer(self) -> Optional[ActiveChampionPointer]:
         """Rewrite the pointer from the manifest, which is the source of truth."""
         try:
-            fd = os.open(self.lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            create_lock(self.lock_file, "model registry repair")
         except (FileExistsError, PermissionError):  # Windows: a lock being deleted raises EACCES
             raise RegistryLockedError(f"Registry is locked by another operation ('{self.lock_file}').")
         try:
-            os.close(fd)
             manifest = self._load_manifest()
             self._manifest = manifest
             if manifest.pending_activation is not None:

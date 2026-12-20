@@ -1,0 +1,126 @@
+"""Sprint 44: owner-stamped locks and a doctor that only clears stale ones."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from nova.cli.main import main as cli
+from nova.locking import clear_if_stale, create_lock, inspect_lock
+from nova.scheduler.learning_gate import ConsentStore, CycleLedger, LearningBusyError
+from nova.training.model_registry import ModelRegistry, RegistryLockedError
+
+
+def dead_pid() -> int:
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    return proc.pid
+
+
+def write_owner(path: Path, **over):
+    record = {"pid": dead_pid(), "host": socket.gethostname(), "process_started": 1.0,
+              "purpose": "test", "created_utc": "2026-12-20T00:00:00+00:00"}
+    record.update(over)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record))
+
+
+def test_own_lock_is_live_and_never_cleared(tmp_path):
+    lock = tmp_path / "x.lock"
+    create_lock(lock, "test")
+    assert inspect_lock(lock).state == "live"
+    assert clear_if_stale(lock).state == "live" and lock.exists()
+
+
+def test_dead_owner_is_stale_and_cleared(tmp_path):
+    lock = tmp_path / "x.lock"
+    write_owner(lock)
+    assert inspect_lock(lock).state == "stale"
+    assert clear_if_stale(lock).state == "cleared" and not lock.exists()
+
+
+def test_reused_pid_counts_as_stale(tmp_path):
+    lock = tmp_path / "x.lock"
+    write_owner(lock, pid=os.getpid(), process_started=1.0)  # our pid, but a different start time
+    assert inspect_lock(lock).state == "stale"
+
+
+@pytest.mark.parametrize("content", [b"", b"1234", b"{not json", json.dumps({"pid": "x"}).encode()])
+def test_unknown_owner_is_reported_not_removed(tmp_path, content):
+    lock = tmp_path / "x.lock"
+    lock.write_bytes(content)
+    assert clear_if_stale(lock).state == "unknown_owner" and lock.exists()
+
+
+def test_other_host_is_never_cleared(tmp_path):
+    lock = tmp_path / "x.lock"
+    write_owner(lock, host="some-other-machine")
+    assert clear_if_stale(lock).state == "other_host" and lock.exists()
+
+
+def test_free_lock(tmp_path):
+    assert inspect_lock(tmp_path / "none.lock").state == "free"
+
+
+def test_registry_and_learning_locks_carry_owner_records(tmp_path, monkeypatch):
+    reg = ModelRegistry(registry_dir=tmp_path / "r", champion_dir=tmp_path / "c")
+    seen = {}
+    original = reg._load_manifest
+
+    def peek():
+        seen["registry"] = inspect_lock(reg.lock_file)
+        return original()
+
+    monkeypatch.setattr(reg, "_load_manifest", peek)
+    reg.register_initial_champion(model_id="base", base_model_name_or_path="base", overall_score=0.5)
+    assert seen["registry"].state == "live" and seen["registry"].owner["purpose"] == "model registry mutation"
+    ledger = CycleLedger(tmp_path / "l" / "ledger.jsonl")
+    ledger.begin_cycle()
+    assert inspect_lock(ledger.running_path).owner["purpose"] == "learning cycle running"
+    ledger.end_cycle()
+
+
+def test_doctor_clears_a_crashed_registry_lock_then_work_resumes(tmp_path, capsys):
+    reg = ModelRegistry(registry_dir=tmp_path / "r", champion_dir=tmp_path / "c")
+    reg.register_initial_champion(model_id="base", base_model_name_or_path="base", overall_score=0.5)
+    write_owner(reg.lock_file)
+    with pytest.raises(RegistryLockedError, match="doctor"):
+        reg.rollback()
+    args = ["doctor", "locks", "--registry-dir", str(tmp_path / "r"),
+            "--consent-path", str(tmp_path / "consent.json"), "--ledger-path", str(tmp_path / "l.jsonl")]
+    assert cli(args) == 1  # read-only report flags the stale lock
+    assert reg.lock_file.exists()
+    assert cli(args + ["--fix"]) == 0
+    assert not reg.lock_file.exists()
+    assert "CLEARED" in capsys.readouterr().out
+
+
+def test_doctor_leaves_unknown_and_live_locks(tmp_path):
+    consent = tmp_path / "consent.json"
+    ConsentStore(consent)  # no file needed
+    lock = consent.with_name("consent.json.lock")
+    lock.write_text("")
+    args = ["doctor", "locks", "--registry-dir", str(tmp_path / "r"), "--consent-path", str(consent),
+            "--ledger-path", str(tmp_path / "l.jsonl"), "--fix"]
+    assert cli(args) == 1 and lock.exists()
+
+
+def test_doctor_repair_pointer(tmp_path, capsys):
+    reg = ModelRegistry(registry_dir=tmp_path / "r", champion_dir=tmp_path / "c")
+    reg.register_initial_champion(model_id="base", base_model_name_or_path="base", overall_score=0.5)
+    (tmp_path / "c" / "active_champion.json").unlink()
+    assert cli(["doctor", "repair-pointer", "--registry-dir", str(tmp_path / "r"),
+                "--champion-dir", str(tmp_path / "c")]) == 0
+    assert "v1" in capsys.readouterr().out
+    ModelRegistry(registry_dir=tmp_path / "r", champion_dir=tmp_path / "c")
+
+
+def test_busy_consent_lock_message_points_to_doctor(tmp_path):
+    ledger = CycleLedger(tmp_path / "ledger.jsonl")
+    write_owner(ledger.running_path)
+    with pytest.raises(LearningBusyError, match="doctor"):
+        ledger.begin_cycle()
