@@ -6,7 +6,7 @@ Python package: `nova` **2.0.0**. Private repository.
 
 ## Status
 
-Sprint 36 adds an [isolated real LoRA training pilot](experiments/adapter/README.md) with a paired baseline and a reload check. This experiment uses a separate environment and a 135M model. Production training remains simulated. See the [engineering review](docs/reviews/nova-review-0d70ed6.md) for the original roadmap.
+Sprint 37 extends the [isolated LoRA pilot](experiments/adapter/README.md). The 135M adapter learned to select sources by identifier, but struggled when sources described different properties of the same subject. See the [measured results and limitations](docs/testing/qa_review_sprint_37.md). Production training remains simulated. The [engineering review](docs/reviews/nova-review-0d70ed6.md) contains the original roadmap.
 
 Be aware of what is real and what is simulated today:
 

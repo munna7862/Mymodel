@@ -289,9 +289,13 @@ Independent technical and security reviews approved `8c94955`. The [QA report](d
 ## Sprint 37 | Learning diagnostics and source-order bias
 
 - [x] Confirm PR #44 and plan the experiment.
-- [ ] Catalogue and test balanced counterfactuals and split isolation.
-- [ ] Measure bias, memorize the small set and compare training configurations.
-- [ ] Verify the reloaded candidate on fresh questions.
+- [x] Catalogue and test balanced counterfactuals and split isolation.
+- [x] Measure bias, memorize the small set and compare training configurations.
+- [x] Verify the reloaded candidate on fresh questions.
 - [ ] Review, verify and submit the PR.
 
 ## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Report correctness in both orders alongside consistency. Distinguish B-matrix norms from effective updates.
+- [SDET Architect] -> [Senior SDE]: Log resource failures and release the worker's idle memory between loads after two guarded stops. Preserve all thresholds.
+- [Product Owner] -> [Senior SDE]: Probe same-subject distractors before judging generalization. Retain the adapter for experiments only because it always picked B in this condition.
