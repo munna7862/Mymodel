@@ -882,3 +882,30 @@ body {
 .toast.success { border-left: 4px solid var(--accent-emerald); }
 .toast.info { border-left: 4px solid var(--accent-cyan); }
 .toast.error { border-left: 4px solid var(--accent-rose); }
+
+.recall-toggle {
+  align-self: center;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.chat-recall {
+  margin-top: 0.65rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--accent-cyan);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
+.chat-recall summary {
+  cursor: pointer;
+  color: var(--accent-cyan);
+}
+
+.chat-recall p {
+  margin: 0.45rem 0;
+}
+
+.chat-recall small { display: block; }
+.chat-recall .refresh { color: #fbbf24; }

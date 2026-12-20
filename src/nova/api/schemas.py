@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from nova.agent.schemas import ChatMessage
 from nova.learning.research import ResearchReport
+from nova.memory.recall import RecallReport
 from nova.search.live import Engine, WebTrace
 from nova.model.schemas import HealthStatus, TimingMetrics, TokenUsage
 
@@ -13,6 +14,7 @@ class ChatRequest(BaseModel):
     """Payload for POST /api/v1/chat endpoint."""
 
     message: str = Field(..., min_length=1, max_length=32768, description="User prompt message.")
+    use_memory: bool = Field(default=True, strict=True, description="Recall verified research for this turn.")
     history: Optional[List[ChatMessage]] = Field(
         default=None,
         description="Prior conversational history turns.",
@@ -52,6 +54,7 @@ class ChatResponse(BaseModel):
     """Payload returned by synchronous POST /api/v1/chat."""
 
     response: str = Field(..., description="Generated assistant message text.")
+    recall: RecallReport = Field(default_factory=RecallReport)
     model: str = Field(..., description="Model identifier used for inference.")
     usage: TokenUsage = Field(default_factory=TokenUsage, description="Token consumption metrics.")
     timing: TimingMetrics = Field(default_factory=TimingMetrics, description="Latency and performance metrics.")

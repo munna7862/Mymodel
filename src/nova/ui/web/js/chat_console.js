@@ -20,6 +20,7 @@ export class AgentChatConsole {
     this.isStreaming = false;
     this.streamWatchdog = null;
     this.lastSentMessage = "";
+    this.useMemory = true;
     this.conversationHistory = []; // Multi-turn history buffer: [{role: "user"|"assistant", content: "..."}]
 
     this._bindEvents();
@@ -82,6 +83,7 @@ export class AgentChatConsole {
           meta.style.fontFamily = "var(--font-mono)";
           meta.textContent = `${data.metadata.total_tokens || 0} tokens · ${data.metadata.elapsed_ms || 0}ms · ${data.metadata.model || "dolphin3.0"}`;
           responseEl.parentElement.appendChild(meta);
+          this._showRecall(responseEl.parentElement, data.metadata.recall);
         }
       }
       this._finishStreaming();
@@ -113,12 +115,11 @@ export class AgentChatConsole {
   }
 
   async sendMessage() {
-    if (!this.inputBox) return;
+    if (!this.inputBox || this.isStreaming) return;
     const text = this.inputBox.value.trim();
     if (!text) return;
 
-    // Reset stream state if previous was stuck
-    this.isStreaming = false;
+    this.useMemory = document.getElementById("chat-use-memory")?.checked === true;
     this.lastSentMessage = text;
 
     // Capture history before appending current user message
@@ -148,6 +149,7 @@ export class AgentChatConsole {
         sent = this.wsClient.send({
           action: "chat",
           message: text,
+          use_memory: this.useMemory,
           history: historyPayload,
         });
       } catch (e) {
@@ -187,7 +189,7 @@ export class AgentChatConsole {
       const res = await fetch("/api/v1/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, history: history, stream: false }),
+        body: JSON.stringify({ message: text, history, stream: false, use_memory: this.useMemory }),
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -207,6 +209,7 @@ export class AgentChatConsole {
         meta.textContent = `${data.usage.completion_tokens || 0} tokens · ${data.timing?.total_duration_ms || 0}ms · ${data.model || "dolphin3.0"}`;
         parent.appendChild(meta);
       }
+      this._showRecall(parent, data.recall);
     } catch (e) {
       if (el) {
         el.textContent = `Error: ${e.message}`;
@@ -232,11 +235,46 @@ export class AgentChatConsole {
     this.currentBubbleEl = null;
   }
 
+  _showRecall(parent, report) {
+    if (!parent || !report || ["disabled", "empty"].includes(report.status)) return;
+    const box = document.createElement("div");
+    box.className = "chat-recall";
+    const line = (container, tag, label) => {
+      const node = document.createElement(tag);
+      node.textContent = label;
+      container.appendChild(node);
+      return node;
+    };
+    if (report.items.length) {
+      const details = document.createElement("details");
+      line(details, "summary", `Research supplied to the model (${report.items.length})`);
+      report.items.forEach((item, i) => {
+        line(details, "p", `[M${i + 1}] ${item.claim}`);
+        for (const source of item.sources) {
+          line(details, "small", `Ingested ${source.fetched_at.slice(0, 10)} · ${source.url}`);
+        }
+      });
+      box.appendChild(details);
+    }
+    if (report.refresh_reasons.length) {
+      const reasons = report.refresh_reasons.join(", ");
+      line(box, "p", `Refresh needed (${reasons}). Run a new research mission.`).className = "refresh";
+    }
+    if (report.status === "unavailable") line(box, "p", "Research memory unavailable.");
+    parent.appendChild(box);
+    if (this.historyEl) this.historyEl.scrollTop = this.historyEl.scrollHeight;
+  }
+
   _appendMessage(role, text) {
     if (!this.historyEl) return null;
     const msg = document.createElement("div");
     msg.className = `chat-msg ${role}`;
-    msg.innerHTML = `<strong>${role === "user" ? "You" : "Nova"}:</strong> <span class="msg-content">${text}</span>`;
+    const author = document.createElement("strong");
+    author.textContent = role === "user" ? "You: " : "Nova: ";
+    const content = document.createElement("span");
+    content.className = "msg-content";
+    content.textContent = text;
+    msg.append(author, content);
     this.historyEl.appendChild(msg);
     this.historyEl.scrollTop = this.historyEl.scrollHeight;
     return msg;

@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from starlette.datastructures import State
 
 from nova.agent.orchestrator import NovaAgent
+from nova.api.recall import local_chat
 from nova.api.schemas import (
     ChatRequest,
     ChatResponse,
@@ -122,9 +123,13 @@ async def get_identity(
 @router.post("/chat", summary="Chat completion (synchronous or streaming)")
 async def chat_completion(
     chat_req: ChatRequest,
+    request: Request,
     agent: NovaAgent = Depends(get_agent),
 ):
     """Execute a conversational completion with support for synchronous JSON or SSE streaming."""
+    research = await agent.research_context(
+        chat_req.message, chat_req.history, enabled=chat_req.use_memory and local_chat(request),
+    )
     if not chat_req.stream:
         try:
             agent_resp = await agent.generate(
@@ -133,9 +138,11 @@ async def chat_completion(
                 max_tokens=chat_req.max_tokens,
                 temperature=chat_req.temperature,
                 top_p=chat_req.top_p,
+                research=research,
             )
             return ChatResponse(
                 response=agent_resp.text,
+                recall=research,
                 model=agent_resp.model_name,
                 usage=agent_resp.usage,
                 timing=agent_resp.timing,
@@ -156,12 +163,13 @@ async def chat_completion(
                 max_tokens=chat_req.max_tokens,
                 temperature=chat_req.temperature,
                 top_p=chat_req.top_p,
+                research=research,
             ):
                 chunk_data = json.dumps({"delta": token_delta, "done": False})
                 yield f"data: {chunk_data}\n\n"
 
             # Final completion chunk
-            final_data = json.dumps({"delta": "", "done": True})
+            final_data = json.dumps({"delta": "", "done": True, "recall": research.model_dump(mode="json")})
             yield f"data: {final_data}\n\n"
             yield "data: [DONE]\n\n"
         except asyncio.CancelledError:
