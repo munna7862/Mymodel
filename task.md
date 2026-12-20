@@ -273,8 +273,11 @@ Independent technical and security reviews approved `345b191`. The strict regres
 ## Sprint 36 | Measured LoRA training pilot
 
 - [x] Confirm merged PR #43 and define acceptance.
-- [ ] Specify offline tests and the paired benchmark.
-- [ ] Train, reload and compare an isolated adapter under resource limits.
+- [x] Specify offline tests and the paired benchmark.
+- [x] Train, reload and compare an isolated adapter under resource limits.
 - [ ] Review, verify and submit the PR.
 
 ## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Measure peak allocation separately on the paired evaluations. Retain the whole-run reservation peak across resets.
+- [Product Owner] -> [Senior SDE]: Keep the candidate isolated. It selected A on every held-out question and failed all six abstention cases.
