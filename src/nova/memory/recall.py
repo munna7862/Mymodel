@@ -112,7 +112,7 @@ def local_provider(provider: ModelProvider) -> bool:
     return isinstance(provider, MockProvider)
 
 
-def _terms(message: str) -> list[str]:
+def recall_terms(message: str) -> list[str]:
     terms = {}
     for word in re.findall(r"[^\W_]+", message.casefold()):
         if word in _IGNORE or not 2 <= len(word) <= 64:
@@ -232,14 +232,14 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     """Look up active verified claims and suppress disputed or obsolete findings."""
     if not enabled:
         return RecallReport(status="disabled")
-    terms = _terms(concepts.normalize(message))[:8]
+    terms = recall_terms(concepts.normalize(message))[:8]
     follow_up = bool(previous_user and (_FOLLOW_UP.search(message) or
                      (not terms and re.search(r"\b(that|more|details)\b", message, re.I))))
-    prior = _terms(concepts.normalize(previous_user))[:4] if follow_up else []
+    prior = recall_terms(concepts.normalize(previous_user))[:4] if follow_up else []
     context = previous_user + " " + message if follow_up else message
     query = concepts.query(terms, prior, context)
     terms = list(query.terms)
-    literal = set(_terms(context)[:8])
+    literal = set(recall_terms(context)[:8])
     if not terms or (store is None and not database.is_file()):
         return RecallReport()
     try:
@@ -261,8 +261,8 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     relevant = set()
     for item in items:
         key = item.content.casefold()
-        raw = set(_terms(item.content))
-        overlap = query.overlap(raw.union(_terms(query.expand(item.content))))
+        raw = set(recall_terms(item.content))
+        overlap = query.overlap(raw.union(recall_terms(query.expand(item.content))))
         if not overlap:
             continue
         direct = overlap & ((literal & raw) | concepts.shared_phrases(context, item.content))

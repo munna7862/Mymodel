@@ -10,11 +10,13 @@ from typing import AsyncIterator, Literal
 from pydantic import BaseModel, Field
 
 from nova.memory.recall import DATABASE, local_provider
-from nova.memory.refresh import RefreshSummary
+from nova.memory.refresh import RefreshSummary, discover_verified
 from nova.model.ollama import OllamaProvider
-from nova.orchestrator.mission import MissionStatus, ResearchMissionRunner, save_verified
+from nova.orchestrator.mission import MissionStatus, ResearchMissionRunner, save_verified, verified_memories
 from nova.scheduler.maintenance_plan import Policy, Reason, Topic, plan
 from nova.scheduler.resource_manager import ResourceGovernor
+from nova.scheduler.discovery import vetted_questions
+from nova.search.live import Engine, LiveResearch, ScheduledLimits, WebTrace
 
 LEDGER = DATABASE.with_name("maintenance.db")
 LOCK = DATABASE.with_name("maintenance-lock.db")
@@ -25,6 +27,10 @@ Outcome = Literal["running", "completed", "no_change", "failed", "timeout", "int
 class Attempt(BaseModel):
     started: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     reason: Reason
+    online: bool = False
+    queries: int = 0
+    pages: int = 0
+    discovered: int = 0
     outcome: Outcome = "running"
     changes: RefreshSummary = Field(default_factory=RefreshSummary)
     mission_id: str | None = None
@@ -34,6 +40,7 @@ class Cycle(BaseModel):
     checked: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     state: Literal["idle", "busy", "deferred", "provider_blocked", "daily_limit", "cooldown",
                    "completed", "running", "error", "cancelled"] = "idle"
+    web_deferred: int = 0
     due: int = 0
     attempts: int = 0
     reasons: list[str] = Field(default_factory=list)
@@ -75,7 +82,12 @@ def _initialize(db: sqlite3.Connection) -> None:
 
 
 class Maintenance:
-    def __init__(self, policy: Policy, provider: OllamaProvider, governor: ResourceGovernor):
+    def __init__(self, policy: Policy, provider: OllamaProvider, governor: ResourceGovernor, *,
+                 questions: tuple[str, ...] = (), engine: Engine = "duckduckgo"):
+        self.questions = vetted_questions(questions)
+        self.web = LiveResearch(engine, scheduled=ScheduledLimits(
+            queries=policy.query_limit, pages=policy.page_limit,
+        )) if self.questions else None
         self.policy = policy
         self.provider = provider
         self.governor = governor
@@ -89,10 +101,14 @@ class Maintenance:
         return False
 
     async def _run(self, topic: Topic, attempt: Attempt, cycle: Cycle) -> None:
-        runner = ResearchMissionRunner(provider=self.provider)
+        if topic.online and (topic.goal not in self.questions or self.web is None):
+            raise ValueError("Missing public question authorization")
+        web = self.web if topic.online else None
+        trace = WebTrace(engine=web.engine) if web else None
+        runner = ResearchMissionRunner(provider=self.provider, web=web)
         async with asyncio.timeout(self.policy.timeout_seconds):
             task = asyncio.create_task(runner.execute_mission(
-                topic.goal, max_steps=self.policy.max_steps, refresh=True,
+                topic.goal, max_steps=self.policy.max_steps, refresh=True, web_trace=trace,
             ))
             try:
                 while not task.done():
@@ -102,6 +118,9 @@ class Maintenance:
                         return
                 result = task.result()
             finally:
+                if trace:
+                    attempt.queries = len(trace.queries)
+                    attempt.pages = len(trace.pages)
                 if not task.done():
                     task.cancel()
                     with suppress(asyncio.CancelledError):
@@ -111,7 +130,20 @@ class Maintenance:
             attempt.outcome = "failed"
             return
         # Only the atomic finalization is outside the inference deadline.
-        saved = await save_verified(result, target_ids=frozenset(topic.ids))
+        if trace and (not trace.queries or any(q.status in {"failed", "timed out", "cancelled"}
+                                              for q in trace.queries)):
+            attempt.outcome = "failed"
+            return
+        if topic.reason == "gap":
+            report = result.verification
+            if (not trace or not report or report.status != "verified" or report.prior_conflicts
+                    or sum(page.status == "accepted" for page in trace.pages) < 2):
+                attempt.outcome = "no_change"
+                return
+            saved = await discover_verified(topic.goal, verified_memories(result))
+            attempt.discovered = saved
+        else:
+            saved = await save_verified(result, target_ids=frozenset(topic.ids))
         attempt.changes = result.changes or RefreshSummary()
         attempt.outcome = "completed" if saved else "no_change"
 
@@ -120,7 +152,7 @@ class Maintenance:
                 or self.provider.model_name.strip().casefold().endswith((":cloud", "-cloud"))):
             cycle.state = "provider_blocked"
             return
-        queue = await plan(self.policy)
+        queue = await plan(self.policy, self.questions)
         cycle.due = len(queue)
         for topic in queue:
             if cycle.attempts >= self.policy.cycle_limit:
@@ -135,9 +167,19 @@ class Maintenance:
                 if not cycle.attempts:
                     cycle.state = "cooldown"
                 continue
+            if topic.online:
+                online_used = db.execute(
+                    "SELECT count(*) FROM attempts WHERE started >= ? AND json_extract(report, '$.online')=1",
+                    (now - 86400,),
+                ).fetchone()[0]
+                if online_used >= self.policy.online_daily_limit:
+                    cycle.web_deferred += 1
+                    if not cycle.attempts:
+                        cycle.state = "daily_limit"
+                    continue
             if not await self._allowed(cycle):
                 break
-            attempt = Attempt(reason=topic.reason)
+            attempt = Attempt(reason=topic.reason, online=topic.online)
             key = db.execute("INSERT INTO attempts(topic,started,report) VALUES (?,?,?)",
                              (topic.key, attempt.started.timestamp(), attempt.model_dump_json())).lastrowid
             cycle.attempts += 1

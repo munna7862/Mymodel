@@ -18,7 +18,9 @@ from nova.memory.models import (
     EmbeddingOutboxDBModel, MemoryDBModel, MemoryItem, MemoryItemCreate,
     MemoryStatus, MemoryType, OutboxAction, OutboxStatus,
 )
-from nova.memory.recall import DATABASE, MAX_CANDIDATES, assess_claim, indexed_sources, research_reader, research_status
+from nova.memory.recall import (
+    DATABASE, MAX_CANDIDATES, assess_claim, indexed_sources, recall_terms, research_reader, research_status,
+)
 from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.training.candidate_collector import CandidateCollector
 
@@ -184,6 +186,60 @@ async def refresh_verified(store: SQLiteMemoryStore, items: list[MemoryItemCreat
                 continue
             await _revise(session, MemoryItem(**candidate.model_dump()), [prior[k] for k in group], now, summary)
     return summary
+
+
+async def discover_verified(goal: str, items: list[MemoryItemCreate]) -> int:
+    """Insert only fresh, directly relevant new findings. Never replace an existing claim here."""
+    terms = recall_terms(concepts.normalize(goal))
+    if not 1 <= len(terms) <= 8 or not 1 <= len(items) <= 16:
+        return 0
+    query = concepts.query(terms, [], goal)
+    candidates = []
+    for item in items:
+        features = set(recall_terms(item.content) + recall_terms(query.expand(item.content)))
+        if (item.provenance.get("query") == goal and item.type == MemoryType.SEMANTIC.value
+                and len(query.overlap(features)) == len(terms)):
+            candidates.append(MemoryItem(**item.model_dump()))
+    if not candidates:
+        return 0
+
+    store = SQLiteMemoryStore(db_url=f"sqlite+aiosqlite:///{DATABASE}")
+    try:
+        await store.initialize()
+        async with store.transaction() as session:
+            await session.execute(text("BEGIN IMMEDIATE"))
+            existing = list(await session.scalars(select(MemoryDBModel.content).where(
+                MemoryDBModel.source_type == "verified_research",
+                MemoryDBModel.type == MemoryType.SEMANTIC.value,
+                research_status(), MemoryDBModel.is_simulation.is_(False),
+            ).limit(10001)))
+            if len(existing) > 10000:
+                return 0
+            # A manual mission may have committed during search. Compare both raw and
+            # concept forms under the write lock, including quarantined disagreements.
+            claims = existing + [item.content for item in candidates]
+            forms = concepts.conflict_forms(claims)
+            now = datetime.now(timezone.utc)
+            for i, item in enumerate(candidates, len(existing)):
+                if any(item.content.casefold() == claims[j].casefold() or forms[i] == forms[j]
+                       or claims_conflict(item.content, claims[j]) or claims_conflict(forms[i], forms[j])
+                       for j in range(i)):
+                    return 0
+                refs = item.provenance["evidence"]
+                indexed = await indexed_sources(session, {ref["uri"] for ref in refs})
+                fresh, _ = assess_claim(item, now, timedelta(days=30), indexed)
+                if not fresh:
+                    return 0
+            for item in candidates:
+                item.provenance["refresh"] = {
+                    "decision": "discovered", "reasons": ["independent web evidence"],
+                    "at": now.isoformat(), "previous": [],
+                }
+                session.add(item.to_orm_model())
+                _queue(session, item.id, OutboxAction.UPSERT)
+        return len(candidates)
+    finally:
+        await store.close()
 
 
 class Revision(BaseModel):

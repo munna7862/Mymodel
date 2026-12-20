@@ -74,6 +74,10 @@ knowledge_maintenance:
   interval_minutes: 60
   age_days: 30
   cooldown_hours: 24
+  # Per-invocation --research questions only. Zero disables online attempts.
+  online_daily_limit: 2
+  query_limit: 2
+  page_limit: 4
   cycle_limit: 2
   daily_limit: 6
   max_steps: 2

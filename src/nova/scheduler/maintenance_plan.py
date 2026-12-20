@@ -13,12 +13,13 @@ from sqlalchemy import select, text
 from nova.learning.research import MAX_AGE, disputed_indices
 from nova.memory.concepts import conflict_forms
 from nova.memory.models import MemoryDBModel, MemoryStatus, MemoryType
-from nova.memory.recall import DATABASE, contains_controls, indexed_sources, research_reader, research_status
+from nova.memory.recall import DATABASE, recall, contains_controls, indexed_sources, research_reader, research_status
 from nova.memory.refresh import historical_sources
+from nova.scheduler.discovery import vetted_questions
 from nova.scraping.sanitizer import WebSecuritySanitizer
 
-Reason = Literal["dispute", "changed", "expired", "aging"]
-PRIORITY = ("dispute", "changed", "expired", "aging")
+Reason = Literal["dispute", "changed", "expired", "gap", "aging"]
+PRIORITY = ("dispute", "changed", "expired", "gap", "aging")
 
 
 class Policy(BaseModel):
@@ -28,6 +29,9 @@ class Policy(BaseModel):
     cooldown_hours: int = Field(24, ge=1, le=168)
     cycle_limit: int = Field(2, ge=1, le=10)
     daily_limit: int = Field(6, ge=1, le=48)
+    online_daily_limit: int = Field(2, ge=0, le=48)
+    query_limit: int = Field(2, ge=1, le=2)
+    page_limit: int = Field(4, ge=2, le=4)
     max_steps: int = Field(2, ge=1, le=4)
     timeout_seconds: int = Field(120, ge=1, le=600)
 
@@ -39,6 +43,7 @@ class Policy(BaseModel):
 
 class Topic(BaseModel):
     goal: str
+    online: bool = False
     reason: Reason
     importance: float
     age_days: int
@@ -60,7 +65,24 @@ def _safe(value: str) -> bool:
     return audit.is_safe and not audit.injection_detected and audit.sanitized_text == value
 
 
-async def plan(policy: Policy) -> list[Topic]:
+async def plan(policy: Policy, questions: tuple[str, ...] = ()) -> list[Topic]:
+    """Authorize only operator-supplied strings. Stored goals never become outgoing queries."""
+    public = vetted_questions(questions)
+    queue = await _local_plan(policy)
+    topics = {job.key: job for job in queue}
+    for question in public:
+        job = Topic(goal=question, online=True, reason="gap", importance=0.5, age_days=0, ids=set())
+        prior = topics.get(job.key)
+        if prior:
+            # Use the operator's spelling even if the saved goal normalizes to the same key.
+            prior.goal = question
+            prior.online = True
+        elif (await recall(question)).status == "empty":
+            queue.append(job)
+    return sorted(queue, key=Topic.rank)
+
+
+async def _local_plan(policy: Policy) -> list[Topic]:
     """Return at most one job per normalized goal. Never create a memory database."""
     if not DATABASE.is_file():
         return []
