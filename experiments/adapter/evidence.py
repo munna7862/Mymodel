@@ -85,42 +85,45 @@ def answer(facts: tuple[Fact, Fact], entity: str, prop: str) -> str:
     return "AB"[matching[0]] if len(matching) == 1 else "N"
 
 
+def generate_partition(split: str) -> list[Row]:
+    if split not in SPLITS:
+        raise ValueError("Unknown evidence split")
+    rows: list[Row] = []
+    for kind_idx, kind in enumerate(SLICES):
+        for i in range(FAMILIES):
+            index = kind_idx * FAMILIES + i
+            entity = POOLS[split] + chr(97 + index // 26) + chr(97 + index % 26)
+            near = entity + "z"
+            p, q, missing = (PROPERTIES[(i + offset) % len(PROPERTIES)]
+                             for offset in (0, 1, 2))
+            v = 3 + (i // 4) % 4
+            w = 3 + (i // 4 + 1 + (i % 2)) % 4
+            second = v if (i // 16) % 2 == 0 else w
+            if kind == "property_switch":
+                a, b = Fact(entity, p, v), Fact(entity, q, second)
+                requests = ((entity, p, "A"), (entity, q, "B"))
+            elif kind == "prefix_distractor":
+                a, b = Fact(entity, p, v), Fact(near, p, second)
+                requests = ((entity, p, "A"), (near, p, "B"))
+            elif kind == "conflict":
+                a, b = Fact(entity, p, v), Fact(entity, p, w)
+                requests = ((entity, p, "N"),)
+            else:
+                a, b = Fact(entity, p, v), Fact(entity, q, second)
+                requests = ((entity, missing, "N"),)
+            family = digest([VERSION, split, kind, entity])[:24]
+            for name, requested, intended in requests:
+                for reverse in (False, True):
+                    first, last = (b, a) if reverse else (a, b)
+                    choice = intended.translate(str.maketrans("AB", "BA")) if reverse else intended
+                    row_id = digest([VERSION, family, name, requested, asdict(first), asdict(last)])[:24]
+                    rows.append(Row(row_id, family, split, kind, WORDS[split],
+                                    name, requested, first, last, choice))
+    return sorted(rows, key=lambda row: row.id)
+
+
 def generate() -> dict[str, list[Row]]:
-    output: dict[str, list[Row]] = {}
-    for split in SPLITS:
-        rows: list[Row] = []
-        for kind_idx, kind in enumerate(SLICES):
-            for i in range(FAMILIES):
-                index = kind_idx * FAMILIES + i
-                entity = POOLS[split] + chr(97 + index // 26) + chr(97 + index % 26)
-                near = entity + "z"
-                p, q, missing = (PROPERTIES[(i + offset) % len(PROPERTIES)]
-                                 for offset in (0, 1, 2))
-                v = 3 + (i // 4) % 4
-                w = 3 + (i // 4 + 1 + (i % 2)) % 4
-                second = v if (i // 16) % 2 == 0 else w
-                if kind == "property_switch":
-                    a, b = Fact(entity, p, v), Fact(entity, q, second)
-                    requests = ((entity, p, "A"), (entity, q, "B"))
-                elif kind == "prefix_distractor":
-                    a, b = Fact(entity, p, v), Fact(near, p, second)
-                    requests = ((entity, p, "A"), (near, p, "B"))
-                elif kind == "conflict":
-                    a, b = Fact(entity, p, v), Fact(entity, p, w)
-                    requests = ((entity, p, "N"),)
-                else:
-                    a, b = Fact(entity, p, v), Fact(entity, q, second)
-                    requests = ((entity, missing, "N"),)
-                family = digest([VERSION, split, kind, entity])[:24]
-                for name, requested, intended in requests:
-                    for reverse in (False, True):
-                        first, last = (b, a) if reverse else (a, b)
-                        choice = intended.translate(str.maketrans("AB", "BA")) if reverse else intended
-                        row_id = digest([VERSION, family, name, requested, asdict(first), asdict(last)])[:24]
-                        rows.append(Row(row_id, family, split, kind, WORDS[split],
-                                        name, requested, first, last, choice))
-        output[split] = sorted(rows, key=lambda row: row.id)
-    return output
+    return {split: generate_partition(split) for split in SPLITS}
 
 
 def prior_exposure() -> set[str]:
