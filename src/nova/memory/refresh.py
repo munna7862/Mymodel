@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
+from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel
@@ -84,6 +85,7 @@ async def _revise(session: AsyncSession, new: MemoryItem, previous: list[MemoryD
         return
 
     corrected = disputed = False
+    reasons: set[str] = set()
     for old in previous:
         try:
             sources = _historical(old)
@@ -98,8 +100,15 @@ async def _revise(session: AsyncSession, new: MemoryItem, previous: list[MemoryD
             corrected = True
             # Recency alone cannot overrule still-current independent publishers.
             revised = all(url in digests and digests[url] != digest for url, (_, digest) in sources.items())
-            if now - latest <= MAX_AGE and not revised:
+            if revised:
+                reasons.add("previous sources revised")
+            elif now - latest > MAX_AGE:
+                reasons.add("previous evidence expired")
+            else:
                 disputed = True
+                reasons.add("current sources disagree")
+        else:
+            reasons.add("newer corroboration")
 
     if disputed:
         # Preserve both sides for recall's conflict gate. Do not multiply duplicate rivals.
@@ -131,7 +140,7 @@ async def _revise(session: AsyncSession, new: MemoryItem, previous: list[MemoryD
             decision = "reconfirmed"
 
     new.provenance["refresh"] = {
-        "decision": decision, "at": now.isoformat(), "previous": [row.id for row in previous],
+        "decision": decision, "reasons": sorted(reasons), "at": now.isoformat(), "previous": [row.id for row in previous],
     }
     session.add(new.to_orm_model())
     if not disputed:
@@ -188,11 +197,12 @@ def _revision(row: MemoryDBModel) -> Revision:
 class HistoryEntry(BaseModel):
     at: datetime
     decision: str
+    reasons: list[str]
     previous: list[Revision]
     finding: Revision
 
 
-async def history(limit: int) -> list[dict]:
+async def history(limit: int) -> list[dict[str, Any]]:
     if not DATABASE.is_file():
         return []
     async with research_reader(None, DATABASE) as session:
@@ -212,7 +222,7 @@ async def history(limit: int) -> list[dict]:
             if not change:
                 continue
             previous = await session.scalars(research.where(MemoryDBModel.id.in_(change["previous"])))
-            entries.append(HistoryEntry(at=change["at"], decision=change["decision"],
+            entries.append(HistoryEntry(at=change["at"], decision=change["decision"], reasons=change["reasons"],
                                         previous=[_revision(old) for old in previous],
                                         finding=_revision(row)).model_dump(mode="json"))
         return entries

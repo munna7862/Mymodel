@@ -351,6 +351,10 @@ class ResearchMissionRunner:
 
                 if session and not passages and not session.rounds:
                     await session.expand(passages)
+                    if refresh and passages:
+                        # Seek counterevidence even if the first two hits agree. Only the
+                        # authorized goal goes to search, never a prior claim or model text.
+                        await session.expand(passages, disputed=True)
                 step.output = await complete(f"{context()}\nTask: {step.description}")
                 step.status = "completed"
                 steps_completed += 1

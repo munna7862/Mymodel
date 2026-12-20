@@ -64,6 +64,7 @@ async def test_versioned_refresh_and_history(claim, action, capsys):
     assert await run_memory_command(build_parser().parse_args(["memory", "history"])) == 0
     text = capsys.readouterr().out
     assert action in text and OLD in text and claim in text and "alpha.org" in text
+    assert ("newer corroboration" if claim == OLD else "previous sources revised") in text
     assert "lineage" not in text and "query" not in text
 
 
@@ -165,21 +166,25 @@ async def test_mission_api_refresh_then_restart():
 
 
 @pytest.mark.asyncio
-async def test_online_refresh_uses_independent_search_despite_cached_answer():
+@pytest.mark.parametrize("counterexample", [True, False])
+async def test_online_refresh_uses_independent_search_despite_cached_answer(counterexample):
     from nova.search.live import LiveResearch
     from nova.search.providers import SearchResult
     from nova.scraping.schemas import ScrapedDocument
 
     await seed()
     web = LiveResearch()
-    web.search = AsyncMock(return_value=[
+    first = [
         SearchResult(rank=i, url=h["url"], title="Stations", snippet="snippet", source_engine="duckduckgo")
         for i, h in enumerate(hits(NEW), 1)
-    ])
+    ]
+    rival = first[0].model_copy(update={"url": "https://gamma.org/stations"})
+    web.search = AsyncMock(side_effect=[first, [rival] if counterexample else []])
 
     async def fetch(url):
+        fact = OLD if "gamma.org" in url else NEW
         return ScrapedDocument(url=url, status_code=200,
-                               raw_content=f"<p>{NEW}.</p><p>Observation from {url.split('/')[2]}.</p>")
+                               raw_content=f"<p>{fact}.</p><p>Observation from {url.split('/')[2]}.</p>")
 
     web.fetch = AsyncMock(side_effect=fetch)
     runner = ResearchMissionRunner(provider=OllamaProvider(), web=web)
@@ -187,7 +192,12 @@ async def test_online_refresh_uses_independent_search_despite_cached_answer():
     with patch.object(runner.tool_registry, "execute", return_value=hits(OLD)) as local:
         result = await runner.execute_mission(GOAL, max_steps=1, generate=generate, refresh=True)
     local.assert_not_called()
-    assert web.search.await_count and web.fetch.await_count == 2
+    assert web.search.await_count == 2 and web.fetch.await_count == 2 + int(counterexample)
+    assert result.web.queries[-1].query == GOAL + " conflicting evidence"
+    if counterexample:
+        assert await save_verified(result) == 0
+        assert (await recall(GOAL)).items[0].claim == OLD
+        return
     assert all(OLD not in call.args[0] for call in generate.await_args_list)
     assert await save_verified(result) == 1 and result.changes.corrected == 1
 
