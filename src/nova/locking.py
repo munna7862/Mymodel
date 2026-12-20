@@ -21,8 +21,12 @@ import psutil
 
 
 def _process_started(pid: int) -> Optional[float]:
+    """Start time of a running process, or None if it is gone (an exited zombie counts as gone)."""
     try:
-        return psutil.Process(pid).create_time()
+        process = psutil.Process(pid)
+        if process.status() == psutil.STATUS_ZOMBIE:
+            return None
+        return process.create_time()
     except (psutil.Error, ValueError, OSError):
         return None
 

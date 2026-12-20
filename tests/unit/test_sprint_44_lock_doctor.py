@@ -43,6 +43,25 @@ def test_dead_owner_is_stale_and_cleared(tmp_path):
     assert clear_if_stale(lock).state == "cleared" and not lock.exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="zombie processes are POSIX-only")
+def test_exited_but_unreaped_owner_is_stale(tmp_path):
+    import time
+
+    import psutil
+
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        deadline = time.monotonic() + 30
+        while psutil.Process(proc.pid).status() != psutil.STATUS_ZOMBIE:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        lock = tmp_path / "x.lock"
+        write_owner(lock, pid=proc.pid, process_started=psutil.Process(proc.pid).create_time())
+        assert inspect_lock(lock).state == "stale"
+    finally:
+        proc.wait()
+
+
 def test_reused_pid_counts_as_stale(tmp_path):
     lock = tmp_path / "x.lock"
     write_owner(lock, pid=os.getpid(), process_started=1.0)  # our pid, but a different start time
