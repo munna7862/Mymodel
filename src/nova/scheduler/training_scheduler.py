@@ -18,14 +18,13 @@ import logging
 import os
 import shutil
 import time
+from collections import Counter
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import yaml
 from pydantic import BaseModel, Field
-
-from collections import Counter
 
 from nova.scheduler.idle_detector import IdleDetector
 from nova.scheduler.learning_gate import (
@@ -600,7 +599,8 @@ class TrainingScheduler:
             else:
                 kept.append(sample)
         result.dropped_samples = dict(dropped)
-        result.samples_curated = len(dataset_samples)
+        # As in run_cycle, curated counts samples left after the consent and held-out filters.
+        result.samples_curated = len(kept)
         result.samples_passed_gate = len(kept)
         result.lineage_hashes = [str(s.get("lineage_hash")) for s in kept]
         dataset_samples = kept

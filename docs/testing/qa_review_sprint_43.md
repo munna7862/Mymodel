@@ -16,7 +16,8 @@
 
 - Default scheduler config has no held-out benchmark, so learning is off until an operator exports the Sprint 38 benchmark, sets `heldout_dataset_dir` and gives consent. That is deliberate.
 - `resume_training` now drops dataset rows without a consented `source_type`.
-- `samples_curated` counts samples after the consent and held-out filters; dropped ones are in `dropped_samples`.
+- `samples_curated` counts samples after the consent and held-out filters, for new and resumed runs alike; dropped ones are in `dropped_samples`.
+- A resumed run claims its own slot, so a pause and a resume use two of the day's cycles. Resumed datasets carry no synthetic flag, so the synthetic check applies only to new cycles.
 
 ## Limits
 
