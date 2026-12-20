@@ -330,13 +330,13 @@ async def test_claim_controls_are_excluded_from_display_and_prompt(control):
 
 # Every question runs against all distractors. None means abstain.
 CORPUS = [
-    "Automobiles consume gasoline",
+    "Automobiles can consume gasoline",
     "Jupiter has several natural satellites",
     "Photovoltaic panels generate electricity",
     "The central processing unit executes instructions",
     "The Very Large Telescope observes stars",
     "Marine mammals require oxygen",
-    "Physicians study heart attacks",
+    "Physicians can study heart attacks",
     "Artificial intelligence uses training data",
     "Wind turbines produce electricity",
     "Saturn has rings made of ice and rock",
@@ -381,16 +381,16 @@ async def test_semantic_benchmark():
 
 @pytest.mark.asyncio
 async def test_semantic_ranking_and_explanation():
-    await save(item("Automobiles consume gasoline"), item("Cars consume petrol", days=7))
-    report = await recall("Cars consume petrol")
+    await save(item("Automobiles can consume gasoline"), item("Cars can consume petrol", days=7))
+    report = await recall("Cars can consume petrol")
     assert [m.match_type for m in report.items] == ["literal", "concept"]
     assert "Concept match" in report.display()
-    assert "Automobiles consume gasoline" in report.augment("Cars consume petrol")
+    assert "Automobiles can consume gasoline" in report.augment("Cars can consume petrol")
 
 
 @pytest.mark.asyncio
 async def test_semantic_conflict():
-    await save(item("Cars consume petrol"), item("Automobiles do not consume gasoline", mission="b"))
+    await save(item("Cars can consume petrol"), item("Automobiles can not consume gasoline", mission="b"))
     report = await recall("Cars petrol")
     assert not report.items and "conflict" in report.refresh_reasons
 
