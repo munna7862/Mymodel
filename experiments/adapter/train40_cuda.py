@@ -64,12 +64,23 @@ def _guard(psutil, output: Path, deadline: float, uuid: str, minimum_vram: int) 
 
 
 def _target(snapshot: Path, manifest: Path, output: Path) -> Path:
-    if output.is_symlink():
+    # Resolve only existing paths: Windows may preserve 8.3 aliases when
+    # resolving a nonexistent leaf, defeating a containment comparison.
+    if (output.is_symlink() or not output.name or output.name.endswith((" ", "."))
+            or ":" in output.name):
         raise Refused("invalid_output")
-    output = output.resolve()
-    if output.is_relative_to(snapshot) or output == manifest.resolve() or not output.parent.is_dir():
+    try:
+        parent = output.parent.resolve(strict=True)
+        base = snapshot.resolve(strict=True)
+        manifest_path = manifest.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise Refused("invalid_output") from None
+    output = parent / output.name
+    folded = Path(os.path.normcase(str(output)))
+    if (not parent.is_dir() or folded.is_relative_to(Path(os.path.normcase(str(base))))
+            or folded == Path(os.path.normcase(str(manifest_path)))):
         raise Refused("invalid_output")
-    if output.exists():
+    if output.exists() or output.is_symlink():
         raise Refused("output_already_exists")
     return output
 
