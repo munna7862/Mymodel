@@ -356,8 +356,8 @@ async def test_authorized_online_refresh_uses_operator_spelling(failed_page):
     scheduler = worker()
     scheduler.provider.generate.return_value = GenerationResult(text="Atlas has 15 stations [1][2].", model_name="test")
     public = Maintenance(Policy(), scheduler.provider, scheduler.governor, questions=(approved,))
-    hits = [SearchResult(rank=1, url=f"https://{site}.org/data", title="Data", snippet="",
-                         source_engine="duckduckgo") for site in ("first", "second", "third")]
+    hits = [SearchResult(rank=1, url=f"https://{site}.org/stations", title="Data", snippet="",
+                         source_engine="duckduckgo") for site in ("atlasalpha", "atlasbeta", "third")]
 
     async def fetch(url):
         if "third" in url:

@@ -261,9 +261,9 @@ async def test_refresh_privacy(mode):
         assert (await client.get(url, headers=headers)).json() == []
         assert (await client.get(f"{url}/{mid}", headers=headers)).status_code == 404
         assert (await client.post(f"{url}/{mid}/stop", headers=headers)).status_code == 404
-        provider.model_name = "test:cloud"
+        provider.set_model_name("test:cloud")
         assert (await client.post(url, json=params)).status_code == 403
-        provider.model_name = "local"
+        provider.set_model_name("local")
         provider.base_url = "https://other.example"
         assert (await client.post(url, json=params)).status_code == 403
     await app.state.agent.close()
