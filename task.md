@@ -192,6 +192,7 @@ The independent reviewer approved the final implementation through 169a113. The 
 - [Dev Architect] -> [Senior SDE]: Ignore common question words and require meaningful topic overlap. Prevent unrelated topic changes from inheriting the previous question. Preserve time sensitivity across genuine follow-ups and degrade gracefully on malformed dates.
 - [Security Officer] -> [Senior SDE]: Reject control characters in source paths before rendering. Cancel HTTP fallback when aborting chat, prevent late responses and clear state after disconnects.
 - [Security Officer] -> [Senior SDE]: Reject C1 and directional controls in the claim as well as the source path. Exercise both prompt generation and display.
+- [Product Owner] -> [Senior SDE]: A browser socket can open without delivering any frames. Use HTTP immediately until the server confirms readiness. Recheck reconnection and streaming with and without a confirmation.
 
 ### Sprint 31 review outcome
 
