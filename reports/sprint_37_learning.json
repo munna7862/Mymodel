@@ -1,0 +1,169 @@
+{
+  "seed": 3701,
+  "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+  "device": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+  "torch": "2.7.1+cu126",
+  "tokens": [
+    330,
+    389,
+    442
+  ],
+  "replay": {
+    "base": {
+      "predictions": "AAAAAAAAAAAAAAAAAA",
+      "mean_probabilities": [
+        0.6469166278839111,
+        0.24156580865383148,
+        0.1115175113081932
+      ],
+      "mean_margin": 0.9887152910232544
+    },
+    "adapter": {
+      "predictions": "AAAAAAAAAAAAAAAAAA",
+      "mean_probabilities": [
+        0.6422951817512512,
+        0.20116905868053436,
+        0.1565357744693756
+      ],
+      "mean_margin": 1.1614583730697632
+    }
+  },
+  "memorization": {
+    "name": "memorization",
+    "depth": 12,
+    "parameters": 184320,
+    "steps": 48,
+    "first_loss": 1.3466907739639282,
+    "last_loss": 0.479474276304245,
+    "max_grad_norm": 7.752445220947266,
+    "min_update_norm": 0.23616760969161987,
+    "checkpoints": [
+      0.3888888888888889,
+      0.3888888888888889,
+      0.8333333333333334,
+      1.0
+    ],
+    "metrics": {
+      "accuracy": 1.0,
+      "source_accuracy": 1.0,
+      "abstention_recall": 1.0,
+      "order_consistency": 1.0,
+      "both_orders_correct": 1.0
+    },
+    "predictions": "BABANNBANNBABANNAB",
+    "mean_probabilities": [
+      0.34428393840789795,
+      0.30793511867523193,
+      0.3477809429168701
+    ],
+    "mean_margin": 1.2243924140930176
+  },
+  "trials": [
+    {
+      "name": "upper",
+      "depth": 12,
+      "parameters": 184320,
+      "steps": 336,
+      "first_loss": 1.3466907739639282,
+      "last_loss": 3.1193019367492525e-06,
+      "max_grad_norm": 69.7828598022461,
+      "min_update_norm": 0.41337305307388306,
+      "checkpoints": [],
+      "metrics": {
+        "accuracy": 1.0,
+        "source_accuracy": 1.0,
+        "abstention_recall": 1.0,
+        "order_consistency": 1.0,
+        "both_orders_correct": 1.0
+      },
+      "predictions": "NNBAABBABANNBANNABBANNBAABNNABABABNNABBANNNNBAABBABANNNNBABANNABBANNABABBANNABABNNABABNNABBAABNNABNNABBANNABBABANNBAABNNBANNBAABNNBAABBANNNNABABABNNABABNNABBANNABBANNABBANNABNNABBAABABNNABNNABABBANNBANNBAABNNABBANNBANNBAABBAABNNNNBAABBANNABABNNABBANNABNNABABBABANNABBANNABNNABABNNABBANNABBABANNABBANN",
+      "mean_probabilities": [
+        0.3333376348018646,
+        0.33335113525390625,
+        0.3333112597465515
+      ],
+      "mean_margin": 12.819785118103027
+    },
+    {
+      "name": "all",
+      "depth": 30,
+      "parameters": 460800,
+      "steps": 336,
+      "first_loss": 1.3466907739639282,
+      "last_loss": 3.039825742234825e-06,
+      "max_grad_norm": 35.855255126953125,
+      "min_update_norm": 0.20854246616363525,
+      "checkpoints": [],
+      "metrics": {
+        "accuracy": 1.0,
+        "source_accuracy": 1.0,
+        "abstention_recall": 1.0,
+        "order_consistency": 1.0,
+        "both_orders_correct": 1.0
+      },
+      "predictions": "NNBAABBABANNBANNABBANNBAABNNABABABNNABBANNNNBAABBABANNNNBABANNABBANNABABBANNABABNNABABNNABBAABNNABNNABBANNABBABANNBAABNNBANNBAABNNBAABBANNNNABABABNNABABNNABBANNABBANNABBANNABNNABBAABABNNABNNABABBANNBANNBAABNNABBANNBANNBAABBAABNNNNBAABBANNABABNNABBANNABNNABABBABANNABBANNABNNABABNNABBANNABBABANNABBANN",
+      "mean_probabilities": [
+        0.3333291709423065,
+        0.3333371877670288,
+        0.3333336412906647
+      ],
+      "mean_margin": 14.064648628234863
+    }
+  ],
+  "selected": "upper",
+  "reload_matches": true,
+  "weights_sha256": "f739c4f4a862206294e2f62e336d0e0a4a877b17710823a637b7d3734be7a64c",
+  "baseline": {
+    "predictions": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "mean_probabilities": [
+      0.649547815322876,
+      0.2334468811750412,
+      0.11700528115034103
+    ],
+    "mean_margin": 1.0285063982009888,
+    "metrics": {
+      "accuracy": 0.3333333333333333,
+      "source_accuracy": 0.5,
+      "abstention_recall": 0.0,
+      "order_consistency": 0.0,
+      "both_orders_correct": 0.0
+    }
+  },
+  "candidate": {
+    "predictions": "ABNNBABABANNABNNABNNABBAABNNABABBANNBANNABABNNABBANNABNNABBABAABNNBABANNNNBABANNABBABANNABNNBABAABABNNBABANNABNNABABNNABNNBAABABNNBAABBANNNNBAABBANNABABABNNNNBABANNBAABABBANNBANNABNNBAABBANNBABAABNNABABNNBANNBANNABABBABANNBAABNNNNBAABBANNBAABBANNNNBABABANNABABNNBANNABBAABNNABBABANNNNABBAABNNABABNNABNNABABABNNABBANNBABANNABNNBAABBABANNABBANNNNBABANNABABNNBAABBANNABBANNABABABNNNNBABANNBAABABNNBANNBABAABNNBAABBANNABBANNBABANNBANNBABANNBAABABNNABNNABABBANNBANNABBANNBABABANNNNBABABAABNNBABANNNNBAABABBANN",
+    "mean_probabilities": [
+      0.33333832025527954,
+      0.33345210552215576,
+      0.3332095444202423
+    ],
+    "mean_margin": 12.722742080688477,
+    "metrics": {
+      "accuracy": 1.0,
+      "source_accuracy": 1.0,
+      "abstention_recall": 1.0,
+      "order_consistency": 1.0,
+      "both_orders_correct": 1.0
+    }
+  },
+  "labels": "ABNNBABABANNABNNABNNABBAABNNABABBANNBANNABABNNABBANNABNNABBABAABNNBABANNNNBABANNABBABANNABNNBABAABABNNBABANNABNNABABNNABNNBAABABNNBAABBANNNNBAABBANNABABABNNNNBABANNBAABABBANNBANNABNNBAABBANNBABAABNNABABNNBANNBANNABABBABANNBAABNNNNBAABBANNBAABBANNNNBABABANNABABNNBANNABBAABNNABBABANNNNABBAABNNABABNNABNNABABABNNABBANNBABANNABNNBAABBABANNABBANNNNBABANNABABNNBAABBANNABBANNABABABNNNNBABANNBAABABNNBANNBABAABNNBAABBANNABBANNBABANNBANNBABANNBAABABNNABNNABABBANNBANNABBANNBABABANNNNBABABAABNNBABANNNNBAABABBANN",
+  "paired": {
+    "baseline": {
+      "accuracy": 0.3333333333333333,
+      "source_accuracy": 0.5,
+      "abstention_recall": 0.0
+    },
+    "candidate": {
+      "accuracy": 1.0,
+      "source_accuracy": 1.0,
+      "abstention_recall": 1.0
+    },
+    "gains": 336,
+    "regressions": 0
+  },
+  "max_temp_c": 50,
+  "min_free_ram_mib": 4734,
+  "min_free_vram_mib": 4371,
+  "samples": 932,
+  "peak_reserved_mib": 580.0,
+  "elapsed_seconds": 260.89
+}

@@ -98,7 +98,7 @@ class Sample:
     def check(self) -> None:
         if (self.ac is not True or self.temp is None or not 0 < self.temp < 78
                 or not self.free_ram >= 4096 or not self.free_vram >= 1536):
-            raise RuntimeError("Power, temperature or memory outside pilot limits")
+            raise RuntimeError(f"Power, temperature or memory outside pilot limits: {self}")
 
 
 def sample() -> Sample:

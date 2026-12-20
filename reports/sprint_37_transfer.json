@@ -1,0 +1,62 @@
+{
+  "weights_sha256": "f739c4f4a862206294e2f62e336d0e0a4a877b17710823a637b7d3734be7a64c",
+  "tests": {
+    "long_ids": {
+      "before": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "after": "BANNBAABABNNNNABBANNBAABNNBAABNNABBANNBABANNABBANNBABABANNBANNBABANNBABAABABNNABNNABNNABABBANNBABANNABNNBABAABNNABBABANNABNNABABNNABNNBABAABNNABBAABNNABBANNBANNBAABNNBAABBANNNNABAB",
+      "base": {
+        "accuracy": 0.3333333333333333,
+        "source_accuracy": 0.5,
+        "abstention_recall": 0.0,
+        "order_consistency": 0.0,
+        "both_orders_correct": 0.0
+      },
+      "adapter": {
+        "accuracy": 1.0,
+        "source_accuracy": 1.0,
+        "abstention_recall": 1.0,
+        "order_consistency": 1.0,
+        "both_orders_correct": 1.0
+      }
+    },
+    "paraphrase": {
+      "before": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "after": "BANNBAABABNNNNABBANNBAABNNBAABNNABBANNBABANNABBANNBABABANNBANNBABANNBABAABABNNABNNABNNABABBANNBABANNABNNBABAABNNABBABANNABNNABABNNABBNBABAABNNABBAABNNABBANNBANNBAABNNBAABBANNNNABAB",
+      "base": {
+        "accuracy": 0.3333333333333333,
+        "source_accuracy": 0.5,
+        "abstention_recall": 0.0,
+        "order_consistency": 0.0,
+        "both_orders_correct": 0.0
+      },
+      "adapter": {
+        "accuracy": 0.9944444444444445,
+        "source_accuracy": 1.0,
+        "abstention_recall": 0.9833333333333333,
+        "order_consistency": 0.9888888888888889,
+        "both_orders_correct": 0.9888888888888889
+      }
+    },
+    "wrong_property": {
+      "before": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "after": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "base": {
+        "accuracy": 0.3333333333333333,
+        "source_accuracy": 0.5,
+        "abstention_recall": 0.0,
+        "order_consistency": 0.0,
+        "both_orders_correct": 0.0
+      },
+      "adapter": {
+        "accuracy": 0.3333333333333333,
+        "source_accuracy": 0.5,
+        "abstention_recall": 0.0,
+        "order_consistency": 0.0,
+        "both_orders_correct": 0.0
+      }
+    }
+  },
+  "max_temp_c": 50,
+  "min_free_ram_mib": 4776,
+  "min_free_vram_mib": 4523
+}
