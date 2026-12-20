@@ -178,3 +178,11 @@ The independent reviewer approved the technical and security changes at dbc7086.
 ### Sprint 30 review outcome
 
 The independent reviewer approved the final implementation through 169a113. The full non-hardware suite passed 734 tests. See [QA and benchmark results](docs/testing/qa_review_sprint_30.md) for provider availability, fixture coverage and browser checks. [PR #38](https://github.com/munna7862/Mymodel/pull/38) awaits human merge.
+
+## Sprint 31 | Long-term memory and conversational recall
+
+- [x] Define the plan and acceptance criteria.
+- [ ] Catalogue recall cases and establish failing tests.
+- [ ] Add shared verified memory selection and freshness checks.
+- [ ] Integrate chat surfaces, source details and opt-out.
+- [ ] Review, test, verify the dashboard and open a separate PR.
