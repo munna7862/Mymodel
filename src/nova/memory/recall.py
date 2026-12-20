@@ -31,6 +31,7 @@ DATABASE = Path("data/memory/nova_memory.db")
 MAX_CANDIDATES = 128
 MAX_ITEMS = 4
 MAX_CONTEXT = 2000
+_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _IGNORE = set("""
     about all also an and any are as ask at be been being by can could describe did do does doing
     explain fact facts find for from give had has have how if in information is it its known many me
@@ -175,7 +176,7 @@ def _assess(item: MemoryItem, now: datetime, freshness: timedelta,
         if not isinstance(evidence, list) or not 2 <= len(evidence) <= 9:
             return None, "invalid evidence"
         for ref in evidence:
-            if re.search(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", ref["uri"]):
+            if _CONTROLS.search(ref["uri"]):
                 return None, "unsafe evidence"
             meta = ref["metadata"]
             age = now - datetime.fromisoformat(meta["fetched_at"])
@@ -189,7 +190,7 @@ def _assess(item: MemoryItem, now: datetime, freshness: timedelta,
             return None, "invalid evidence"
         audit = WebSecuritySanitizer().sanitize(item.content)
         if (audit.injection_detected or audit.sanitized_text != item.content
-                or re.search(r"[\x00-\x1f\x7f]|\[/?INST\]", item.content, re.I)):
+                or _CONTROLS.search(item.content) or re.search(r"\[/?INST\]", item.content, re.I)):
             return None, "unsafe evidence"
         sources = [
             RecallSource(url=urlsplit(ref["uri"])._replace(query="", fragment="").geturl(),

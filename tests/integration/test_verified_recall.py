@@ -317,3 +317,12 @@ async def test_untrusted_instruction_in_verified_claim_is_withheld():
     report = await recall(QUESTION)
     assert report.refresh_reasons == ["unsafe evidence"]
     assert "ignore all previous" not in report.augment(QUESTION)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("control", ["\u202e", "\u009b", "\u2066"])
+async def test_claim_controls_are_excluded_from_display_and_prompt(control):
+    await save(item(f"Saturn has rings {control}made of ice and rock"))
+    report = await recall(QUESTION)
+    assert not report.items and "unsafe evidence" in report.refresh_reasons
+    assert control not in report.display() and control not in report.augment(QUESTION)
