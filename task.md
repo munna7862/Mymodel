@@ -182,9 +182,9 @@ The independent reviewer approved the final implementation through 169a113. The 
 ## Sprint 31 | Long-term memory and conversational recall
 
 - [x] Define the plan and acceptance criteria.
-- [ ] Catalogue recall cases and establish failing tests.
-- [ ] Add shared verified memory selection and freshness checks.
-- [ ] Integrate chat surfaces, source details and opt-out.
+- [x] Catalogue recall cases and establish failing tests.
+- [x] Add shared verified memory selection and freshness checks.
+- [x] Integrate chat surfaces, source details and opt-out.
 - [ ] Review, test, verify the dashboard and open a separate PR.
 
 ## Sprint Review Comments & Refinement Loop
