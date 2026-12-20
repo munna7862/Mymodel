@@ -6,7 +6,7 @@ Python package: `nova` **2.0.0**. Private repository.
 
 ## Status
 
-Sprint 28 addresses the [engineering review](docs/reviews/nova-review-0d70ed6.md) with installation, recovery, mission execution and dashboard fixes.
+Sprint 36 adds an [isolated real LoRA training pilot](experiments/adapter/README.md) with a paired baseline and a reload check. This experiment uses a separate environment and a 135M model. Production training remains simulated. See the [engineering review](docs/reviews/nova-review-0d70ed6.md) for the original roadmap.
 
 Be aware of what is real and what is simulated today:
 
