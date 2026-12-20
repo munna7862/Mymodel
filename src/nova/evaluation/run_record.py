@@ -53,6 +53,14 @@ PINNED_BASE = {
     # Token ids for " A", " B", " N" in this order (Sprint 37 report). Reordered ids would swap labels.
     "choice_token_ids": [330, 389, 442],
 }
+# Sprint 46: approved base profiles. A record written by Sprint 41 carries PINNED_BASE exactly (no
+# profile name) and verifies only as the 135M profile; the 135M base is accepted in that form only. A
+# record for any other approved base names its profile and must equal {"profile": name, **APPROVED_BASES[name]}. Adding a profile is a reviewed code change; the values come
+# from `evaluate.py --propose-profile` run against a verified snapshot on the operator's machine.
+LEGACY_PROFILE = "smollm2-135m"
+APPROVED_BASES: Dict[str, Dict[str, Any]] = {
+    LEGACY_PROFILE: {"model_id": "HuggingFaceTB/SmolLM2-135M-Instruct", **PINNED_BASE},
+}
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _RUN_ID = re.compile(r"^[0-9a-f]{24}$")
 _FIELDS = {
@@ -118,6 +126,21 @@ def score_split(rows: List[Dict[str, Any]], choices: Dict[str, str]) -> Dict[str
     return result
 
 
+def base_profile(base: Any, approved: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
+    """Name of the approved base profile a record's ``base`` matches exactly, or raise."""
+    approved = APPROVED_BASES if approved is None else approved
+    if canonical(base) == canonical(PINNED_BASE):
+        return LEGACY_PROFILE
+    if type(base) is not dict or "profile" not in base:
+        raise RunRecordError("Base model, revision or choice tokens differ from the pinned evaluation inputs.")
+    name = base["profile"]
+    if not isinstance(name, str) or name not in approved or name == LEGACY_PROFILE:
+        raise RunRecordError("Base model profile is not an approved evaluation base.")
+    if canonical(base) != canonical({"profile": name, **approved[name]}):
+        raise RunRecordError("Base model, revision or choice tokens differ from the approved profile.")
+    return name
+
+
 def _parse_time(value: Any) -> datetime.datetime:
     if not isinstance(value, str):
         raise RunRecordError("Run timestamps are invalid.")
@@ -150,8 +173,7 @@ def verify_record(record: Any, dataset_dir: Union[str, Path]) -> Dict[str, Any]:
             or not isinstance(evaluator.get("source_sha256"), str)
             or not _HEX64.match(evaluator["source_sha256"])):
         raise RunRecordError("Evaluator identity is invalid.")
-    if canonical(record["base"]) != canonical(PINNED_BASE):
-        raise RunRecordError("Base model, revision or choice tokens differ from the pinned evaluation inputs.")
+    base_profile(record["base"])
     runtime = record["runtime"]
     if type(runtime) is not dict or not isinstance(runtime.get("device"), str) or not runtime["device"].strip():
         raise RunRecordError("Runtime device is missing.")

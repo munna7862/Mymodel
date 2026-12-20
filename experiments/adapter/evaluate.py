@@ -5,6 +5,9 @@ Run from the repository root with the isolated adapter environment:
     uv run --offline --locked --project experiments/adapter python -m experiments.adapter.evaluate \
         --split test_ood --out runs/eval-ood-base.json [--adapter models/pilot-37/upper]
 
+Sprint 46: ``--base-profile NAME --snapshot DIR`` evaluates against another approved base, and
+``--propose-profile`` prints a profile entry for a verified snapshot (see docs/testing/qa_review_sprint_46.md).
+
 This module shares no code with the trainer (``learn.py``). It never trains and never writes into an
 adapter directory. Model scoring is a plug-in (``Scorer``) so the offline test suite can run the whole
 record path with a fake model; ``torch_scorer`` is the real one and imports torch only when called.
@@ -15,8 +18,11 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
+import json
 import math
 import os
+import re
+import sys
 import tempfile
 from pathlib import Path
 from typing import Callable, Optional, Sequence
@@ -34,6 +40,16 @@ PINNED_PROMPTS = {
     "test_iid": "af4b94617e12ce10552675026bcba8da83c11f6ae11beaeba63fc5929f3c8eb3",
     "test_ood": "07a71c0c04859cf7d058eee84662c2996b3e7a22f155cb4fbac8ffd9b0f19a3f",
 }
+# Sprint 46: approved base profiles. Must equal nova.evaluation.run_record.APPROVED_BASES (cross-checked
+# in tests). The default 135M path still writes the Sprint 41 base form so its records are unchanged.
+DEFAULT_PROFILE = "smollm2-135m"
+APPROVED_BASES = {
+    DEFAULT_PROFILE: {"model_id": "HuggingFaceTB/SmolLM2-135M-Instruct", "revision": REVISION,
+                      "files": dict(HASHES), "choice_token_ids": [330, 389, 442]},
+}
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+REVISION_ID = re.compile(r"[0-9a-f]{40}")
+PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9.-]{0,47}")
 # A scorer maps prompts to one (A, B, N) logit triple per prompt.
 Scorer = Callable[[Sequence[str]], Sequence[Sequence[float]]]
 
@@ -67,11 +83,28 @@ def require_adapter_shape(adapter: Path) -> None:
         raise ValueError("Adapter must be a directory with exactly adapter_config.json and adapter_model.safetensors")
 
 
+def _strict_target(path: Path) -> Path:
+    """Canonical path for a file that may not exist yet: the deepest existing ancestor is resolved
+    strictly (links and Windows short names), then the new parts are appended unchanged."""
+    path = Path(path)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    existing, rest = path, []
+    while not existing.exists():
+        if existing.name in ("", ".", ".."):
+            raise ValueError("Record path must name a new file")
+        rest.append(existing.name)
+        existing = existing.parent
+    return existing.resolve(strict=True).joinpath(*reversed(rest))
+
+
 def check_output_location(destination: Path, inputs: Sequence[Path]) -> None:
     """Refuse to write a record inside (or above) a model input, before any inference runs."""
-    out = Path(destination).resolve()
+    if Path(destination).name in ("", ".", ".."):
+        raise ValueError("Record path must name a new file")
+    out = _strict_target(destination)
     for item in inputs:
-        root = Path(item).resolve()
+        root = _strict_target(item)
         if out == root or out.is_relative_to(root):
             raise ValueError("Record path must be outside the base and adapter directories")
 
@@ -93,6 +126,65 @@ def check_choice_boundaries(encode: Callable[[str], list], prompts: Sequence[str
     return ids
 
 
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def validate_snapshot(folder: Path, files: dict) -> None:
+    """The snapshot holds exactly the profile's files, as regular files with the pinned digests."""
+    folder = Path(folder)
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("Base snapshot must be a real directory")
+    if {p.name for p in folder.iterdir()} != set(files):
+        raise ValueError("Base snapshot files differ from the profile")
+    for name, expected in sorted(files.items()):
+        item = folder / name
+        if item.is_symlink() or not item.is_file():
+            raise ValueError("Base snapshot files must be regular files")
+        if _file_sha256(item) != expected:
+            raise ValueError(f"Incorrect base file: {name}")
+
+
+def profile_base(profile: str) -> dict:
+    if profile not in APPROVED_BASES:
+        raise ValueError("Unknown base profile")
+    entry = APPROVED_BASES[profile]
+    return {"profile": profile, "model_id": entry["model_id"], "revision": entry["revision"],
+            "files": dict(entry["files"]), "choice_token_ids": list(entry["choice_token_ids"])}
+
+
+def _tokenizer_choice_ids(snapshot: Path) -> list[int]:
+    os.environ.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", TOKENIZERS_PARALLELISM="false")
+    from transformers import AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(snapshot, local_files_only=True, trust_remote_code=False)
+    prompts = [row.prompt() for split in sorted(PINNED_TESTS) for row in generate()[split]]
+    return check_choice_boundaries(lambda text: tokenizer.encode(text, add_special_tokens=False), prompts)
+
+
+def propose_profile(name: str, snapshot: Path, manifest: Path, model_id: str, revision: str, *,
+                    choice_ids: Optional[Callable[[Path], list]] = None) -> dict:
+    """Check a local snapshot with the Sprint 40 gate and return an UNAPPROVED profile entry for review.
+
+    ``train40.verify_snapshot`` runs first, before any tokenizer code: external manifest with exact
+    identity, file set, sizes and digests; regular files; only known metadata and safetensors weights
+    (no code or pickle files); a consistent shard index; no custom-code config; a Qwen2 tokenizer and
+    architecture inside the 3B envelope.
+    """
+    from .train40 import verify_snapshot
+
+    if not PROFILE_NAME.fullmatch(name) or not MODEL_ID.fullmatch(model_id) or not REVISION_ID.fullmatch(revision):
+        raise ValueError("Invalid profile name, model id or revision")
+    snapshot, verified = verify_snapshot(Path(snapshot), Path(manifest), model_id, revision)
+    files = {file: entry["sha256"] for file, entry in sorted(verified["files"].items())}
+    ids = [int(i) for i in (choice_ids or _tokenizer_choice_ids)(snapshot)]
+    if len(ids) != 3 or len(set(ids)) != 3:
+        raise ValueError("Expected three distinct single-token choices")
+    validate_snapshot(snapshot, files)  # unchanged while the tokenizer read it
+    return {name: {"model_id": model_id, "revision": revision, "files": files, "choice_token_ids": ids}}
+
+
 def source_sha256() -> str:
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
@@ -102,8 +194,21 @@ def _now() -> datetime.datetime:
 
 
 def evaluate(split: str, scorer: Scorer, *, adapter_sha256: Optional[str], runtime: dict,
-             choice_token_ids: Sequence[int], clock: Callable[[], datetime.datetime] = _now) -> dict:
-    """Score one frozen held-out split and return a self-digested run record."""
+             choice_token_ids: Sequence[int], clock: Callable[[], datetime.datetime] = _now,
+             profile: Optional[str] = None) -> dict:
+    """Score one frozen held-out split and return a self-digested run record.
+
+    With no ``profile`` the record carries the Sprint 41 base form for the 135M snapshot. With a profile
+    it names the profile, and the scorer's choice ids must equal the profile's.
+    """
+    if profile is None:
+        base = {"revision": REVISION, "files": dict(HASHES), "choice_token_ids": list(choice_token_ids)}
+    elif profile == DEFAULT_PROFILE:
+        raise ValueError("The 135M base is evaluated without --base-profile")
+    else:
+        base = profile_base(profile)
+        if list(choice_token_ids) != base["choice_token_ids"]:
+            raise ValueError("Choice token ids differ from the base profile")
     if split not in PINNED_TESTS:
         raise ValueError("Only the frozen held-out splits can be evaluated")
     rows = generate()[split]
@@ -127,7 +232,7 @@ def evaluate(split: str, scorer: Scorer, *, adapter_sha256: Optional[str], runti
     record = {
         "schema": SCHEMA,
         "evaluator": {"name": "experiments.adapter.evaluate", "source_sha256": source_sha256()},
-        "base": {"revision": REVISION, "files": dict(HASHES), "choice_token_ids": list(choice_token_ids)},
+        "base": base,
         "adapter_sha256": adapter_sha256,
         "benchmark": {"name": BENCHMARK, "version": BENCHMARK_VERSION, "split": split,
                       "split_sha256": PINNED_TESTS[split], "prompts_sha256": PINNED_PROMPTS[split]},
@@ -165,15 +270,22 @@ def write_record(record: dict, destination: Path) -> None:
         Path(staging).unlink(missing_ok=True)
 
 
-def torch_scorer(adapter: Optional[Path], *, batch: int = 12) -> tuple[Scorer, dict, list[int]]:
-    """Load the pinned base (and adapter) read-only and score A/B/N with a constrained forward pass."""
-    validate_files(BASE)
+def torch_scorer(adapter: Optional[Path], *, batch: int = 12, base_dir: Path = BASE,
+                 files: Optional[dict] = None) -> tuple[Scorer, dict, list[int]]:
+    """Load the pinned base (and adapter) read-only and score A/B/N with a constrained forward pass.
+
+    ``files`` names a profile's pinned files; the snapshot is checked against them before torch loads.
+    """
+    if files is None:
+        validate_files(base_dir)
+    else:
+        validate_snapshot(base_dir, files)
     os.environ.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", TOKENIZERS_PARALLELISM="false")
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    tokenizer = AutoTokenizer.from_pretrained(BASE, local_files_only=True, trust_remote_code=False)
+    tokenizer = AutoTokenizer.from_pretrained(base_dir, local_files_only=True, trust_remote_code=False)
     tokenizer.padding_side = "left"
     tokenizer.pad_token = tokenizer.eos_token
     answers = [tokenizer.encode(" " + c, add_special_tokens=False) for c in CHOICES]
@@ -184,7 +296,7 @@ def torch_scorer(adapter: Optional[Path], *, batch: int = 12) -> tuple[Scorer, d
         return tokenizer.encode(text, add_special_tokens=False)
 
     model = AutoModelForCausalLM.from_pretrained(
-        BASE, local_files_only=True, use_safetensors=True, trust_remote_code=False,
+        base_dir, local_files_only=True, use_safetensors=True, trust_remote_code=False,
         dtype=torch.float16 if device == "cuda" else torch.float32, device_map={"": device},
     ).eval()
     if adapter is not None:
@@ -210,23 +322,54 @@ def torch_scorer(adapter: Optional[Path], *, batch: int = 12) -> tuple[Scorer, d
     return scorer, runtime, [x[0] for x in answers]
 
 
-def main() -> None:
+def main(argv: Optional[Sequence[str]] = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--split", choices=sorted(PINNED_TESTS), required=True)
+    parser.add_argument("--split", choices=sorted(PINNED_TESTS))
     parser.add_argument("--adapter", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args()
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--base-profile", help="approved base profile; default is the 135M snapshot")
+    parser.add_argument("--snapshot", type=Path, help="local snapshot for --base-profile or --propose-profile")
+    parser.add_argument("--propose-profile", metavar="NAME",
+                        help="print a profile entry for a verified snapshot and exit (writes nothing)")
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--model-id")
+    parser.add_argument("--revision")
+    args = parser.parse_args(argv)
+    if args.propose_profile:
+        if not (args.snapshot and args.manifest and args.model_id and args.revision):
+            parser.error("--propose-profile needs --snapshot, --manifest, --model-id and --revision")
+        if args.split or args.out or args.adapter or args.base_profile:
+            parser.error("--propose-profile does not evaluate")
+        entry = propose_profile(args.propose_profile, args.snapshot, args.manifest, args.model_id, args.revision)
+        print("UNAPPROVED proposal: the files match the manifest and the choice ids come from this snapshot's "
+              "tokenizer, but nothing is trusted until a reviewed change adds the entry to APPROVED_BASES.",
+              file=sys.stderr, flush=True)
+        print(json.dumps(entry, indent=2, sort_keys=True), flush=True)
+        return
+    if not (args.split and args.out):
+        parser.error("--split and --out are required")
+    if (args.base_profile is None) != (args.snapshot is None):
+        parser.error("--base-profile and --snapshot go together")
+    if args.base_profile is not None and (args.base_profile not in APPROVED_BASES
+                                          or args.base_profile == DEFAULT_PROFILE):
+        parser.error("unknown --base-profile")
     if args.out.exists():
         raise SystemExit("Refusing to replace an existing record")
-    check_output_location(args.out, [BASE] + ([args.adapter] if args.adapter else []))
+    base_dir = args.snapshot if args.snapshot else BASE
+    check_output_location(args.out, [base_dir] + ([args.adapter] if args.adapter else []))
     if args.adapter:
         require_adapter_shape(args.adapter)
     adapter_sha = artifact_sha256(args.adapter) if args.adapter else None
-    scorer, runtime, token_ids = torch_scorer(args.adapter)
+    files = APPROVED_BASES[args.base_profile]["files"] if args.base_profile else None
+    scorer, runtime, token_ids = torch_scorer(args.adapter, base_dir=base_dir, files=files)
     record = evaluate(args.split, scorer, adapter_sha256=adapter_sha, runtime=runtime,
-                      choice_token_ids=token_ids)
+                      choice_token_ids=token_ids, profile=args.base_profile)
     if args.adapter and artifact_sha256(args.adapter) != adapter_sha:
         raise SystemExit("Adapter changed during evaluation")
+    try:  # the base must still be the pinned files when the record is published
+        validate_snapshot(base_dir, files) if files is not None else validate_files(base_dir)
+    except ValueError:
+        raise SystemExit("Base snapshot changed during evaluation")
     write_record(record, args.out)
     print(record["run_id"], record["runtime"]["device"], flush=True)
 
