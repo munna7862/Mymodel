@@ -1,0 +1,45 @@
+{
+  "base": "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+  "weights_sha256": "b9fc281f7bc89f9c237ff5ec8648435a71cb829ab8651a97835ae25f9ca1b037",
+  "weights_bytes": 187432,
+  "adapter_config_sha256": "f8601d34ea0dc9a7ded4e38ab2ea93830fb0485660ac84654f5435826ef6dc6a",
+  "torch": "2.7.1+cu126",
+  "device": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+  "seed": 3617,
+  "steps": 48,
+  "trainable_parameters": 46080,
+  "mean_training_loss": 2.2849682023127875,
+  "reload_matches": true,
+  "labels": "BABNNNNAANBBANBABA",
+  "before": "AAAAAAAAAAAAAAAAAA",
+  "after": "AAAAAAAAAAAAAAAAAA",
+  "paired": {
+    "baseline": {
+      "accuracy": 0.3333333333333333,
+      "source_accuracy": 0.5,
+      "abstention_recall": 0.0
+    },
+    "candidate": {
+      "accuracy": 0.3333333333333333,
+      "source_accuracy": 0.5,
+      "abstention_recall": 0.0
+    },
+    "gains": 0,
+    "regressions": 0
+  },
+  "median_ms": {
+    "baseline": 108.726,
+    "reloaded": 120.62
+  },
+  "evaluation_peak_allocated_mib": {
+    "baseline": 265.5615234375,
+    "reloaded": 273.9873046875
+  },
+  "samples": 112,
+  "max_temp_c": 45,
+  "min_free_vram_mib": 4613,
+  "min_free_ram_mib": 4376,
+  "peak_reserved_mib": 318.0,
+  "elapsed_seconds": 26.47
+}

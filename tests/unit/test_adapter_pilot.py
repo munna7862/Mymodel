@@ -1,6 +1,7 @@
 """The default suite never imports the optional GPU stack."""
 from collections import Counter
 import json
+from pathlib import Path
 
 import pytest
 
@@ -65,3 +66,16 @@ def test_untrusted_weights(tmp_path):
     (tmp_path / "config.json").write_text("{}")
     with pytest.raises((ValueError, FileNotFoundError)):
         validate_files(tmp_path)
+
+
+def test_recorded_comparison_matches_held_out_labels():
+    path = Path(__file__).resolve().parents[2] / "reports/sprint_36_adapter.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    train, test = cases()
+    assert report["steps"] == len(train)
+    assert report["labels"] == "".join(case.label for case in test)
+    assert report["paired"] == compare(report["labels"], report["before"], report["after"])
+    assert report["reload_matches"] and report["max_temp_c"] < 78
+    assert report["min_free_ram_mib"] >= 4096 and report["min_free_vram_mib"] >= 1536
+    assert report["trainable_parameters"] == 46080
+    assert len(bytes.fromhex(report["weights_sha256"])) == 32
