@@ -21,6 +21,8 @@ export class AgentChatConsole {
     this.streamWatchdog = null;
     this.lastSentMessage = "";
     this.useMemory = true;
+    this.requestSequence = 0;
+    this.httpController = null;
     this.conversationHistory = []; // Multi-turn history buffer: [{role: "user"|"assistant", content: "..."}]
 
     this._bindEvents();
@@ -47,6 +49,7 @@ export class AgentChatConsole {
 
     if (this.btnClear) {
       this.btnClear.addEventListener("click", () => {
+        this.abortGeneration();
         this.conversationHistory = [];
         if (this.historyEl) {
           this.historyEl.innerHTML = `
@@ -60,6 +63,7 @@ export class AgentChatConsole {
 
     // Handle WebSocket token events
     this.wsClient.on("token", (data) => {
+      if (!this._currentFrame(data)) return;
       this._clearStreamWatchdog();
       if (this.currentResponseEl && data.delta !== undefined && data.delta !== null) {
         this.currentResponseEl.textContent += data.delta;
@@ -68,6 +72,7 @@ export class AgentChatConsole {
     });
 
     this.wsClient.on("done", (data) => {
+      if (!this._currentFrame(data)) return;
       this._clearStreamWatchdog();
       const responseEl = this.currentResponseEl;
       if (responseEl) {
@@ -89,29 +94,23 @@ export class AgentChatConsole {
       this._finishStreaming();
     });
 
-    this.wsClient.on("aborted", () => {
+    const disconnected = async (event) => {
+      if (!this._currentFrame(event)) return;
       this._clearStreamWatchdog();
-      if (this.currentResponseEl) {
-        this.currentResponseEl.textContent += " [Generation Aborted]";
-        const fullText = this.currentResponseEl.textContent || "";
-        this.conversationHistory.push({ role: "assistant", content: fullText });
-      }
-      this._finishStreaming();
-    });
-
-    this.wsClient.on("error", async (err) => {
-      this._clearStreamWatchdog();
-      const targetEl = this.currentResponseEl;
-      const targetBubble = this.currentBubbleEl;
-      const lastText = this.lastSentMessage;
-
-      if (this.isStreaming && targetEl && !targetEl.textContent && lastText) {
-        console.warn("[Chat] WebSocket error; triggering HTTP POST fallback...");
-        await this._fallbackHttpChat(lastText, targetEl, targetBubble);
+      const target = this.currentResponseEl;
+      if (target && !target.textContent) {
+        await this._fallbackHttpChat(this.lastSentMessage, target, this.currentBubbleEl);
       } else {
         this._finishStreaming();
       }
-    });
+    };
+    this.wsClient.on("error", disconnected);
+    this.wsClient.on("close", disconnected);
+  }
+
+  _currentFrame(data) {
+    return this.isStreaming && !this.httpController &&
+      (!data?.request_id || data.request_id === String(this.requestSequence));
   }
 
   async sendMessage() {
@@ -121,6 +120,7 @@ export class AgentChatConsole {
 
     this.useMemory = document.getElementById("chat-use-memory")?.checked === true;
     this.lastSentMessage = text;
+    this.requestSequence += 1;
 
     // Capture history before appending current user message
     const historyPayload = this.conversationHistory.slice(-12);
@@ -139,7 +139,7 @@ export class AgentChatConsole {
 
     if (this.btnAbort) this.btnAbort.style.display = "inline-flex";
 
-    // Set watchdog timer for 12 seconds
+    // Allow one HTTP fallback if the socket produces no tokens.
     this._setStreamWatchdog(text, responseEl, assistantBubble);
 
     // Attempt WebSocket send with conversation history
@@ -148,6 +148,7 @@ export class AgentChatConsole {
       try {
         sent = this.wsClient.send({
           action: "chat",
+          request_id: String(this.requestSequence),
           message: text,
           use_memory: this.useMemory,
           history: historyPayload,
@@ -184,10 +185,15 @@ export class AgentChatConsole {
   async _fallbackHttpChat(text, targetEl = null, parentEl = null, historyPayload = null) {
     const el = targetEl || this.currentResponseEl;
     const parent = parentEl || (el ? el.parentElement : null);
-    const history = historyPayload || this.conversationHistory.slice(0, -1);
+    if (!this.isStreaming || this.httpController || el !== this.currentResponseEl) return;
+    const controller = new AbortController();
+    this.httpController = controller;
+    this.wsClient.send({ action: "abort" });
+    const history = (historyPayload || this.conversationHistory.slice(0, -1)).slice(-12);
     try {
       const res = await fetch("/api/v1/chat", {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: text, history, stream: false, use_memory: this.useMemory }),
       });
@@ -196,6 +202,7 @@ export class AgentChatConsole {
         throw new Error(errData.detail || errData.message || `HTTP ${res.status}`);
       }
       const data = await res.json();
+      if (controller.signal.aborted || controller !== this.httpController) return;
       if (el) {
         el.textContent = data.response || "No response received.";
         this.conversationHistory.push({ role: "assistant", content: data.response || "" });
@@ -211,23 +218,26 @@ export class AgentChatConsole {
       }
       this._showRecall(parent, data.recall);
     } catch (e) {
+      if (controller.signal.aborted || controller !== this.httpController) return;
       if (el) {
         el.textContent = `Error: ${e.message}`;
       }
       this.showToast(`Chat error: ${e.message}`, "error");
     } finally {
-      this._finishStreaming();
+      if (controller === this.httpController) this._finishStreaming();
     }
   }
 
   abortGeneration() {
     if (!this.isStreaming) return;
-    this._clearStreamWatchdog();
+    if (this.currentResponseEl) this.currentResponseEl.textContent += " [Generation aborted]";
+    this.httpController?.abort();
     this.wsClient.send({ action: "abort" });
     this._finishStreaming();
   }
 
   _finishStreaming() {
+    this.httpController = null;
     this._clearStreamWatchdog();
     this.isStreaming = false;
     if (this.btnAbort) this.btnAbort.style.display = "none";
