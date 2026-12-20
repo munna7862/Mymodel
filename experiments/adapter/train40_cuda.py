@@ -101,6 +101,15 @@ def _artifact(adapter: Path, verified: dict) -> None:
     config_path.write_text(json.dumps(config, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def _check_reload(model, artifact: Path, predict, expected: list[int]) -> None:
+    model.load_adapter(str(artifact), adapter_name="verify_saved", is_trainable=False,
+                       local_files_only=True)
+    model.set_adapter("verify_saved")
+    model.eval()
+    if predict() != expected:
+        raise Refused("saved_adapter_predictions_changed")
+
+
 def trial(snapshot: Path, manifest: Path, verified: dict, output: Path) -> dict:
     output = _target(snapshot, manifest, output)
     uuid, _, _ = _gpu()
@@ -190,14 +199,22 @@ def trial(snapshot: Path, manifest: Path, verified: dict, output: Path) -> dict:
             (p - initial).float().norm().item() > 0 for p, initial in before
         ):
             raise Refused("no_finite_adapter_update")
+        def predict():
+            with torch.inference_mode():
+                return [logits(row).argmax(-1).item() for row in valid]
+
         model.eval()
-        with torch.inference_mode():
-            validation_correct = sum(
-                CHOICES[logits(row).argmax(-1).item()] == row.choice for row in valid
-            )
+        predictions = predict()
+        validation_correct = sum(
+            CHOICES[index] == row.choice for index, row in zip(predictions, valid, strict=True)
+        )
         artifact = stage / "adapter"
         model.save_pretrained(artifact, safe_serialization=True)
         _artifact(artifact, verified)
+        del optimizer, before
+        torch.cuda.empty_cache()
+        _guard(psutil, output, train_deadline, uuid, MIN_RUNNING_VRAM)
+        _check_reload(model, artifact, predict, predictions)
         adapter_hashes = {}
         for name in FILES:
             with (artifact / name).open("rb") as fd:
@@ -208,7 +225,9 @@ def trial(snapshot: Path, manifest: Path, verified: dict, output: Path) -> dict:
             raise Refused("snapshot_changed")
         report = {
             "status": "completed", "ran_cuda": True, "snapshot": verified,
-            "adapter_sha256": adapter_hashes, "phase_budgets_seconds": [LOAD_SECONDS, TRAIN_SECONDS], "max_tokens": MAX_TOKENS,
+            "adapter_sha256": adapter_hashes, "validation_reload_match": True,
+            "quantization": "nf4_double_fp16", "gpu": torch.cuda.get_device_name(),
+            "peak_cuda_reserved_mib": torch.cuda.max_memory_reserved() // MIB, "phase_budgets_seconds": [LOAD_SECONDS, TRAIN_SECONDS], "max_tokens": MAX_TOKENS,
             "steps": len(losses), "validation": {"correct": validation_correct, "count": len(valid)},
             "training_loss_first": losses[0], "training_loss_last": losses[-1],
             "torch": torch.__version__, "cuda": torch.version.cuda, "bitsandbytes": bnb.__version__,
