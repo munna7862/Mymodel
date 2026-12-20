@@ -18,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from nova.learning.research import MAX_AGE, MAX_RISK, claims_conflict
+from nova.memory import concepts
 from nova.memory.models import MemoryDBModel, MemoryItem, MemoryStatus, MemoryType
 from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.model.mock import MockProvider
@@ -51,6 +52,7 @@ class RecallSource(BaseModel):
 
 class RecalledClaim(BaseModel):
     claim: str
+    match_type: Literal["literal", "concept"] = "literal"
     mission_id: str
     sources: list[RecallSource]
 
@@ -84,7 +86,8 @@ class RecallReport(BaseModel):
     def display(self) -> str:
         lines = []
         for i, item in enumerate(self.items, 1):
-            lines.append(f"[M{i}] {item.claim}")
+            suffix = " (Concept match)" if item.match_type == "concept" else ""
+            lines.append(f"[M{i}] {item.claim}{suffix}")
             lines.extend(f"  {s.fetched_at.date()}  {s.url}" for s in item.sources)
         if self.refresh_reasons:
             lines.append("Refresh needed (" + ", ".join(self.refresh_reasons) + "). Run a new research mission.")
@@ -207,17 +210,20 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     """Look up active verified claims and suppress disputed or obsolete findings."""
     if not enabled:
         return RecallReport(status="disabled")
-    terms = _terms(message)[:8]
+    terms = _terms(concepts.normalize(message))[:8]
     follow_up = bool(previous_user and (_FOLLOW_UP.search(message) or
                      (not terms and re.search(r"\b(that|more|details)\b", message, re.I))))
-    prior = _terms(previous_user)[:4] if follow_up else []
-    terms = list(dict.fromkeys(prior + terms))[:8]
+    prior = _terms(concepts.normalize(previous_user))[:4] if follow_up else []
+    context = previous_user + " " + message if follow_up else message
+    query = concepts.query(terms, prior, context)
+    terms = list(query.terms)
+    literal = set(_terms(context)[:8])
     if not terms or (store is None and not database.is_file()):
         return RecallReport()
     try:
         async with asyncio.timeout(2):
             async with _reader(store, database) as session:
-                items, indexed = await _snapshot(session, terms)
+                items, indexed = await _snapshot(session, query.probes())
     except OverflowError:
         return RecallReport(status="review", refresh_reasons=["too many matches"])
     except (SQLAlchemyError, RuntimeError, OSError, TimeoutError, ValueError, TypeError):
@@ -230,17 +236,25 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     valid: dict[str, RecalledClaim] = {}
     withheld: dict[str, str] = {}
     scores: dict[str, int] = {}
+    normalized: dict[str, str] = {}
     relevant = set()
     for item in items:
         key = item.content.casefold()
-        overlap = set(terms).intersection(_terms(item.content))
+        normalized[key] = query.expand(item.content)
+        raw = set(_terms(item.content))
+        overlap = query.overlap(raw.union(_terms(normalized[key])))
         if not overlap:
             continue
-        # Keep weaker matches for conflict detection, never as unrelated context.
-        scores[key] = len(overlap)
-        if len(overlap) >= min(len(terms), 2) and (not prior or overlap.intersection(prior)):
+        direct = literal.intersection(raw)
+        conceptual = len(direct) < len(overlap)
+        scores[key] = 10 * len(overlap) + len(direct)
+        # A related predicate alone must not substitute a different subject.
+        anchored = not conceptual or terms[0] in overlap
+        if anchored and len(overlap) >= min(len(terms), 2) and (not prior or overlap.intersection(query.prior)):
             relevant.add(key)
         fact, reason = _assess(item, now, freshness, indexed)
+        if fact and conceptual:
+            fact.match_type = "concept"
         if fact is None:
             withheld[key] = reason
         elif key not in valid or fact.oldest > valid[key].oldest:
@@ -250,7 +264,9 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     keys = list(valid)
     for i, left in enumerate(keys):
         for right in keys[i + 1:]:
-            if (left in relevant or right in relevant) and claims_conflict(left, right):
+            if (left in relevant or right in relevant) and (
+                claims_conflict(left, right) or claims_conflict(normalized[left], normalized[right])
+            ):
                 conflicting.update((left, right))
     reasons = {reason for key, reason in withheld.items() if key in relevant and key not in valid}
     if conflicting:
