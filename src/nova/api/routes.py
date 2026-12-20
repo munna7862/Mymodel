@@ -40,6 +40,7 @@ from nova.model.mock import MockProvider
 from nova.ui.research_report import plain, render_evidence, render_web
 from nova.search.live import WebTrace
 from nova.model.exceptions import ModelProviderError
+from nova.scheduler.maintenance import Status as MaintenanceStatus, status as maintenance_status
 from nova.scheduler.resource_manager import HardwareTelemetryCollector
 from nova.orchestrator.mission import (
     MissionPlan, MissionResult, MissionStatus, MissionStep, ResearchMissionRunner, save_verified,
@@ -50,6 +51,17 @@ logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/api/v1", tags=["Nova API v1"])
+
+
+@router.get("/maintenance", response_model=MaintenanceStatus)
+def read_maintenance(request: Request) -> MaintenanceStatus:
+    """Read the local worker's last cycle and outcomes without launching work."""
+    if not local_chat(request):
+        raise HTTPException(status_code=403, detail="Maintenance reports require a local same-origin client.")
+    try:
+        return maintenance_status()
+    except Exception:
+        raise HTTPException(status_code=503, detail="Maintenance report unavailable.") from None
 
 
 def get_agent(request: Request) -> NovaAgent:

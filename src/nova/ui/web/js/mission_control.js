@@ -82,6 +82,8 @@ export class MissionControlManager {
   }
 
   _bindEvents() {
+    document.getElementById("maintenance-read")?.addEventListener("click", () => this.readMaintenance());
+    document.getElementById("nav-tab-missions")?.addEventListener("click", () => this.readMaintenance());
     const btnLaunch = document.getElementById("btn-launch-mission");
     if (btnLaunch) {
       btnLaunch.addEventListener("click", () => this.launchMission());
@@ -90,6 +92,35 @@ export class MissionControlManager {
     const btnStop = document.getElementById("btn-stop-mission");
     if (btnStop) {
       btnStop.addEventListener("click", () => this.stopActiveMission());
+    }
+  }
+
+  async readMaintenance() {
+    const label = document.getElementById("maintenance-status");
+    const details = document.getElementById("maintenance-details");
+    const list = document.getElementById("maintenance-attempts");
+    if (!label || !details || !list) return;
+    try {
+      const response = await fetch("/api/v1/maintenance", { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const { last, recent } = await response.json();
+      const when = value => new Date(value).toLocaleString();
+      label.textContent = last
+        ? `${when(last.checked)} · ${last.state.replaceAll("_", " ")} · ${last.due} due · ${last.attempts} attempted` +
+          (last.reasons.length ? " · " + last.reasons.join(", ") : "")
+        : "No recorded cycles. Start the local worker with nova maintenance watch.";
+      list.replaceChildren();
+      for (const entry of recent) {
+        const row = document.createElement("li");
+        const changes = entry.changes;
+        row.textContent = `${when(entry.started)} · ${entry.reason} · ${entry.outcome.replaceAll("_", " ")} · ` +
+          `${changes.corrected} corrected, ${changes.reconfirmed} reconfirmed, ${changes.disputed} disputed, ${changes.skipped} skipped`;
+        list.appendChild(row);
+      }
+      details.hidden = recent.length === 0;
+    } catch {
+      details.hidden = true;
+      label.textContent = "Maintenance report unavailable.";
     }
   }
 

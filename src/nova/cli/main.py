@@ -67,6 +67,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", help="Available subcommands")
 
+    maintenance = subparsers.add_parser("maintenance", help="Plan or run local knowledge maintenance")
+    maintenance.add_argument("action", choices=["plan", "run", "watch", "status"])
+    maintenance.add_argument("--config", type=Path, default=Path("config/scheduler.yaml"))
+    maintenance.add_argument("--model", default="nchapman/dolphin3.0-qwen2.5:3b")
+
     # nova status
     status_p = subparsers.add_parser("status", help="Display system status and telemetry")
     status_p.add_argument("--json", action="store_true", help="Output status as JSON")
@@ -978,6 +983,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.print_help()
         return 0
 
+    if args.command == "maintenance":
+        from nova.cli.maintenance import run_maintenance
+        try:
+            return asyncio.run(run_maintenance(args))
+        except KeyboardInterrupt:
+            return 130
     if args.command == "status":
         return asyncio.run(run_status_command(args))
     elif args.command == "mission":

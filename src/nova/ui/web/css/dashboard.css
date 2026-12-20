@@ -909,3 +909,10 @@ body {
 
 .chat-recall small { display: block; }
 .chat-recall .refresh { color: #fbbf24; }
+
+.maintenance-panel { margin-bottom: 1rem; padding: 1rem 1.25rem; overflow-wrap: anywhere; }
+.maintenance-header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.maintenance-header h2 { font-size: 1.05rem; margin: 0; }
+.maintenance-panel p, .maintenance-panel li { font-size: .88rem; color: var(--text-secondary); margin: .45rem 0; }
+.maintenance-panel summary { cursor: pointer; font-size: .9rem; }
+.maintenance-panel ol { padding-left: 1.4rem; max-height: 13rem; overflow: auto; }
