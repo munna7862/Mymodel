@@ -275,9 +275,13 @@ Independent technical and security reviews approved `345b191`. The strict regres
 - [x] Confirm merged PR #43 and define acceptance.
 - [x] Specify offline tests and the paired benchmark.
 - [x] Train, reload and compare an isolated adapter under resource limits.
-- [ ] Review, verify and submit the PR.
+- [x] Review, verify and submit [PR #44](https://github.com/munna7862/Mymodel/pull/44).
 
 ## Sprint Review Comments & Refinement Loop
 
 - [Dev Architect] -> [Senior SDE]: Measure peak allocation separately on the paired evaluations. Retain the whole-run reservation peak across resets.
 - [Product Owner] -> [Senior SDE]: Keep the candidate isolated. It selected A on every held-out question and failed all six abstention cases.
+
+### Sprint 36 review outcome
+
+Independent technical and security reviews approved `8c94955`. The [QA report](docs/testing/qa_review_sprint_36.md) documents the real GPU trial, 841 passing tests and the decision against promotion. [PR #44](https://github.com/munna7862/Mymodel/pull/44) awaits human merge.
