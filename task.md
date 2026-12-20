@@ -242,3 +242,6 @@ Independent technical and security reviews approved b782c56. All 798 non-hardwar
 - [ ] Review, verify and submit the PR.
 
 ## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Detect disputes across normalized claims and distinct goals before applying age limits. Preserve both IDs and the higher importance. Sanitize database failures on CLI preview.
+- [Security Officer] -> [Senior SDE]: Exclude unsafe evidence URLs and refuse explicitly cloud-tagged models before reserving an attempt.

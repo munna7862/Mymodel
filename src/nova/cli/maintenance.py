@@ -6,6 +6,7 @@ import sys
 
 import httpx
 import yaml
+from sqlalchemy.exc import SQLAlchemyError
 
 from nova.model.ollama import OllamaProvider
 from nova.scheduler.maintenance import Maintenance, Policy, plan, status
@@ -35,6 +36,6 @@ async def run_maintenance(args: argparse.Namespace) -> int:
             async for cycle in scheduler.watch():
                 print(cycle.model_dump_json(), flush=True)
         return 0
-    except (OSError, ValueError, TypeError, AttributeError, sqlite3.Error, yaml.YAMLError):
+    except (OSError, ValueError, TypeError, AttributeError, sqlite3.Error, SQLAlchemyError, yaml.YAMLError):
         print("Maintenance unavailable. Check the scheduler configuration and local databases.", file=sys.stderr)
         return 1

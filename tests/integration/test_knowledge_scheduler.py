@@ -24,15 +24,15 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
 
-async def seed(topic="Atlas", days=60, count=12, *, refresh=False):
-    claim = f"{topic} has {count} stations"
+async def seed(topic="Atlas", days=60, count=12, *, refresh=False, goal=None, claim=None):
+    claim = claim or f"{topic} has {count} stations"
     when = datetime.now(timezone.utc) - timedelta(days=days)
     hits = [dict(url=f"https://{topic.lower()}{site}.org/stations", excerpt=f"{claim}. Notes from {site}.",
                  chunk_id=site, source_type="web_page", content_hash=hashlib.sha256((site + claim).encode()).hexdigest(),
                  fetched_at=when.isoformat(), created_at=when.isoformat(), risk_score="0.0")
             for site in ("alpha", "beta")]
     report = verify(f"{claim} [1][2].", hits, simulated=False, now=when)
-    result = MissionResult(f"{topic}-{days}", f"{topic} stations", MissionStatus.COMPLETED,
+    result = MissionResult(f"{topic}-{days}", goal or f"{topic} stations", MissionStatus.COMPLETED,
                            report.answer(), verification=report, refresh=refresh)
     assert await save_verified(result) == 1
     return hits
@@ -255,3 +255,50 @@ async def test_cli_local_transport_and_config(monkeypatch, capsys):
     args.action = "status"
     assert await run_maintenance(args) == 0
     assert "no_change" in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_young_conflicts_and_aliases_across_goals():
+    await seed("Atlas", 2)
+    await seed("Atlas", 1, 15)
+    await seed("Jupiter", 2, claim="Jupiter has 12 moons", goal="Jupiter moons")
+    await seed("Jupiter", 1, claim="Jupiter has 15 natural satellites", goal="Jupiter natural satellites")
+    with sqlite3.connect(DATABASE) as db:
+        db.execute("UPDATE memories SET importance=0.95 WHERE source_id='Atlas-2'")
+    db.close()
+    queue = await plan(Policy())
+    assert len(queue) == 3 and all(job.reason == "dispute" for job in queue)
+    assert queue[0].importance == 0.95 and len(queue[0].ids) == 2
+
+
+@pytest.mark.asyncio
+async def test_unsafe_evidence_and_cloud_guard():
+    import json
+
+    await seed()
+    with sqlite3.connect(DATABASE) as db:
+        data = json.loads(db.execute("SELECT provenance FROM memories").fetchone()[0])
+        ref = data["evidence"][0]
+        ref["uri"] += "\x1b[0m"
+        ref["metadata"]["url"] = ref["uri"]
+        db.execute("UPDATE memories SET provenance=?", (json.dumps(data),))
+    db.close()
+    assert await plan(Policy()) == []
+    scheduler = worker()
+    scheduler.provider.set_model_name("test:cloud")
+    assert (await scheduler.cycle()).state == "provider_blocked"
+    assert not status().recent
+
+
+@pytest.mark.asyncio
+async def test_invalid_database_has_sanitized_preview(capsys):
+    from nova.cli.main import build_parser
+    from nova.cli.maintenance import run_maintenance
+
+    DATABASE.parent.mkdir(parents=True)
+    DATABASE.write_bytes(b"not a SQLite database")
+    config = Path("policy.yaml")
+    config.write_text("{}", encoding="utf-8")
+    args = build_parser().parse_args(["maintenance", "plan", "--config", str(config)])
+    assert await run_maintenance(args) == 1
+    assert "Maintenance unavailable" in capsys.readouterr().err

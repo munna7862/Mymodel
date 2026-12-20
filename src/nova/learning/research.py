@@ -226,6 +226,34 @@ def _positive_forms(text: str) -> set[str]:
     return {text[:auxiliary.start()] + form + text[auxiliary.end():] for form in forms}
 
 
+_RELATIONS = (" is the capital of ", " has capital ", " was born in ", " was founded in ")
+
+
+def disputed_indices(claims: list[str]) -> set[int]:
+    """Index the comparisons used by claims_conflict without an all-pairs scan."""
+    groups: dict[tuple[str, str], dict[str, list[int]]] = {}
+
+    def register(kind: str, subject: str, value: str, index: int) -> None:
+        groups.setdefault((kind, subject), {}).setdefault(value, []).append(index)
+
+    for index, claim in enumerate(claims):
+        claim = claim.casefold()
+        polarity = "negative" if _NEGATIVE.search(claim) else "positive"
+        for form in _positive_forms(claim):
+            register("polarity", form, polarity, index)
+        if _NUMBER.search(claim):
+            shape = _NUMBER.sub("#", claim)
+            values = [m[0] for m in _NUMBER.finditer(claim) if len(claim[:m.start()].split()) >= 2]
+            if values:
+                register("quantities", shape, "|".join(values), index)
+        for relation in _RELATIONS:
+            if relation in claim:
+                pair = claim.split(relation, 1)
+                subject = 1 if relation == " is the capital of " else 0
+                register(relation, pair[subject], pair[1 - subject], index)
+    return {i for values in groups.values() if len(values) > 1 for group in values.values() for i in group}
+
+
 def claims_conflict(left: str, right: str) -> bool:
     left, right = left.casefold(), right.casefold()
     if left == right:
@@ -238,7 +266,7 @@ def claims_conflict(left: str, right: str) -> bool:
             if a[0] != b[0] and len(left[:a.start()].split()) >= 2:
                 return True
     # Only compare named values for narrowly single-valued relations.
-    for relation in (" is the capital of ", " has capital ", " was born in ", " was founded in "):
+    for relation in _RELATIONS:
         if relation in left and relation in right:
             a, b = left.split(relation, 1), right.split(relation, 1)
             key = 1 if relation == " is the capital of " else 0

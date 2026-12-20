@@ -116,7 +116,8 @@ class Maintenance:
         attempt.outcome = "completed" if saved else "no_change"
 
     async def _cycle(self, db: sqlite3.Connection, cycle: Cycle) -> None:
-        if not isinstance(self.provider, OllamaProvider) or not local_provider(self.provider):
+        if (not isinstance(self.provider, OllamaProvider) or not local_provider(self.provider)
+                or self.provider.model_name.strip().casefold().endswith((":cloud", "-cloud"))):
             cycle.state = "provider_blocked"
             return
         queue = await plan(self.policy)
