@@ -154,6 +154,15 @@ class NovaDashboardApp {
         const res = await fetch("/api/v1/status");
         if (res.ok) {
           const data = await res.json();
+          const online = document.getElementById("mission-online");
+          const hint = document.getElementById("mission-web-hint");
+          if (online && hint) {
+            online.disabled = !data.web_engine;
+            if (online.disabled) online.checked = false;
+            hint.textContent = data.web_engine
+              ? `If needed, send queries from this goal to ${data.web_engine} and fetch public pages. Keep private information out of the goal.`
+              : "Offline only. Live search needs a real model and --enable-web-research.";
+          }
           const modelBadge = document.getElementById("active-model-name");
           const uptimeVal = document.getElementById("server-uptime-val");
           const verBadge = document.getElementById("agent-version-badge");

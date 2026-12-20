@@ -182,7 +182,7 @@ class DuckDuckGoSearchProvider(SearchEngineProvider):
             if link_match:
                 raw_href = link_match.group(1).strip()
                 title_raw = link_match.group(2).strip()
-                clean_url = self._extract_duckduckgo_url(raw_href)
+                clean_url = self._extract_duckduckgo_url(html.unescape(raw_href))
                 clean_title = self._clean_html_text(title_raw)
                 clean_snippet = self._clean_html_text(snippet_match.group(1)) if snippet_match else ""
 
@@ -257,7 +257,7 @@ class DuckDuckGoSearchProvider(SearchEngineProvider):
         except (RateLimitExceededError, ValueError):
             raise
         except Exception as e:
-            logger.warning(f"DuckDuckGo search error for '{query.query}': {e}")
+            logger.warning("DuckDuckGo search failed (%s)", type(e).__name__)
             raise SearchProviderError(f"DuckDuckGo search failed: {e}") from e
 
 
@@ -331,7 +331,7 @@ class SearXNGSearchProvider(SearchEngineProvider):
                             snippet=snippet,
                             source_engine=f"searxng:{engine}",
                             published_date=str(published_date) if published_date else None,
-                            score=item.get("score", max(0.1, round(1.0 - (idx - 1) * 0.05, 2))),
+                            score=min(1.0, max(0.0, float(item.get("score") or 1 / idx))),
                             metadata={"engines": item.get("engines", [])},
                         )
                     )
@@ -340,7 +340,7 @@ class SearXNGSearchProvider(SearchEngineProvider):
         except (RateLimitExceededError, ValueError):
             raise
         except Exception as e:
-            logger.warning(f"SearXNG search error for '{query.query}': {e}")
+            logger.warning("SearXNG search failed (%s)", type(e).__name__)
             raise SearchProviderError(f"SearXNG search failed: {e}") from e
 
 
@@ -401,7 +401,7 @@ class SearchEngineManager:
         self.providers: List[SearchEngineProvider] = providers or [
             DuckDuckGoSearchProvider(),
         ]
-        self.fallback_provider: SearchEngineProvider = default_fallback or MockSearchProvider()
+        self.fallback_provider = default_fallback
 
     def add_provider(self, provider: SearchEngineProvider, priority: int = -1) -> None:
         """Register a search provider."""
@@ -444,7 +444,12 @@ class SearchEngineManager:
                 logger.info(f"Provider {provider.engine_type.value} failed: {e}. Trying next provider.")
                 last_error = e
 
-        # Fallback provider if all primary providers failed or returned empty
+        # Simulations require an explicitly injected provider.
+        if self.fallback_provider is None:
+            if last_error is not None:
+                raise SearchProviderError("No search provider was available.") from last_error
+            return []
+
         logger.warning(f"All primary providers failed or returned empty. Using fallback provider {self.fallback_provider.engine_type.value}.")
         try:
             return await self.fallback_provider.search(search_q)

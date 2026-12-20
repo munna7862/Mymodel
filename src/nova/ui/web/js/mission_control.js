@@ -37,13 +37,38 @@ export function renderVerification(element, report) {
   }
 
   const sources = line(element, "details", "");
-  line(sources, "summary", `Local sources (${report.sources.length})`).style.cursor = "pointer";
+  line(sources, "summary", `Sources (${report.sources.length})`).style.cursor = "pointer";
   sources.open = true;
   for (const source of report.sources) {
     line(sources, "div", `[${source.index}] ${source.url}`);
     const age = source.age_days == null ? "unknown ingestion age" : `ingested ${source.age_days} days ago`;
     line(sources, "small", `${age} · risk ${source.risk ?? "unknown"} · ${source.exclusions.join(", ") || "eligible"}`);
   }
+}
+
+export function renderResearchTrace(element, trace) {
+  if (!element) return;
+  element.hidden = !trace;
+  element.replaceChildren();
+  if (!trace) return;
+
+  const add = (tag, value) => {
+    const row = document.createElement(tag);
+    row.textContent = value;
+    element.appendChild(row);
+  };
+  add("strong", `Web research · ${trace.engine}`);
+  if (trace.note) add("div", trace.note);
+  if (!trace.queries.length && !trace.note) add("div", "Checking local evidence first…");
+  for (const search of trace.queries) add("div", `Search · ${search.status} · ${search.query}`);
+  for (const page of trace.pages) {
+    const citation = page.source_id ? ` [${page.source_id}]` : "";
+    const redirect = page.final_url && page.final_url !== page.url ? ` → ${page.final_url}` : "";
+    add("div", `Page${citation} · ${page.status} · ${page.url}${redirect}`);
+  }
+  trace.checks.forEach((check, index) => {
+    add("div", `Verification ${index + 1} · ${check.status} · ${(check.coverage * 100).toFixed(1)}%`);
+  });
 }
 
 export class MissionControlManager {
@@ -83,7 +108,10 @@ export class MissionControlManager {
       const res = await fetch("/api/v1/missions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ goal, max_steps: maxSteps }),
+        body: JSON.stringify({
+          goal, max_steps: maxSteps,
+          online: document.getElementById("mission-online")?.checked === true,
+        }),
       });
 
       if (!res.ok) {
@@ -93,6 +121,8 @@ export class MissionControlManager {
       }
 
       const data = await res.json();
+      const online = document.getElementById("mission-online");
+      if (online) online.checked = false;
       this.activeMissionId = data.mission_id;
       this.showToast(`Mission launched: ${data.mission_id}`, "success");
 
@@ -140,6 +170,7 @@ export class MissionControlManager {
       const data = await res.json();
 
       if (missionId !== this.activeMissionId) return;
+      renderResearchTrace(document.getElementById("mission-web-progress"), data.web);
       renderVerification(document.getElementById("mission-evidence"), data.verification);
       const report = document.getElementById("mission-report");
       if (report) {

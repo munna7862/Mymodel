@@ -16,7 +16,8 @@ from nova.model.mock import MockProvider
 from nova.model.ollama import OllamaProvider
 from nova.model.provider import ModelProvider
 from nova.orchestrator.mission import ResearchMissionRunner, save_verified
-from nova.ui.research_report import render_evidence
+from nova.ui.research_report import render_evidence, render_web
+from nova.search.live import ENGINES, LiveResearch
 from nova.orchestrator.runner import NovaOrchestrator
 from nova.ui.terminal_dashboard import TerminalDashboard
 
@@ -75,6 +76,8 @@ def build_parser() -> argparse.ArgumentParser:
     # nova mission <goal>
     mission_p = subparsers.add_parser("mission", help="Run an autonomous research mission")
     mission_p.add_argument("goal", type=str, help="Research goal or investigation prompt")
+    mission_p.add_argument("--online", action="store_true", help="Allow goal-derived searches and public HTTPS downloads")
+    mission_p.add_argument("--search-provider", choices=ENGINES, default="duckduckgo")
     mission_p.add_argument("--max-steps", type=int, choices=range(1, 51), metavar="N", default=4, help="Maximum execution steps")
     mission_p.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto", help="Model provider")
     mission_p.add_argument("--model", type=str, default=None, help="Model name")
@@ -102,8 +105,14 @@ def build_parser() -> argparse.ArgumentParser:
     chat_p.add_argument("--model", type=str, default=None, help="Model name")
     chat_p.add_argument("--ollama-url", type=str, default="http://127.0.0.1:11434", help="Ollama server URL")
 
+    def web_options(command: argparse.ArgumentParser) -> None:
+        command.add_argument("--enable-web-research", action="store_true",
+                             help="Permit explicitly online research missions on this server")
+        command.add_argument("--search-provider", choices=ENGINES, default="duckduckgo")
+
     # nova serve
     serve_p = subparsers.add_parser("serve", help="Launch FastAPI REST & WebSocket server")
+    web_options(serve_p)
     serve_p.add_argument("--host", type=str, default="127.0.0.1")
     serve_p.add_argument("--port", type=int, default=8000)
 
@@ -114,6 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
     # nova dashboard / nova ui
     for cmd_name in ["dashboard", "ui"]:
         dash_p = subparsers.add_parser(cmd_name, help="Launch modern Web GUI Dashboard & Telemetry Visualizer")
+        web_options(dash_p)
         dash_p.add_argument("--host", type=str, default="127.0.0.1", help="Host binding address")
         dash_p.add_argument("--port", type=int, default=8000, help="Port to listen on")
         dash_p.add_argument("--no-browser", action="store_true", help="Do not automatically open web browser")
@@ -267,7 +277,8 @@ async def run_mission_command(args: argparse.Namespace) -> int:
     provider = resolve_model_provider(args)
     print(f"\n[NOVA] Initiating Autonomous Research Mission: '{args.goal}'")
     print(f"[NOVA] Model Provider: {provider.model_name}\n")
-    runner = ResearchMissionRunner(provider=provider)
+    web = LiveResearch(args.search_provider) if getattr(args, "online", False) else None
+    runner = ResearchMissionRunner(provider=provider, web=web)
     try:
         result = await runner.execute_mission(args.goal, max_steps=args.max_steps)
     finally:
@@ -277,6 +288,8 @@ async def run_mission_command(args: argparse.Namespace) -> int:
     print(f" MISSION REPORT: {result.mission_id}")
     print(f" Status: {result.status.value.upper()} | Duration: {result.duration_seconds:.2f}s")
     print("-" * 70)
+    if result.web:
+        print(render_web(result.web))
     if result.verification:
         print(render_evidence(result.verification))
         try:
@@ -563,21 +576,24 @@ async def run_web_command(args: argparse.Namespace) -> int:
         elif provider_choice == "mock":
             manager = SearchEngineManager(providers=[MockSearchProvider()])
         else:
-            manager = SearchEngineManager(
-                providers=[DuckDuckGoSearchProvider()],
-                default_fallback=MockSearchProvider(),
-            )
+            manager = SearchEngineManager()
 
         if not as_json:
             print(f"\n[NOVA WEB SEARCH] Searching for: '{query_str}' (Provider: {provider_choice})...")
 
         # Step 1: Execute search
-        search_results = await manager.search(query=query_str, max_results=max_sources)
+        from nova.search.providers import SearchProviderError
+
+        try:
+            search_results = await manager.search(query=query_str, max_results=max_sources)
+        except SearchProviderError:
+            print("Search provider unavailable. No substitute results were used.", file=sys.stderr)
+            return 1
 
         # Step 2: Crawl citations if depth > 0 and not no_crawl
         documents_for_synth: List[Dict[str, Any]] = []
 
-        if depth > 0 and not no_crawl and search_results:
+        if depth > 0 and not no_crawl and search_results and provider_choice != "mock":
             if not as_json:
                 print(f"[NOVA WEB SEARCH] Crawling citation graphs (depth={depth}, max_pages={max_sources})...")
 
@@ -960,7 +976,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif args.command == "serve":
         import uvicorn
         from nova.api.app import create_app
-        app = create_app(provider=resolve_model_provider(args))
+        app = create_app(provider=resolve_model_provider(args),
+                         web_engine=args.search_provider if args.enable_web_research else None)
         uvicorn.run(app, host=args.host, port=args.port)
         return 0
     elif args.command in ("dashboard", "ui"):

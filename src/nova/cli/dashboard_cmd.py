@@ -10,7 +10,7 @@ import webbrowser
 from typing import Optional
 
 from nova.api.app import create_app
-from nova.model.mock import MockProvider
+from nova.search.live import Engine
 from nova.model.provider import ModelProvider
 
 
@@ -20,6 +20,7 @@ def launch_web_dashboard(
     open_browser: bool = True,
     provider: Optional[ModelProvider] = None,
     identity_path: Optional[str] = None,
+    web_engine: Engine | None = None,
 ) -> int:
     """Start Uvicorn ASGI server hosting the Web GUI Dashboard and FastAPI backend."""
     try:
@@ -28,7 +29,7 @@ def launch_web_dashboard(
         print("[ERROR] 'uvicorn' is required to launch the web dashboard. Install with `pip install uvicorn`.", file=sys.stderr)
         return 1
 
-    app = create_app(provider=provider, identity_path=identity_path)
+    app = create_app(provider=provider, identity_path=identity_path, web_engine=web_engine)
 
     dashboard_url = f"http://{host}:{port}/dashboard"
     print(f"\n========================================================")
@@ -75,5 +76,6 @@ def handle_dashboard_command(args: argparse.Namespace) -> int:
         port=port,
         open_browser=not no_browser,
         provider=provider,
+        web_engine=args.search_provider if getattr(args, "enable_web_research", False) else None,
     )
 
