@@ -107,6 +107,7 @@ export class MissionControlManager {
       const when = value => new Date(value).toLocaleString();
       label.textContent = last
         ? `${when(last.checked)} · ${last.state.replaceAll("_", " ")} · ${last.due} due · ${last.attempts} attempted` +
+          (last.web_deferred ? ` · ${last.web_deferred} deferred by web budget` : "") +
           (last.reasons.length ? " · " + last.reasons.join(", ") : "")
         : "No recorded cycles. Start the local worker with nova maintenance watch.";
       list.replaceChildren();
@@ -114,6 +115,7 @@ export class MissionControlManager {
         const row = document.createElement("li");
         const changes = entry.changes;
         row.textContent = `${when(entry.started)} · ${entry.reason} · ${entry.outcome.replaceAll("_", " ")} · ` +
+          (entry.online ? `web · ${entry.queries} queries · ${entry.pages} pages · ${entry.discovered} discovered · ` : "") +
           `${changes.corrected} corrected, ${changes.reconfirmed} reconfirmed, ${changes.disputed} disputed, ${changes.skipped} skipped`;
         list.appendChild(row);
       }
