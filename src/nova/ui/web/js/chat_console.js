@@ -61,6 +61,13 @@ export class AgentChatConsole {
       });
     }
 
+    // A browser can open the socket before it can receive application frames.
+    this.chatReady = false;
+    const ready = () => { this.chatReady = true; };
+    this.wsClient.on("connected", ready);
+    this.wsClient.on("pong", ready);
+    this.wsClient.on("close", () => { this.chatReady = false; });
+
     // Handle WebSocket token events
     this.wsClient.on("token", (data) => {
       if (!this._currentFrame(data)) return;
@@ -144,7 +151,7 @@ export class AgentChatConsole {
 
     // Attempt WebSocket send with conversation history
     let sent = false;
-    if (this.wsClient.socket && this.wsClient.socket.readyState === WebSocket.OPEN) {
+    if (this.chatReady && this.wsClient.socket?.readyState === WebSocket.OPEN) {
       try {
         sent = this.wsClient.send({
           action: "chat",
@@ -159,7 +166,7 @@ export class AgentChatConsole {
     }
 
     if (!sent) {
-      console.log("[Chat] WebSocket not open; executing direct HTTP POST.");
+      console.log("[Chat] WebSocket not ready; executing direct HTTP POST.");
       this._clearStreamWatchdog();
       await this._fallbackHttpChat(text, responseEl, assistantBubble, historyPayload);
     }
@@ -188,7 +195,7 @@ export class AgentChatConsole {
     if (!this.isStreaming || this.httpController || el !== this.currentResponseEl) return;
     const controller = new AbortController();
     this.httpController = controller;
-    this.wsClient.send({ action: "abort" });
+    if (this.chatReady) this.wsClient.send({ action: "abort" });
     const history = (historyPayload || this.conversationHistory.slice(0, -1)).slice(-12);
     try {
       const res = await fetch("/api/v1/chat", {
