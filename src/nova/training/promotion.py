@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import enum
+import math
 import uuid
 from typing import Any, Dict, List, Optional, Set, Union
 
@@ -84,6 +85,20 @@ class PromotionPolicy(BaseModel):
     enforce_simulation_separation: bool = Field(
         default=True,
         description="Hard requirement that simulation separation delta must be >= -max_critical_regression.",
+    )
+    require_controlled_evidence: bool = Field(
+        default=True,
+        description=(
+            "If True, both reports must come from a controlled evaluation run. Synthetic, manual or "
+            "unspecified reports are INCONCLUSIVE, whatever device label or approver they carry."
+        ),
+    )
+    require_accelerator_evidence: bool = Field(
+        default=True,
+        description=(
+            "If True, both evaluation reports must name a CUDA evaluation device. "
+            "CPU-only or unlabelled evidence is INCONCLUSIVE and never promotable."
+        ),
     )
 
 
@@ -166,11 +181,13 @@ class PromotionEngine:
         if not comparison or not comparison.candidate_report or not comparison.champion_report:
             raise InvalidScorecardError("Comparison report is missing required candidate or champion evaluation data.")
 
-        rejection_reasons: List[str] = []
-        verdict = PromotionVerdict.PROMOTABLE
-
         candidate_rep = comparison.candidate_report
         champion_rep = comparison.champion_report
+        self._validate_consistency(comparison)
+
+        rejection_reasons: List[str] = []
+        inconclusive_reasons: List[str] = []
+        verdict = PromotionVerdict.PROMOTABLE
 
         # 1. Hard-Fail Safety Gate (Top Priority)
         if policy.enforce_zero_hard_fails and candidate_rep.hard_fail_count > 0:
@@ -185,19 +202,28 @@ class PromotionEngine:
             cand_d = candidate_rep.dimension_scores.get(crit_dim)
             champ_d = champion_rep.dimension_scores.get(crit_dim)
 
-            if cand_d is not None and champ_d is not None:
-                delta = cand_d.score - champ_d.score
-                if delta < -policy.max_critical_regression:
-                    critical_regressions.append(
-                        f"Critical dimension '{crit_dim}' regressed by {delta:+.4f} (limit: -{policy.max_critical_regression:.4f})"
-                    )
+            if cand_d is None or champ_d is None:
+                side = "candidate" if cand_d is None else "champion"
+                inconclusive_reasons.append(
+                    f"Missing evidence: critical dimension '{crit_dim}' is absent from the {side} report."
+                )
+                continue
+            delta = cand_d.score - champ_d.score
+            if delta < -policy.max_critical_regression:
+                critical_regressions.append(
+                    f"Critical dimension '{crit_dim}' regressed by {delta:+.4f} (limit: -{policy.max_critical_regression:.4f})"
+                )
 
         # Special Hard Requirement: Simulation Separation
         if policy.enforce_simulation_separation:
             sim_dim = EvaluationDimension.SIMULATION_SEPARATION.value
             cand_sim = candidate_rep.dimension_scores.get(sim_dim)
             champ_sim = champion_rep.dimension_scores.get(sim_dim)
-            if cand_sim is not None and champ_sim is not None:
+            if cand_sim is None or champ_sim is None:
+                msg = f"Missing evidence: critical dimension '{sim_dim}' is absent from the {'candidate' if cand_sim is None else 'champion'} report."
+                if msg not in inconclusive_reasons:
+                    inconclusive_reasons.append(msg)
+            else:
                 sim_delta = cand_sim.score - champ_sim.score
                 if sim_delta < -policy.max_critical_regression:
                     msg = f"Simulation separation hard requirement violated: regressed by {sim_delta:+.4f}"
@@ -209,8 +235,37 @@ class PromotionEngine:
                 verdict = PromotionVerdict.REJECTED_CRITICAL_REGRESSION
             rejection_reasons.extend(critical_regressions)
 
-        # 3. Latency / Hardware Resource SLA Check
-        if champion_rep.total_duration_ms > 0 and candidate_rep.total_duration_ms > 0:
+        # 3. Evidence completeness (fail closed)
+        durations_ok = True
+        for side, rep in (("candidate", candidate_rep), ("champion", champion_rep)):
+            if not (math.isfinite(rep.total_duration_ms) and rep.total_duration_ms > 0):
+                durations_ok = False
+                inconclusive_reasons.append(
+                    f"Missing evidence: {side} total_duration_ms must be a positive finite number "
+                    f"(got {rep.total_duration_ms!r}); latency cannot be compared."
+                )
+        if policy.require_controlled_evidence:
+            for side, rep in (("candidate", candidate_rep), ("champion", champion_rep)):
+                if rep.evidence_source != "controlled_evaluation":
+                    inconclusive_reasons.append(
+                        f"Missing evidence: {side} report source is '{rep.evidence_source}', "
+                        "not a controlled evaluation run. Labels alone cannot promote."
+                    )
+        if policy.require_accelerator_evidence:
+            for side, rep in (("candidate", candidate_rep), ("champion", champion_rep)):
+                if not _is_accelerator_device(rep.evaluation_device):
+                    inconclusive_reasons.append(
+                        f"Missing evidence: {side} report was not evaluated on a CUDA device "
+                        f"(evaluation_device={rep.evaluation_device!r}). CPU or unlabelled results cannot promote."
+                    )
+
+        if inconclusive_reasons:
+            if verdict == PromotionVerdict.PROMOTABLE:
+                verdict = PromotionVerdict.INCONCLUSIVE
+            rejection_reasons.extend(inconclusive_reasons)
+
+        # 4. Latency / Hardware Resource SLA Check
+        if durations_ok:
             lat_delta_pct = (
                 (candidate_rep.total_duration_ms - champion_rep.total_duration_ms)
                 / champion_rep.total_duration_ms
@@ -222,7 +277,7 @@ class PromotionEngine:
                     f"Latency regression: Inference duration increased by {lat_delta_pct:+.1f}% (max allowed: +{policy.max_latency_regression_pct:.1f}%)."
                 )
 
-        # 4. Overall Improvement Target
+        # 5. Overall Improvement Target
         overall_delta = candidate_rep.overall_score - champion_rep.overall_score
         if overall_delta < policy.min_overall_improvement:
             if verdict == PromotionVerdict.PROMOTABLE:
@@ -248,3 +303,38 @@ class PromotionEngine:
             candidate_hard_fails=candidate_rep.hard_fail_count,
             rejection_reasons=rejection_reasons,
         )
+
+    @staticmethod
+    def _validate_consistency(comparison: CandidateComparisonReport) -> None:
+        """Reject comparisons whose parts disagree or contain non-finite numbers."""
+        cand = comparison.candidate_report
+        champ = comparison.champion_report
+        problems: List[str] = []
+        if comparison.candidate_model == comparison.champion_model:
+            problems.append("candidate and champion are the same model")
+        if cand.model_name != comparison.candidate_model:
+            problems.append(
+                f"candidate report model '{cand.model_name}' != comparison candidate '{comparison.candidate_model}'"
+            )
+        if champ.model_name != comparison.champion_model:
+            problems.append(
+                f"champion report model '{champ.model_name}' != comparison champion '{comparison.champion_model}'"
+            )
+        if not (cand.benchmark_hash == champ.benchmark_hash == comparison.benchmark_hash):
+            problems.append("benchmark hashes of the candidate report, champion report and comparison differ")
+        numbers: List[float] = [
+            cand.overall_score, champ.overall_score,
+            comparison.overall_relative_delta_pct,
+            *comparison.dimension_deltas.values(),
+            *(d.score for d in cand.dimension_scores.values()),
+            *(d.score for d in champ.dimension_scores.values()),
+        ]
+        if not all(math.isfinite(float(x)) for x in numbers):
+            problems.append("non-finite score or delta")
+        if problems:
+            raise InvalidScorecardError("Inconsistent comparison report: " + "; ".join(problems) + ".")
+
+
+def _is_accelerator_device(device: Optional[str]) -> bool:
+    """True only for an explicit CUDA device label such as 'cuda' or 'cuda:0 NVIDIA GeForce RTX 3050'."""
+    return isinstance(device, str) and device.strip().lower().startswith("cuda")

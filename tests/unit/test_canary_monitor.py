@@ -91,6 +91,7 @@ async def test_canary_evaluate_and_rollback_flow(tmp_path: Path):
     registry._manifest.versions["v2"] = v2
     registry._manifest.active_champion_version = "v2"
     registry._save_manifest(registry._manifest)
+    registry._update_pointer_file("v2")
 
     # Canary monitor on degraded v2
     monitor = CanaryProbeMonitor(

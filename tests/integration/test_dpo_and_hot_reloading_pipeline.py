@@ -62,6 +62,7 @@ async def test_full_dpo_and_hot_reloading_closed_loop_pipeline(tmp_path: Path):
     registry._manifest.versions["v1"] = v1
     registry._manifest.active_champion_version = "v1"
     registry._save_manifest(registry._manifest)
+    registry._update_pointer_file(registry._manifest.active_champion_version)
 
     # Register candidate as v2
     v2 = ChampionVersion(
@@ -77,6 +78,7 @@ async def test_full_dpo_and_hot_reloading_closed_loop_pipeline(tmp_path: Path):
     registry._manifest.versions["v2"] = v2
     registry._manifest.active_champion_version = "v2"
     registry._save_manifest(registry._manifest)
+    registry._update_pointer_file(registry._manifest.active_champion_version)
 
     # Hot-reload into Orchestrator
     mock_http = AsyncMock(spec=httpx.AsyncClient)

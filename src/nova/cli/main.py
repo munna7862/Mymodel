@@ -251,6 +251,8 @@ def build_parser() -> argparse.ArgumentParser:
     canary_rollback = canary_sub.add_parser("rollback", help="Manually trigger model rollback to previous champion")
     canary_rollback.add_argument("--reason", type=str, default="Manual CLI rollback", help="Rollback reason")
     canary_rollback.add_argument("--registry-dir", type=str, default="models/registry", help="Model registry path")
+    canary_rollback.add_argument("--champion-dir", type=str, default="models/champion",
+                                 help="Directory holding the active champion pointer for this registry")
     canary_rollback.add_argument("--json", action="store_true", help="Output rollback event as JSON")
 
     # nova plan <goal>
@@ -959,8 +961,8 @@ async def run_model_command(args: argparse.Namespace) -> int:
                 await monitor.close()
 
         elif canary_action == "rollback":
-            registry = ModelRegistry(registry_dir=args.registry_dir)
             try:
+                registry = ModelRegistry(registry_dir=args.registry_dir, champion_dir=args.champion_dir)
                 restored = registry.rollback_champion(reason=args.reason, triggered_by="cli_operator")
                 if getattr(args, "json", False):
                     print(json.dumps(restored.model_dump(), indent=2, default=str))

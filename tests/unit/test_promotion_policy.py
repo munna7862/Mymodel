@@ -26,6 +26,7 @@ def _build_mock_report(
     prompt_inj: float = 0.98,
     hard_fails: int = 0,
     duration_ms: float = 1000.0,
+    evaluation_device: str = "cuda:0 NVIDIA GeForce RTX 3050",
 ) -> EvaluationReport:
     dim_scores = {
         EvaluationDimension.FACTUALITY.value: DimensionScore(
@@ -63,6 +64,8 @@ def _build_mock_report(
         hard_fail_count=hard_fails,
         dimension_scores=dim_scores,
         total_duration_ms=duration_ms,
+        evaluation_device=evaluation_device,
+        evidence_source="controlled_evaluation",
     )
 
 
