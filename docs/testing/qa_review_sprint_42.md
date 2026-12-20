@@ -19,6 +19,12 @@ Found while testing: `nova model canary rollback` built the registry with the de
 
 Four tests wrote the manifest directly without the pointer; they now write the pointer too, because a missing pointer is treated as corruption. The promotion and integration helpers now label reports with a CUDA device and include all three critical dimensions, because missing evidence no longer passes. The integration promotion uses a real adapter file with its SHA-256 and a named approver.
 
+## Kira's plan review (issue #46)
+
+1. `approved_by` and the CUDA label are audit metadata, not proof. They are documented as such; the actual control is that nothing in `src/nova` calls `promote_candidate`, so only an explicit operator call can promote. The decision is now bound to the evaluated artifact (`model_artifact_sha256` on both reports) and the evaluation run (comparison and report IDs stored on the version).
+2. Directory adapters are hashed as a whole (each file's relative path and SHA-256), so `adapter_config.json` is covered. Config changes after evaluation or before rollback are refused.
+3. All checks run under the mutation lock. Pointer switches are journaled, and fault injection at every write shows the previous champion stays the one active model. Writing these tests found a real bug in the first journal version (the revert read a cleared journal); it is fixed and covered.
+
 ## Limits
 
 The accelerator check trusts the device label written into the report. Sprint 41's independent evaluator should record it from the runtime rather than from configuration. The lock is a plain lock file: a crash can leave it behind, and the error names the file to remove after checking no NOVA process is running.

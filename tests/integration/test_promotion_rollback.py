@@ -104,14 +104,15 @@ async def test_end_to_end_promotion_and_rollback(tmp_path: Path):
     adapter_dir = tmp_path / "models" / "candidates" / "cand_v2" / "adapter"
     adapter_dir.mkdir(parents=True)
     (adapter_dir / "adapter_model.safetensors").write_bytes(b"cand_v2 weights")
-    import hashlib
+    from nova.training.model_registry import artifact_sha256
+    cmp.candidate_report.model_artifact_sha256 = artifact_sha256(adapter_dir)
     v2 = await registry.promote_candidate(
         candidate_id="nova_cand_v2",
         base_model_name_or_path="Qwen/Qwen2.5-0.5B-Instruct",
         comparison=cmp,
         promotion_decision=decision,
         adapter_path=str(adapter_dir),
-        adapter_hash=hashlib.sha256(b"cand_v2 weights").hexdigest(),
+        adapter_hash=artifact_sha256(adapter_dir),
         dataset_hash="dataset_hash_v2",
         approved_by="qa_operator",
     )

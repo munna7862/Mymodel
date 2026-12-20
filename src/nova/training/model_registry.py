@@ -170,6 +170,10 @@ class ModelRegistryManifest(BaseModel):
     manifest_version: str = "1.0.0"
     active_champion_version: Optional[str] = None
     canary_version: Optional[str] = None
+    pending_activation: Optional[Dict[str, Optional[str]]] = Field(
+        default=None,
+        description="Set while the pointer is being switched; a leftover value means the switch was interrupted.",
+    )
     versions: Dict[str, ChampionVersion] = Field(default_factory=dict)
     rollback_history: List[RollbackEvent] = Field(default_factory=list)
     last_updated_utc: str = Field(
@@ -187,6 +191,28 @@ class ActiveChampionPointer(BaseModel):
     )
 
 
+def artifact_sha256(adapter_path: Union[str, Path]) -> str:
+    """Digest used to bind an adapter artifact to its evaluation and registry record."""
+    path = Path(adapter_path)
+    if path.is_symlink():
+        raise ArtifactIntegrityError(f"Adapter artifact '{path}' is a symlink.")
+    if path.is_file():
+        with open(path, "rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+    if not path.is_dir():
+        raise ArtifactIntegrityError(f"Adapter artifact not found: '{path}'.")
+    entries = []
+    for item in sorted(path.rglob("*"), key=lambda p: p.relative_to(path).as_posix()):
+        if item.is_symlink():
+            raise ArtifactIntegrityError(f"Adapter artifact contains a symlink: '{item}'.")
+        if item.is_file():
+            with open(item, "rb") as stream:
+                entries.append(f"{item.relative_to(path).as_posix()}\0{hashlib.file_digest(stream, 'sha256').hexdigest()}")
+    if not entries:
+        raise ArtifactIntegrityError(f"Adapter artifact directory '{path}' is empty.")
+    return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
+
+
 # ============================================================================
 # Versioned Model Registry Engine
 # ============================================================================
@@ -199,7 +225,10 @@ class ModelRegistry:
         registry_dir: Union[str, Path] = "models/registry",
         champion_dir: Union[str, Path] = "models/champion",
         policy: Optional[PromotionPolicy] = None,
+        repair: bool = False,
     ) -> None:
+        """Open a registry. Inconsistent state fails closed unless ``repair=True``, which only allows
+        ``repair_pointer()`` to run; every mutation still re-verifies under the lock."""
         self.registry_dir = Path(registry_dir).resolve()
         self.champion_dir = Path(champion_dir).resolve()
         self.manifest_file = self.registry_dir / "registry_manifest.json"
@@ -211,7 +240,8 @@ class ModelRegistry:
         self.champion_dir.mkdir(parents=True, exist_ok=True)
 
         self._manifest = self._load_manifest()
-        self._verify_pointer(self._manifest)
+        if not repair:
+            self._verify_pointer(self._manifest)
 
     # ------------------------------------------------------------------------
     # Locking, Consistency & Artifact Integrity
@@ -252,6 +282,11 @@ class ModelRegistry:
 
     def _verify_pointer(self, manifest: ModelRegistryManifest) -> None:
         """Fail closed when the pointer file and the manifest disagree."""
+        if manifest.pending_activation is not None:
+            raise RegistryCorruptionError(
+                f"An activation {manifest.pending_activation} was interrupted. Run repair_pointer() to restore "
+                "the previous active champion."
+            )
         pointer = self._read_pointer()
         active = manifest.active_champion_version
         if active is None:
@@ -279,6 +314,8 @@ class ModelRegistry:
             os.close(fd)
             manifest = self._load_manifest()
             self._manifest = manifest
+            if manifest.pending_activation is not None:
+                self._revert_activation(manifest, "interrupted activation reverted by repair_pointer()")
             active = manifest.active_champion_version
             if active is None:
                 self.pointer_file.unlink(missing_ok=True)
@@ -290,14 +327,77 @@ class ModelRegistry:
         finally:
             self.lock_file.unlink(missing_ok=True)
 
+    def _commit_activation(
+        self,
+        manifest: ModelRegistryManifest,
+        from_version: Optional[str],
+        to_version: str,
+        finalize: Callable[[ModelRegistryManifest], None],
+        kind: str,
+    ) -> None:
+        """Switch the pointer with a recoverable journal: intent, pointer, then final manifest.
+
+        If any write fails, the previous champion stays (or is restored as) the one active model.
+        """
+        manifest.pending_activation = {
+            "kind": kind, "from": from_version, "to": to_version,
+            "to_status": manifest.versions[to_version].status.value,
+        }
+        journal = dict(manifest.pending_activation)
+        self._save_manifest(manifest)
+        try:
+            self._update_pointer_file(to_version)
+            finalize(manifest)
+            manifest.pending_activation = None
+            self._save_manifest(manifest)
+        except Exception:
+            manifest.pending_activation = journal
+            try:
+                self._revert_activation(manifest, "activation failed while writing; previous champion kept")
+            except Exception:
+                pass  # The journal on disk still records the intent; repair_pointer() completes the revert.
+            raise
+
+    def _revert_activation(self, manifest: ModelRegistryManifest, reason: str) -> None:
+        pending = manifest.pending_activation or {}
+        from_version, to_version = pending.get("from"), pending.get("to")
+        if from_version is not None and from_version in manifest.versions:
+            manifest.active_champion_version = from_version
+            manifest.versions[from_version].status = ChampionStatus.ACTIVE
+        target = manifest.versions.get(to_version) if to_version else None
+        if target is not None and to_version != from_version:
+            if pending.get("kind") == "promotion":
+                target.status = ChampionStatus.ARCHIVED
+                target.metadata["interrupted_activation"] = reason
+            else:
+                target.status = ChampionStatus(pending.get("to_status") or ChampionStatus.PREVIOUS.value)
+        # An in-memory success record from the interrupted switch did not take effect.
+        for event in manifest.rollback_history:
+            if (event.success and event.from_version == from_version and event.to_version == to_version
+                    and event.metadata.get("activation_pending")):
+                event.success = False
+                event.metadata["reverted"] = reason
+        manifest.rollback_history.append(RollbackEvent(
+            from_version=str(to_version), to_version=str(from_version), reason=reason,
+            triggered_by="registry_recovery", success=False, metadata={"pending": pending},
+        ))
+        manifest.pending_activation = None
+        manifest.canary_version = None
+        if from_version is not None and from_version in manifest.versions:
+            self._update_pointer_file(from_version)
+        else:
+            self.pointer_file.unlink(missing_ok=True)
+        self._save_manifest(manifest)
+
     @staticmethod
     def _artifact_digest(adapter_path: str) -> str:
-        path = Path(adapter_path)
-        target = path / "adapter_model.safetensors" if path.is_dir() else path
-        if not target.is_file():
-            raise ArtifactIntegrityError(f"Adapter artifact not found: '{target}'.")
-        with open(target, "rb") as stream:
-            return hashlib.file_digest(stream, "sha256").hexdigest()
+        """SHA-256 of an adapter file, or of every file in an adapter directory.
+
+        A directory digest covers each regular file's relative path and SHA-256, so a changed
+        ``adapter_config.json`` (or any other file the loader may read) changes the digest.
+        Symlinks are refused because they can point outside the verified directory.
+        """
+        return artifact_sha256(adapter_path)
 
     def _verify_artifact(self, adapter_path: Optional[str], adapter_hash: Optional[str]) -> None:
         """Adapters must exist and match their recorded SHA-256. Base-only versions have no adapter_path."""
@@ -540,6 +640,20 @@ class ModelRegistry:
                 f"Promotion decision is not bound to this candidate and the current champion: {'; '.join(binding)}."
             )
 
+        if adapter_path is not None:
+            evaluated = comparison.candidate_report.model_artifact_sha256
+            if not evaluated or not adapter_hash or evaluated.lower() != adapter_hash.lower():
+                binding.append("candidate report was not produced from this adapter (model_artifact_sha256 differs)")
+        active_hash = manifest.versions[prev_version].adapter_hash
+        if manifest.versions[prev_version].adapter_path is not None:
+            champ_eval = comparison.champion_report.model_artifact_sha256
+            if not champ_eval or not active_hash or champ_eval.lower() != active_hash.lower():
+                binding.append("champion report was not produced from the active champion's adapter")
+        if binding:
+            raise PromotionControlError(
+                f"Promotion decision is not bound to this candidate and the current champion: {'; '.join(binding)}."
+            )
+
         recomputed = PromotionEngine(self.policy).evaluate(comparison)
         if not recomputed.is_promoted:
             raise PromotionControlError(
@@ -565,11 +679,7 @@ class ModelRegistry:
                     f"Canary promotion health check failed for candidate '{candidate_id}': {probe.error_message}"
                 )
 
-        # 2. Update statuses of previous champion
-        if prev_version and prev_version in manifest.versions:
-            manifest.versions[prev_version].status = ChampionStatus.PREVIOUS
-
-        # 3. Create new ChampionVersion entry
+        # 2. Create the new ChampionVersion entry (CANARY until the pointer switch commits)
         cand_rep = comparison.candidate_report
         dim_scores = {k: v.score for k, v in cand_rep.dimension_scores.items()}
 
@@ -581,22 +691,29 @@ class ModelRegistry:
             adapter_path=adapter_path,
             dataset_hash=dataset_hash,
             benchmark_hash=comparison.benchmark_hash,
-            status=ChampionStatus.ACTIVE,
+            status=ChampionStatus.CANARY,
             overall_score=cand_rep.overall_score,
             dimension_scores=dim_scores,
             promotion_decision=recomputed,
             approved_by=approved_by,
             previous_champion_version=prev_version,
-            metadata=metadata or {},
+            metadata={**(metadata or {}), "evaluation_binding": {
+                "comparison_id": comparison.comparison_id,
+                "candidate_report_id": cand_rep.report_id,
+                "champion_report_id": comparison.champion_report.report_id,
+            }},
         )
 
         manifest.versions[new_version_str] = new_champion
-        manifest.active_champion_version = new_version_str
         manifest.canary_version = None
 
-        self._save_manifest(manifest)
-        self._update_pointer_file(new_version_str)
-        return new_champion
+        def finalize(m: ModelRegistryManifest) -> None:
+            m.versions[prev_version].status = ChampionStatus.PREVIOUS
+            m.versions[new_version_str].status = ChampionStatus.ACTIVE
+            m.active_champion_version = new_version_str
+
+        self._commit_activation(manifest, prev_version, new_version_str, finalize, "promotion")
+        return manifest.versions[new_version_str]
 
     # ------------------------------------------------------------------------
     # Rollback Engine
@@ -664,26 +781,20 @@ class ModelRegistry:
             self._save_manifest(manifest)
             raise refusal
 
-        # Update version statuses
-        current_champ.status = ChampionStatus.ROLLED_BACK
-        restored_champ = manifest.versions[target_version]
-        restored_champ.status = ChampionStatus.ACTIVE
+        def finalize(m: ModelRegistryManifest) -> None:
+            m.versions[current_active].status = ChampionStatus.ROLLED_BACK
+            m.versions[target_version].status = ChampionStatus.ACTIVE
+            m.rollback_history.append(RollbackEvent(
+                from_version=current_active, to_version=target_version, reason=reason,
+                triggered_by=triggered_by, success=True, metadata={"activation_pending": True},
+            ))
+            m.active_champion_version = target_version
+            m.canary_version = None
 
-        # Record rollback event
-        rb_event = RollbackEvent(
-            from_version=current_active,
-            to_version=target_version,
-            reason=reason,
-            triggered_by=triggered_by,
-            success=True,
-        )
-        manifest.rollback_history.append(rb_event)
-        manifest.active_champion_version = target_version
-        manifest.canary_version = None
-
+        self._commit_activation(manifest, current_active, target_version, finalize, "rollback")
+        manifest.rollback_history[-1].metadata.pop("activation_pending", None)
         self._save_manifest(manifest)
-        self._update_pointer_file(target_version)
-        return restored_champ
+        return manifest.versions[target_version]
 
     def rollback_champion(
         self,

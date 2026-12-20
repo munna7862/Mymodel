@@ -22,6 +22,7 @@ from nova.training.model_registry import (
     PromotionControlError,
     RegistryCorruptionError,
     RegistryLockedError,
+    artifact_sha256,
 )
 from nova.training.promotion import (
     InvalidScorecardError,
@@ -139,7 +140,8 @@ def adapter(tmp_path: Path, name: str, payload: bytes) -> tuple:
     folder = tmp_path / "adapters" / name
     folder.mkdir(parents=True)
     (folder / "adapter_model.safetensors").write_bytes(payload)
-    return str(folder), hashlib.sha256(payload).hexdigest()
+    (folder / "adapter_config.json").write_text('{"r": 8}', encoding="utf-8")
+    return str(folder), artifact_sha256(folder)
 
 
 def registry(tmp_path: Path) -> ModelRegistry:
@@ -148,9 +150,14 @@ def registry(tmp_path: Path) -> ModelRegistry:
     return reg
 
 
-async def promote(reg: ModelRegistry, tmp_path: Path, cmp=None, decision=None, **kwargs):
+async def promote(reg: ModelRegistry, tmp_path: Path, cmp=None, decision=None, evaluated=True, **kwargs):
     cmp = cmp or good()
     path, digest = adapter(tmp_path, cmp.candidate_model + str(len(reg.list_versions())), b"weights-" + cmp.candidate_model.encode())
+    if evaluated:
+        # Bind the reports to the artifacts they evaluated, as Sprint 41's evaluator will.
+        cmp.candidate_report.model_artifact_sha256 = digest
+        active = reg.get_active_champion()
+        cmp.champion_report.model_artifact_sha256 = active.adapter_hash
     args = dict(candidate_id=cmp.candidate_model, base_model_name_or_path="base", comparison=cmp,
                 promotion_decision=decision or PromotionEngine().evaluate(cmp), adapter_path=path,
                 adapter_hash=digest, approved_by="munna")
@@ -240,23 +247,168 @@ async def test_missing_adapter_is_refused(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("digest", [None, "", "0" * 64])
-async def test_adapter_hash_must_match(tmp_path, digest):
+async def test_adapter_hash_must_match_the_evaluated_artifact(tmp_path, digest):
     reg = registry(tmp_path)
-    with pytest.raises(ArtifactIntegrityError):
+    with pytest.raises(PromotionControlError, match="model_artifact_sha256"):
         await promote(reg, tmp_path, adapter_hash=digest)
 
 
 @pytest.mark.asyncio
-async def test_rollback_refuses_tampered_target_and_records_failure(tmp_path):
+async def test_recorded_hash_must_match_files_on_disk(tmp_path):
+    reg = registry(tmp_path)
+    cmp = good()
+    cmp.candidate_report.model_artifact_sha256 = "0" * 64
+    with pytest.raises(ArtifactIntegrityError, match="does not match"):
+        await promote(reg, tmp_path, cmp=cmp, evaluated=False, adapter_hash="0" * 64)
+    assert reg.get_active_champion().version == "v1"
+
+
+@pytest.mark.asyncio
+async def test_config_changed_after_evaluation_is_refused(tmp_path):
+    reg = registry(tmp_path)
+    cmp = good()
+    path, digest = adapter(tmp_path, "evaluated", b"weights")
+    cmp.candidate_report.model_artifact_sha256 = digest
+    (Path(path) / "adapter_config.json").write_text('{"r": 64}', encoding="utf-8")
+    with pytest.raises(ArtifactIntegrityError, match="does not match"):
+        await promote(reg, tmp_path, cmp=cmp, evaluated=False, adapter_path=path, adapter_hash=digest)
+    assert reg.get_active_champion().version == "v1"
+
+
+@pytest.mark.asyncio
+async def test_report_must_come_from_the_promoted_artifact(tmp_path):
+    reg = registry(tmp_path)
+    cmp = good()
+    other_path, other_digest = adapter(tmp_path, "other", b"other weights")
+    cmp.candidate_report.model_artifact_sha256 = other_digest
+    with pytest.raises(PromotionControlError, match="not produced from this adapter"):
+        await promote(reg, tmp_path, cmp=cmp, evaluated=False)
+
+
+@pytest.mark.asyncio
+async def test_champion_report_must_come_from_the_active_adapter(tmp_path):
+    reg = registry(tmp_path)
+    await promote(reg, tmp_path)
+    cmp = compare(report("cand", 0.80), report("cand3", 0.90))
+    path, digest = adapter(tmp_path, "cand3x", b"w3")
+    cmp.candidate_report.model_artifact_sha256 = digest
+    cmp.champion_report.model_artifact_sha256 = "f" * 64
+    with pytest.raises(PromotionControlError, match="active champion's adapter"):
+        await promote(reg, tmp_path, cmp=cmp, evaluated=False, adapter_path=path, adapter_hash=digest)
+
+
+@pytest.mark.asyncio
+async def test_symlink_in_adapter_is_refused(tmp_path):
+    path, _ = adapter(tmp_path, "linked", b"w")
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"x")
+    try:
+        (Path(path) / "extra.bin").symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+    with pytest.raises(ArtifactIntegrityError, match="symlink"):
+        artifact_sha256(path)
+
+
+def test_no_runtime_path_calls_promotion():
+    """Only an explicit caller with an approver can promote; scheduler and learning code never do."""
+    root = Path(__file__).resolve().parents[2] / "src" / "nova"
+    callers = [p.relative_to(root).as_posix() for p in root.rglob("*.py")
+               if "promote_candidate(" in p.read_text(encoding="utf-8")]
+    assert callers == ["training/model_registry.py"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tampered", ["adapter_model.safetensors", "adapter_config.json"])
+async def test_rollback_refuses_tampered_target_and_records_failure(tmp_path, tampered):
     reg = registry(tmp_path)
     v2 = await promote(reg, tmp_path)
     await promote(reg, tmp_path, cmp=compare(report("cand", 0.80), report("cand3", 0.90)))
-    (Path(v2.adapter_path) / "adapter_model.safetensors").write_bytes(b"tampered")
+    (Path(v2.adapter_path) / tampered).write_bytes(b"tampered")
     with pytest.raises(ArtifactIntegrityError, match="does not match"):
         reg.rollback(reason="canary regression")
-    assert reg.get_active_champion().version == "v3"
-    last = reg.get_rollback_history()[-1]
+    reopened = ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
+    assert reopened.get_active_champion().version == "v3"
+    last = reopened.get_rollback_history()[-1]
     assert last.success is False and last.to_version == "v2"
+
+
+# ---------------------------------------------------------------- interrupted writes
+
+class Boom(RuntimeError):
+    pass
+
+
+def _fail_on(monkeypatch, reg: ModelRegistry, method: str, call: int):
+    original = getattr(reg, method)
+    calls = {"n": 0}
+
+    def wrapper(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == call:
+            raise Boom(f"injected failure in {method} call {call}")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(reg, method, wrapper)
+
+
+def _reopen(tmp_path: Path) -> ModelRegistry:
+    return ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
+
+
+def _pointer(tmp_path: Path) -> str:
+    return json.loads((tmp_path / "champion" / "active_champion.json").read_text(encoding="utf-8"))["active_version"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method,call", [("_save_manifest", 1), ("_save_manifest", 2),
+                                         ("_update_pointer_file", 1), ("_save_manifest", 3)])
+async def test_interrupted_promotion_keeps_previous_champion(tmp_path, monkeypatch, method, call):
+    """Writes: canary mark (save 1), journal (save 2), pointer, final manifest (save 3).
+    Any failure leaves v1 the one active model."""
+    reg = registry(tmp_path)
+    _fail_on(monkeypatch, reg, method, call)
+    with pytest.raises(Boom):
+        await promote(reg, tmp_path)
+    reopened = _reopen(tmp_path)
+    assert reopened.get_active_champion().version == "v1"
+    assert _pointer(tmp_path) == "v1"
+    assert all(v.status != ChampionStatus.ACTIVE for v in reopened.list_versions() if v.version != "v1")
+
+
+@pytest.mark.asyncio
+async def test_crash_after_pointer_write_fails_closed_then_repairs_to_previous(tmp_path, monkeypatch):
+    """Simulate a process kill: the pointer already names v2, the manifest still holds the journal."""
+    reg = registry(tmp_path)
+    _fail_on(monkeypatch, reg, "_save_manifest", 3)
+    monkeypatch.setattr(reg, "_revert_activation", lambda *a, **k: (_ for _ in ()).throw(Boom("killed")))
+    with pytest.raises(Boom):
+        await promote(reg, tmp_path)
+    assert _pointer(tmp_path) == "v2"
+    with pytest.raises(RegistryCorruptionError, match="interrupted"):
+        _reopen(tmp_path)
+    # Construction refuses while the journal is pending; repair mode only allows repair_pointer().
+    repairer = ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion", repair=True)
+    repairer.repair_pointer()
+    reopened = _reopen(tmp_path)
+    assert reopened.get_active_champion().version == "v1" and _pointer(tmp_path) == "v1"
+    assert reopened.get_version("v2").status == ChampionStatus.ARCHIVED
+    assert reopened.get_rollback_history()[-1].triggered_by == "registry_recovery"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method,call", [("_update_pointer_file", 1), ("_save_manifest", 2)])
+async def test_interrupted_rollback_keeps_current_champion(tmp_path, monkeypatch, method, call):
+    reg = registry(tmp_path)
+    await promote(reg, tmp_path)
+    _fail_on(monkeypatch, reg, method, call)
+    with pytest.raises(Boom):
+        reg.rollback(reason="canary regression")
+    reopened = _reopen(tmp_path)
+    assert reopened.get_active_champion().version == "v2" and _pointer(tmp_path) == "v2"
+    assert reopened.get_version("v1").status == ChampionStatus.PREVIOUS
+    assert not any(e.success for e in reopened.get_rollback_history())
+    assert reopened.rollback(reason="retry").version == "v1"
 
 
 # ---------------------------------------------------------------- 42.5 rollback controls

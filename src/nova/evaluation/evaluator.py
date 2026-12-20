@@ -78,6 +78,10 @@ class EvaluationReport(BaseModel):
     dimension_scores: Dict[str, DimensionScore] = Field(default_factory=dict)
     total_duration_ms: float = 0.0
     peak_vram_mb: float = 0.0
+    model_artifact_sha256: Optional[str] = Field(
+        default=None,
+        description="Digest of the exact adapter artifact evaluated (see nova.training.model_registry.artifact_sha256).",
+    )
     evaluation_device: Optional[str] = Field(
         default=None,
         description="Device the model was evaluated on, e.g. 'cuda:0 NVIDIA GeForce RTX 3050' or 'cpu'.",
