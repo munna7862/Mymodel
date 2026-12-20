@@ -226,6 +226,10 @@ def build_parser() -> argparse.ArgumentParser:
     from nova.cli.learning_cmd import add_learning_parser
     add_learning_parser(subparsers)
 
+    # nova doctor (Sprint 44 stale locks and pointer repair)
+    from nova.cli.doctor_cmd import add_doctor_parser
+    add_doctor_parser(subparsers)
+
     # nova model (hot-reload / canary)
     model_p = subparsers.add_parser("model", help="Live model runtime hot-reloading and canary telemetry")
     model_sub = model_p.add_subparsers(dest="model_action", help="Model runtime action")
@@ -1018,6 +1022,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif args.command == "learning":
         from nova.cli.learning_cmd import run_learning_command
         return run_learning_command(args)
+    elif args.command == "doctor":
+        from nova.cli.doctor_cmd import run_doctor_command
+        return run_doctor_command(args)
     elif args.command == "plan":
         from nova.cli.plan_cmd import run_plan_command
         provider = resolve_model_provider(args)

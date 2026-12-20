@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from nova.locking import create_lock
 from nova.training.candidate_collector import CandidateSample, EligibleSource
 
 MAX_GRANT = datetime.timedelta(days=7)
@@ -120,8 +121,7 @@ class ConsentStore:
         deadline = time.monotonic() + self.lock_timeout_s
         while True:
             try:
-                fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.close(fd)
+                create_lock(self.lock_path, "learning consent change or final check")
                 break
             except (FileExistsError, PermissionError):  # Windows: a lock being deleted raises EACCES
                 if time.monotonic() >= deadline:
@@ -220,12 +220,7 @@ class CycleLedger:
 
     @staticmethod
     def _acquire(path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        try:
-            os.write(fd, str(os.getpid()).encode("ascii"))
-        finally:
-            os.close(fd)
+        create_lock(path, "learning ledger" if path.suffix == ".lock" else "learning cycle running")
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
@@ -250,7 +245,7 @@ class CycleLedger:
         except (FileExistsError, PermissionError):  # Windows: a lock being deleted raises EACCES
             raise LearningBusyError(
                 f"Another learning cycle is running ('{self.running_path}'). If no NOVA process is "
-                "running, it was left by a crash; remove it after checking."
+                "running, run `nova doctor locks --fix` to clear it."
             )
 
     def end_cycle(self) -> None:
