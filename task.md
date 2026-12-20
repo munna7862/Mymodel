@@ -236,9 +236,9 @@ Independent technical and security reviews approved b782c56. All 798 non-hardwar
 ## Sprint 34 | Autonomous knowledge maintenance
 
 - [x] Confirm merged PR #41 and define acceptance.
-- [ ] Catalogue and test scheduling and safety boundaries.
-- [ ] Implement priority planning, governed refresh and durable reporting.
-- [ ] Connect CLI and dashboard.
+- [x] Catalogue and test scheduling and safety boundaries.
+- [x] Implement priority planning, governed refresh and durable reporting.
+- [x] Connect CLI and dashboard.
 - [ ] Review, verify and submit the PR.
 
 ## Sprint Review Comments & Refinement Loop
