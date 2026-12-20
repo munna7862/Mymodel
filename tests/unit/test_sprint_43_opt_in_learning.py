@@ -360,6 +360,25 @@ def _rows(n=3):
              "lineage_hash": s.provenance.lineage_hash} for s in samples(n)]
 
 
+def test_resume_refuses_changed_content_under_the_same_lineage_id(env):
+    grant(env)
+    sched, registry, _ = env["make"]()
+    paused = _pause(env, sched)
+    rows = _rows()
+    rows[0] = {**rows[0], "completion": rows[0]["completion"] + " Edited after the pause."}
+    result = sched.resume_training(candidate_id=paused.candidate_id, dataset_samples=rows)
+    assert result.dropped_samples == {"not an unchanged input of the paused run": 1}
+    assert result.samples_passed_gate == 2
+
+
+def test_training_start_records_digests_not_text(env):
+    grant(env)
+    sched, _, _ = env["make"]()
+    sched.run_cycle(candidate_samples_override=samples())
+    start = next(e for e in env["ledger"].entries() if e["type"] == "training_start")
+    assert len(start["row_digests"]) == 3 and "Explain concept" not in json.dumps(start)
+
+
 def test_resume_under_a_new_grant_is_refused(env):
     env["store"].grant("Munna", 1, list(EligibleSource), allow_synthetic=True, max_cycles_per_day=5)
     sched, registry, _ = env["make"]()
@@ -389,7 +408,7 @@ def test_resume_only_uses_the_paused_runs_inputs(env):
                        "source_type": extra.source_type.value, "lineage_hash": extra.provenance.lineage_hash}]
     result = sched.resume_training(candidate_id=paused.candidate_id, dataset_samples=rows)
     assert result.state == TrainingSchedulerState.COMPLETED
-    assert result.dropped_samples == {"not an input of the paused run": 1}
+    assert result.dropped_samples == {"not an unchanged input of the paused run": 1}
     assert "hash_0042" not in result.lineage_hashes
 
 

@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from nova.scheduler.idle_detector import IdleDetector
 from nova.scheduler.learning_gate import (
+    row_digest,
     ConsentStore,
     CycleCapReached,
     CycleLedger,
@@ -450,7 +451,7 @@ class TrainingScheduler:
         candidate_id = self.generate_candidate_id()
         self._active_candidate_id = candidate_id
         result.candidate_id = candidate_id
-        gate.ledger.record_training_start(consent, result.attempt_id, candidate_id, result.lineage_hashes)
+        gate.ledger.record_training_start(consent, result.attempt_id, candidate_id, validated_samples)
 
         # Verify candidate directory does not overlap champion
         candidate_target_dir = Path(self.config.candidates_dir) / candidate_id
@@ -595,8 +596,8 @@ class TrainingScheduler:
     ) -> TrainingCycleResult:
         gate = self.learning_gate
         origin = gate.ledger.training_provenance(candidate_id)
-        if origin is None or (origin.get("consent_id"), origin.get("consent_version")) != (
-                consent.consent_id, consent.version):
+        if origin is None or not origin.get("row_digests") or (
+                origin.get("consent_id"), origin.get("consent_version")) != (consent.consent_id, consent.version):
             result.state = TrainingSchedulerState.ABORTED
             result.reasons.append(
                 "PROVENANCE: this checkpoint was not produced under the current consent (or has no record); "
@@ -604,13 +605,13 @@ class TrainingScheduler:
             )
             result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
             return result
-        original_inputs = set(origin.get("lineage_hashes") or [])
+        original_rows = set(origin["row_digests"])
         allowed = {s.value for s in consent.allowed_sources}
         kept: List[Dict[str, Any]] = []
         dropped: Counter = Counter()
         for sample in dataset_samples:
-            if str(sample.get("lineage_hash")) not in original_inputs:
-                dropped["not an input of the paused run"] += 1
+            if row_digest(sample) not in original_rows:
+                dropped["not an unchanged input of the paused run"] += 1
             elif sample.get("source_type") not in allowed:
                 dropped["source is not in the consent"] += 1
             elif guard.problem_text(f"{sample.get('prompt', '')}\n{sample.get('completion', '')}"):

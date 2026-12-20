@@ -18,6 +18,8 @@
 2. **No gap between the final check and registration.** Grants, revocations and the scheduler's final consent check plus `register_candidate` share a short consent lock, so a revocation lands before both or after both (tested by revoking from another thread during registration). Consent writes use unique staging files; twelve concurrent grants and revocations leave one valid file and no staging or lock files.
 3. **Cleanup:** the running marker is cleared in a nested `finally`, even if writing the outcome fails.
 
+Kira's re-review of `0f52cb6`: the lineage id alone didn't prove a resumed row was the same row. `training_start` now also records a SHA-256 per validated row over exactly what the model sees plus source and lineage (`prompt`, `completion`, `source_type`, `lineage_hash`; digests only, no text). A resume recomputes the digest for each incoming row and drops any that changed, even with the same lineage id (regression test); a record without row digests is refused. Resume rows must be the validated rows as trained, so text the quality gate scrubbed must be passed in its scrubbed form.
+
 Revocation stops training at the next step boundary, not instantly; a step that is running finishes first.
 
 ## Behaviour changes for existing callers

@@ -12,6 +12,7 @@ Nothing here changes the champion, publishes anything or widens what data the lo
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -291,13 +292,14 @@ class CycleLedger:
             return attempt_id
 
     def record_training_start(self, consent: LearningConsent, attempt_id: str, candidate_id: str,
-                              lineage_hashes: List[str]) -> None:
-        """Bind a candidate's checkpoints to the consent and inputs that produced them."""
+                              rows: List[Dict[str, Any]]) -> None:
+        """Bind a candidate's checkpoints to the consent and the exact rows that produced them (digests only)."""
         with self._locked():
             self._append({"type": "training_start", "at_utc": _utc_now().isoformat(),
                           "attempt_id": attempt_id, "candidate_id": candidate_id,
                           "consent_id": consent.consent_id, "consent_version": consent.version,
-                          "lineage_hashes": sorted(lineage_hashes)})
+                          "lineage_hashes": sorted(str(r.get("lineage_hash")) for r in rows),
+                          "row_digests": sorted(row_digest(r) for r in rows)})
 
     def training_provenance(self, candidate_id: str) -> Optional[Dict[str, Any]]:
         starts = [e for e in self.entries() if e.get("type") == "training_start"
@@ -307,6 +309,12 @@ class CycleLedger:
     def record_outcome(self, **fields: Any) -> None:
         with self._locked():
             self._append({"type": "outcome", "at_utc": _utc_now().isoformat(), **fields})
+
+
+def row_digest(row: Dict[str, Any]) -> str:
+    """Digest of exactly what a training row feeds the model, plus its source and lineage."""
+    fields = {k: row.get(k) for k in ("prompt", "completion", "source_type", "lineage_hash")}
+    return hashlib.sha256(json.dumps(fields, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 class HeldOutGuard:
