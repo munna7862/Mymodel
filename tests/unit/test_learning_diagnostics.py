@@ -46,3 +46,38 @@ def test_order_score_and_selection():
     for bad in ("", correct[:-1], biased + "A", "X" * len(rows)):
         with pytest.raises(ValueError):
             score(rows, bad)
+
+
+def test_recorded_learning_results():
+    import json
+    from pathlib import Path
+
+    from experiments.adapter.diagnostics import labels
+    from experiments.adapter.pilot import compare
+
+    reports = Path(__file__).resolve().parents[2] / "reports"
+    result = json.loads((reports / "sprint_37_learning.json").read_text(encoding="utf-8"))
+    previous = json.loads((reports / "sprint_36_adapter.json").read_text(encoding="utf-8"))
+    assert result["replay"]["base"]["predictions"] == previous["before"]
+    assert result["replay"]["adapter"]["predictions"] == previous["after"]
+    assert len(set(result["tokens"])) == 3
+    train, validation, test = partitions()
+    tiny = result["memorization"]
+    assert tiny["metrics"] == score(train[:18], tiny["predictions"])
+    assert tiny["metrics"]["accuracy"] >= .95
+    trials = result["trials"]
+    assert [t["depth"] for t in trials] == [12, 30]
+    for trial in trials:
+        assert trial["metrics"] == score(validation, trial["predictions"])
+        assert trial["steps"] == len(train) // 6
+        assert trial["max_grad_norm"] > 0 and trial["min_update_norm"] > 0
+    selected = select(validation, [t["predictions"] for t in trials])
+    assert result["selected"] == trials[selected]["name"]
+    assert result["reload_matches"] and result["labels"] == labels(test)
+    before, after = (result[key]["predictions"] for key in ("baseline", "candidate"))
+    assert result["paired"] == compare(labels(test), before, after)
+    assert result["baseline"]["metrics"] == score(test, before)
+    assert result["candidate"]["metrics"] == score(test, after)
+    assert score(test, after)["accuracy"] > max(1/3, score(test, before)["accuracy"])
+    assert result["max_temp_c"] < 78
+    assert result["min_free_vram_mib"] >= 1536 and result["min_free_ram_mib"] >= 4096
