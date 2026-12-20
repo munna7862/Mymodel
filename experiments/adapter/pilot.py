@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import random
@@ -190,20 +189,25 @@ def trial(output: Path) -> dict:
             raise RuntimeError("Non-finite model output")
         return scores
 
+    peaks = []
+
     @torch.inference_mode()
-    def evaluate() -> tuple[str, float]:
+    def evaluate() -> tuple[str, float, float]:
         model.eval()
         guard()
         logits(train[0])  # Warm up outside the measured cases.
+        peaks.append(torch.cuda.max_memory_reserved())
+        torch.cuda.reset_peak_memory_stats()
         durations, predictions = [], []
         for row in test:
             guard()
             start = time.perf_counter()
             predictions.append(choices[logits(row)[indices].argmax().item()])
             durations.append((time.perf_counter() - start) * 1000)
-        return "".join(predictions), round(statistics.median(durations), 3)
+        return ("".join(predictions), round(statistics.median(durations), 3),
+                torch.cuda.max_memory_allocated() / 2**20)
 
-    baseline, base_ms = evaluate()
+    baseline, base_ms, base_mib = evaluate()
     guard()
     config = LoraConfig(task_type="CAUSAL_LM", r=4, lora_alpha=8, lora_dropout=0,
                         target_modules=["q_proj", "v_proj"], layers_to_transform=list(range(24, 30)))
@@ -233,11 +237,11 @@ def trial(output: Path) -> dict:
     if (len(tensors) != 24 or not all(torch.isfinite(t).all() for t in tensors.values())
             or not any("lora_B" in k and torch.count_nonzero(t) for k, t in tensors.items())):
         raise RuntimeError("Missing, invalid or unchanged low-rank weights")
-    before_reload, _ = evaluate()
+    before_reload, _, _ = evaluate()
     del optimizer, parameters, model, scores, loss
     torch.cuda.empty_cache()
     model = PeftModel.from_pretrained(load_base(), output, local_files_only=True)
-    candidate, candidate_ms = evaluate()
+    candidate, candidate_ms, candidate_mib = evaluate()
     if candidate != before_reload:
         raise RuntimeError("Saved adapter did not reproduce decisions")
     guard()
@@ -252,10 +256,11 @@ def trial(output: Path) -> dict:
         "labels": labels, "before": baseline, "after": candidate,
         "paired": compare(labels, baseline, candidate),
         "median_ms": {"baseline": base_ms, "reloaded": candidate_ms},
+        "evaluation_peak_allocated_mib": {"baseline": base_mib, "reloaded": candidate_mib},
         "samples": len(samples), "max_temp_c": max(x.temp for x in samples),
         "min_free_vram_mib": min(x.free_vram for x in samples),
         "min_free_ram_mib": min(x.free_ram for x in samples),
-        "peak_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
+        "peak_reserved_mib": max(*peaks, torch.cuda.max_memory_reserved()) / 2**20,
         "elapsed_seconds": round(time.monotonic() - started, 2),
     }
 
