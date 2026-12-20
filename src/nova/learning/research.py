@@ -226,7 +226,7 @@ def _positive_forms(text: str) -> set[str]:
     return {text[:auxiliary.start()] + form + text[auxiliary.end():] for form in forms}
 
 
-def _conflicts(left: str, right: str) -> bool:
+def claims_conflict(left: str, right: str) -> bool:
     left, right = left.casefold(), right.casefold()
     if left == right:
         return False
@@ -265,7 +265,7 @@ def _check(statement: str, sources: tuple[Source, ...], sentences: list[list[str
         for quote in quotes:
             if text == _key(quote):
                 support.append(Match(index=source.index, quote=quote))
-            elif _conflicts(text, _key(quote)):
+            elif claims_conflict(text, _key(quote)):
                 conflicts.append(Match(index=source.index, quote=quote))
     matched = {m.index for m in support}
     cited = [s for s in sources if s.index in ids and s.index in matched]

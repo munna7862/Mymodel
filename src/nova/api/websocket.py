@@ -9,6 +9,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from nova.agent.orchestrator import NovaAgent
 from nova.agent.schemas import ChatMessage
+from nova.api.recall import local_chat
 
 logger = logging.getLogger(__name__)
 
@@ -43,13 +44,20 @@ async def websocket_chat_endpoint(websocket: WebSocket) -> None:
         history: Optional[List[ChatMessage]],
         temperature: Optional[float],
         max_tokens: Optional[int],
+        use_memory: bool,
+        request_id: str | None,
     ) -> None:
         """Background generator task streaming tokens over websocket."""
+        correlation = {"request_id": request_id} if request_id else {}
         try:
             start_t = time.perf_counter()
             token_count = 0
 
+            research = await agent.research_context(
+                message, history, enabled=use_memory and local_chat(websocket),
+            )
             async for token_delta in agent.stream(
+                research=research,
                 message=message,
                 history=history,
                 temperature=temperature,
@@ -58,16 +66,19 @@ async def websocket_chat_endpoint(websocket: WebSocket) -> None:
                 token_count += 1
                 await websocket.send_json({
                     "type": "token",
+                    **correlation,
                     "delta": token_delta,
                 })
 
             elapsed_ms = (time.perf_counter() - start_t) * 1000.0
             await websocket.send_json({
                 "type": "done",
+                **correlation,
                 "metadata": {
                     "total_tokens": token_count,
                     "elapsed_ms": round(elapsed_ms, 2),
                     "model": agent.provider.model_name,
+                    "recall": research.model_dump(mode="json"),
                 },
             })
         except asyncio.CancelledError:
@@ -79,6 +90,7 @@ async def websocket_chat_endpoint(websocket: WebSocket) -> None:
                 await websocket.send_json({
                     "type": "error",
                     "code": "GENERATION_FAILED",
+                    **correlation,
                     "message": str(err),
                 })
             except Exception:
@@ -144,6 +156,19 @@ async def websocket_chat_endpoint(websocket: WebSocket) -> None:
                     })
                     continue
 
+                request_id = data.get("request_id")
+                if request_id is not None and (not isinstance(request_id, str) or len(request_id) > 64):
+                    await websocket.send_json({"type": "error", "code": "INVALID_MESSAGE",
+                                               "message": "Invalid request identifier."})
+                    continue
+                use_memory = data.get("use_memory", True)
+                if not isinstance(use_memory, bool) or len(message) > 32768:
+                    await websocket.send_json({
+                        "type": "error", "code": "INVALID_MESSAGE",
+                        "message": "Use a boolean use_memory option and a message of at most 32768 characters.",
+                    })
+                    continue
+
                 raw_history = data.get("history")
                 parsed_history: Optional[List[ChatMessage]] = None
                 if raw_history and isinstance(raw_history, list):
@@ -167,6 +192,8 @@ async def websocket_chat_endpoint(websocket: WebSocket) -> None:
                         history=parsed_history,
                         temperature=temperature,
                         max_tokens=max_tokens,
+                        use_memory=use_memory,
+                        request_id=request_id,
                     )
                 )
 

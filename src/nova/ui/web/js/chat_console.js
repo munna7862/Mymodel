@@ -20,6 +20,9 @@ export class AgentChatConsole {
     this.isStreaming = false;
     this.streamWatchdog = null;
     this.lastSentMessage = "";
+    this.useMemory = true;
+    this.requestSequence = 0;
+    this.httpController = null;
     this.conversationHistory = []; // Multi-turn history buffer: [{role: "user"|"assistant", content: "..."}]
 
     this._bindEvents();
@@ -46,6 +49,7 @@ export class AgentChatConsole {
 
     if (this.btnClear) {
       this.btnClear.addEventListener("click", () => {
+        this.abortGeneration();
         this.conversationHistory = [];
         if (this.historyEl) {
           this.historyEl.innerHTML = `
@@ -57,8 +61,16 @@ export class AgentChatConsole {
       });
     }
 
+    // A browser can open the socket before it can receive application frames.
+    this.chatReady = false;
+    const ready = () => { this.chatReady = true; };
+    this.wsClient.on("connected", ready);
+    this.wsClient.on("pong", ready);
+    this.wsClient.on("close", () => { this.chatReady = false; });
+
     // Handle WebSocket token events
     this.wsClient.on("token", (data) => {
+      if (!this._currentFrame(data)) return;
       this._clearStreamWatchdog();
       if (this.currentResponseEl && data.delta !== undefined && data.delta !== null) {
         this.currentResponseEl.textContent += data.delta;
@@ -67,6 +79,7 @@ export class AgentChatConsole {
     });
 
     this.wsClient.on("done", (data) => {
+      if (!this._currentFrame(data)) return;
       this._clearStreamWatchdog();
       const responseEl = this.currentResponseEl;
       if (responseEl) {
@@ -82,44 +95,39 @@ export class AgentChatConsole {
           meta.style.fontFamily = "var(--font-mono)";
           meta.textContent = `${data.metadata.total_tokens || 0} tokens · ${data.metadata.elapsed_ms || 0}ms · ${data.metadata.model || "dolphin3.0"}`;
           responseEl.parentElement.appendChild(meta);
+          this._showRecall(responseEl.parentElement, data.metadata.recall);
         }
       }
       this._finishStreaming();
     });
 
-    this.wsClient.on("aborted", () => {
+    const disconnected = async (event) => {
+      if (!this._currentFrame(event)) return;
       this._clearStreamWatchdog();
-      if (this.currentResponseEl) {
-        this.currentResponseEl.textContent += " [Generation Aborted]";
-        const fullText = this.currentResponseEl.textContent || "";
-        this.conversationHistory.push({ role: "assistant", content: fullText });
-      }
-      this._finishStreaming();
-    });
-
-    this.wsClient.on("error", async (err) => {
-      this._clearStreamWatchdog();
-      const targetEl = this.currentResponseEl;
-      const targetBubble = this.currentBubbleEl;
-      const lastText = this.lastSentMessage;
-
-      if (this.isStreaming && targetEl && !targetEl.textContent && lastText) {
-        console.warn("[Chat] WebSocket error; triggering HTTP POST fallback...");
-        await this._fallbackHttpChat(lastText, targetEl, targetBubble);
+      const target = this.currentResponseEl;
+      if (target && !target.textContent) {
+        await this._fallbackHttpChat(this.lastSentMessage, target, this.currentBubbleEl);
       } else {
         this._finishStreaming();
       }
-    });
+    };
+    this.wsClient.on("error", disconnected);
+    this.wsClient.on("close", disconnected);
+  }
+
+  _currentFrame(data) {
+    return this.isStreaming && !this.httpController &&
+      (!data?.request_id || data.request_id === String(this.requestSequence));
   }
 
   async sendMessage() {
-    if (!this.inputBox) return;
+    if (!this.inputBox || this.isStreaming) return;
     const text = this.inputBox.value.trim();
     if (!text) return;
 
-    // Reset stream state if previous was stuck
-    this.isStreaming = false;
+    this.useMemory = document.getElementById("chat-use-memory")?.checked === true;
     this.lastSentMessage = text;
+    this.requestSequence += 1;
 
     // Capture history before appending current user message
     const historyPayload = this.conversationHistory.slice(-12);
@@ -138,16 +146,18 @@ export class AgentChatConsole {
 
     if (this.btnAbort) this.btnAbort.style.display = "inline-flex";
 
-    // Set watchdog timer for 12 seconds
+    // Allow one HTTP fallback if the socket produces no tokens.
     this._setStreamWatchdog(text, responseEl, assistantBubble);
 
     // Attempt WebSocket send with conversation history
     let sent = false;
-    if (this.wsClient.socket && this.wsClient.socket.readyState === WebSocket.OPEN) {
+    if (this.chatReady && this.wsClient.socket?.readyState === WebSocket.OPEN) {
       try {
         sent = this.wsClient.send({
           action: "chat",
+          request_id: String(this.requestSequence),
           message: text,
+          use_memory: this.useMemory,
           history: historyPayload,
         });
       } catch (e) {
@@ -156,7 +166,7 @@ export class AgentChatConsole {
     }
 
     if (!sent) {
-      console.log("[Chat] WebSocket not open; executing direct HTTP POST.");
+      console.log("[Chat] WebSocket not ready; executing direct HTTP POST.");
       this._clearStreamWatchdog();
       await this._fallbackHttpChat(text, responseEl, assistantBubble, historyPayload);
     }
@@ -182,18 +192,24 @@ export class AgentChatConsole {
   async _fallbackHttpChat(text, targetEl = null, parentEl = null, historyPayload = null) {
     const el = targetEl || this.currentResponseEl;
     const parent = parentEl || (el ? el.parentElement : null);
-    const history = historyPayload || this.conversationHistory.slice(0, -1);
+    if (!this.isStreaming || this.httpController || el !== this.currentResponseEl) return;
+    const controller = new AbortController();
+    this.httpController = controller;
+    if (this.chatReady) this.wsClient.send({ action: "abort" });
+    const history = (historyPayload || this.conversationHistory.slice(0, -1)).slice(-12);
     try {
       const res = await fetch("/api/v1/chat", {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, history: history, stream: false }),
+        body: JSON.stringify({ message: text, history, stream: false, use_memory: this.useMemory }),
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.detail || errData.message || `HTTP ${res.status}`);
       }
       const data = await res.json();
+      if (controller.signal.aborted || controller !== this.httpController) return;
       if (el) {
         el.textContent = data.response || "No response received.";
         this.conversationHistory.push({ role: "assistant", content: data.response || "" });
@@ -207,24 +223,28 @@ export class AgentChatConsole {
         meta.textContent = `${data.usage.completion_tokens || 0} tokens · ${data.timing?.total_duration_ms || 0}ms · ${data.model || "dolphin3.0"}`;
         parent.appendChild(meta);
       }
+      this._showRecall(parent, data.recall);
     } catch (e) {
+      if (controller.signal.aborted || controller !== this.httpController) return;
       if (el) {
         el.textContent = `Error: ${e.message}`;
       }
       this.showToast(`Chat error: ${e.message}`, "error");
     } finally {
-      this._finishStreaming();
+      if (controller === this.httpController) this._finishStreaming();
     }
   }
 
   abortGeneration() {
     if (!this.isStreaming) return;
-    this._clearStreamWatchdog();
+    if (this.currentResponseEl) this.currentResponseEl.textContent += " [Generation aborted]";
+    this.httpController?.abort();
     this.wsClient.send({ action: "abort" });
     this._finishStreaming();
   }
 
   _finishStreaming() {
+    this.httpController = null;
     this._clearStreamWatchdog();
     this.isStreaming = false;
     if (this.btnAbort) this.btnAbort.style.display = "none";
@@ -232,11 +252,46 @@ export class AgentChatConsole {
     this.currentBubbleEl = null;
   }
 
+  _showRecall(parent, report) {
+    if (!parent || !report || ["disabled", "empty"].includes(report.status)) return;
+    const box = document.createElement("div");
+    box.className = "chat-recall";
+    const line = (container, tag, label) => {
+      const node = document.createElement(tag);
+      node.textContent = label;
+      container.appendChild(node);
+      return node;
+    };
+    if (report.items.length) {
+      const details = document.createElement("details");
+      line(details, "summary", `Research supplied to the model (${report.items.length})`);
+      report.items.forEach((item, i) => {
+        line(details, "p", `[M${i + 1}] ${item.claim}`);
+        for (const source of item.sources) {
+          line(details, "small", `Ingested ${source.fetched_at.slice(0, 10)} · ${source.url}`);
+        }
+      });
+      box.appendChild(details);
+    }
+    if (report.refresh_reasons.length) {
+      const reasons = report.refresh_reasons.join(", ");
+      line(box, "p", `Refresh needed (${reasons}). Run a new research mission.`).className = "refresh";
+    }
+    if (report.status === "unavailable") line(box, "p", "Research memory unavailable.");
+    parent.appendChild(box);
+    if (this.historyEl) this.historyEl.scrollTop = this.historyEl.scrollHeight;
+  }
+
   _appendMessage(role, text) {
     if (!this.historyEl) return null;
     const msg = document.createElement("div");
     msg.className = `chat-msg ${role}`;
-    msg.innerHTML = `<strong>${role === "user" ? "You" : "Nova"}:</strong> <span class="msg-content">${text}</span>`;
+    const author = document.createElement("strong");
+    author.textContent = role === "user" ? "You: " : "Nova: ";
+    const content = document.createElement("span");
+    content.className = "msg-content";
+    content.textContent = text;
+    msg.append(author, content);
     this.historyEl.appendChild(msg);
     this.historyEl.scrollTop = this.historyEl.scrollHeight;
     return msg;

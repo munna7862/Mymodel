@@ -178,3 +178,22 @@ The independent reviewer approved the technical and security changes at dbc7086.
 ### Sprint 30 review outcome
 
 The independent reviewer approved the final implementation through 169a113. The full non-hardware suite passed 734 tests. See [QA and benchmark results](docs/testing/qa_review_sprint_30.md) for provider availability, fixture coverage and browser checks. [PR #38](https://github.com/munna7862/Mymodel/pull/38) awaits human merge.
+
+## Sprint 31 | Long-term memory and conversational recall
+
+- [x] Define the plan and acceptance criteria.
+- [x] Catalogue recall cases and establish failing tests.
+- [x] Add shared verified memory selection and freshness checks.
+- [x] Integrate chat surfaces, source details and opt-out.
+- [x] Review, test, verify the dashboard and open [PR #39](https://github.com/munna7862/Mymodel/pull/39).
+
+## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Ignore common question words and require meaningful topic overlap. Prevent unrelated topic changes from inheriting the previous question. Preserve time sensitivity across genuine follow-ups and degrade gracefully on malformed dates.
+- [Security Officer] -> [Senior SDE]: Reject control characters in source paths before rendering. Cancel HTTP fallback when aborting chat, prevent late responses and clear state after disconnects.
+- [Security Officer] -> [Senior SDE]: Reject C1 and directional controls in the claim as well as the source path. Exercise both prompt generation and display.
+- [Product Owner] -> [Senior SDE]: A browser socket can open without delivering any frames. Use HTTP immediately until the server confirms readiness. Recheck reconnection and streaming with and without a confirmation.
+
+### Sprint 31 review outcome
+
+The independent technical and security reviewer approved the implementation through f03dc8e. The Node chat regression and 764 Python tests passed with eight hardware exclusions. The [acceptance report](docs/testing/qa_review_sprint_31.md) covers the browser HTTP fallback and the separate live WebSocket check. [PR #39](https://github.com/munna7862/Mymodel/pull/39) awaits human merge.

@@ -12,6 +12,7 @@ import sqlite3
 from urllib.parse import urlparse
 
 from nova.memory.backup import MemoryBackupManager
+from nova.memory.recall import RecallReport
 from nova.model.mock import MockProvider
 from nova.model.ollama import OllamaProvider
 from nova.model.provider import ModelProvider
@@ -100,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # nova chat
     chat_p = subparsers.add_parser("chat", help="Start interactive terminal session")
+    chat_p.add_argument("--no-recall", action="store_true", help="Skip verified research lookup")
     chat_p.add_argument("--prompt", type=str, help="Single query prompt without starting loop")
     chat_p.add_argument("--provider", choices=["auto", "ollama", "mock"], default="auto", help="Model provider")
     chat_p.add_argument("--model", type=str, default=None, help="Model name")
@@ -345,25 +347,31 @@ async def run_chat_command(args: argparse.Namespace) -> int:
     """Execute chat subcommand."""
     provider = resolve_model_provider(args)
     orchestrator = NovaOrchestrator(provider=provider)
-    await orchestrator.initialize()
+    async def answer(question: str) -> None:
+        result = await orchestrator.process_query(question, use_memory=not getattr(args, "no_recall", False))
+        print(f"\nNova: {result['response']}\n")
+        details = RecallReport.model_validate(result["recall"]).display()
+        if details:
+            print(f"Research memory\n{details}\n")
 
-    if getattr(args, "prompt", None):
-        res = await orchestrator.process_query(args.prompt)
-        print(f"\nNova: {res['response']}\n")
-    else:
-        print(f"\n=== Project NOVA 2.0 Interactive Session (Model: {provider.model_name}) ===")
-        print("Type 'exit' or 'quit' to end the session.\n")
-        while True:
-            try:
-                user_input = input("You > ").strip()
-                if not user_input or user_input.lower() in ("exit", "quit"):
+    try:
+        await orchestrator.initialize()
+        if getattr(args, "prompt", None):
+            await answer(args.prompt)
+        else:
+            print(f"\n=== Project NOVA 2.0 Interactive Session (Model: {provider.model_name}) ===")
+            print("Type 'exit' or 'quit' to end the session.\n")
+            while True:
+                try:
+                    user_input = input("You > ").strip()
+                    if not user_input or user_input.lower() in ("exit", "quit"):
+                        break
+                    await answer(user_input)
+                except (KeyboardInterrupt, EOFError):
                     break
-                res = await orchestrator.process_query(user_input)
-                print(f"\nNova > {res['response']}\n")
-            except (KeyboardInterrupt, EOFError):
-                break
-
-    await orchestrator.shutdown()
+    finally:
+        await orchestrator.shutdown()
+        await provider.close()
     return 0
 
 

@@ -46,6 +46,24 @@ uv run nova serve                # API only; Swagger at /docs, WebSockets at /ap
 
 Most commands take `--provider ollama|mock|auto`. Use `--provider mock` to run without Ollama. Both `serve` and `dashboard` accept `--model` and `--ollama-url`. Check `GET /api/v1/status` for the active provider and model. Select `--provider ollama` to require a reachable daemon. NOVA passes the exact model tag to Ollama. Choose an installed tag instead of relying on a similarly named model.
 
+## Verified research in chat
+
+After a research mission saves a verified finding, ask about the topic in a new session. For example, if you researched Saturn, try the same question with and without recall.
+
+```sh
+uv run nova chat --provider ollama --prompt "What are Saturn's rings made of?"
+uv run nova chat --provider ollama --no-recall --prompt "What are Saturn's rings made of?"
+```
+
+In **Agent Chat**, clear **Use verified research** to skip lookup for subsequent turns. The CLI and dashboard display the claims supplied to the model separately from its answer. Each label such as `[M1]` identifies a claim, source URLs without queries or fragments, and the dates NOVA fetched them. The model can still make mistakes or omit a citation.
+
+- Recall uses local SQLite records with verified evidence. It works with a loopback Ollama server or the mock provider. The API restricts recall to local clients and checks the origin for browser requests. Keep the server on loopback.
+- Recall checks source integrity and withholds expired, changed, unsafe or conflicting evidence. The age limit is 365 days, or 30 days for questions with words such as *latest* or *current*. Age starts at fetch time. To refresh a finding, run a new research mission. Chat never searches the web to update a claim.
+- Lookup uses up to eight keywords, simple English plural matching and the last user question for short follow-ups. It can miss paraphrases. More than 128 candidate matches trigger a review message. At most four claims fit within 2,000 characters of added prompt context.
+- The CLI no longer loads arbitrary recent database entries into each prompt. Recent conversation history still provides context. Disabling recall skips verified research lookup without deleting history or changing chat storage.
+
+For JSON and SSE at `POST /api/v1/chat` and chat frames at `/api/v1/ws/chat`, send `"use_memory": false` to opt out. Inspect `recall` in the JSON response or final SSE completion object, or `metadata.recall` in the WebSocket `done` frame. A report contains `items`, `refresh_reasons` and a status of `matched`, `review`, `empty`, `disabled` or `unavailable`. A `review` report can still include independent claims that passed all checks.
+
 ## Mission behavior and recovery
 
 - `nova mission` and the dashboard retrieve up to three matching excerpts from the 500 most recent completed chunks in `data/memory/nova_memory.db`. Use `nova web ingest` to populate the index. The claim review lists unsupported statements separately from the verified answer. Without matches, no conclusion is verified.
@@ -86,7 +104,7 @@ Only verified conclusions enter semantic memory with evidence and mission proven
 | Command | Purpose |
 | --- | --- |
 | `nova status` | System status and telemetry |
-| `nova chat` | Interactive terminal session |
+| `nova chat` | Interactive terminal session with optional `--no-recall` |
 | `nova mission "<topic>"` | Local-first research with per-claim verification. Add `--online` to allow web lookup |
 | `nova serve` / `nova dashboard` (`nova ui`) | API server / web dashboard |
 | `nova backup create\|list\|restore` | SQLite memory backups |
