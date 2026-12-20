@@ -1,0 +1,23 @@
+# Sprint 43 | Opt-in learning loop review
+
+**The learning loop now runs only while someone has said yes, for at most 7 days, within a daily cap, and it stops the moment that yes is withdrawn.** It still never promotes, and it now keeps named held-out benchmark entities out of training.
+
+[Plan](../../planning/sprints/sprint_43_plan.md) · [Tests](test_cases_catalog_sprint_43.md) · [Coordination](https://github.com/munna7862/Mymodel/issues/46)
+
+## Kira's plan review
+
+- **Cap before training, under a persistent lock:** the claim is written to the ledger under a lock before the trainer is built; restart and concurrency tests cover it, and a running-cycle marker keeps a second scheduler out.
+- **Bound to consent id and version:** every boundary compares id and version, so a new grant counts as a change, not a continuation. Re-read after training and before registration.
+- **Offline and bounded:** the gate reads only the consent file, the ledger and the exported benchmark. Ledger and candidate growth are bounded by the daily cap. Held-out rows are read only to build the name guard; they never reach the trainer.
+- **Exact-match leak guard is not semantic:** stated in the module and here.
+- **Status read-only, no promote, publish or broader access:** tested.
+
+## Behaviour changes for existing callers
+
+- Default scheduler config has no held-out benchmark, so learning is off until an operator exports the Sprint 38 benchmark, sets `heldout_dataset_dir` and gives consent. That is deliberate.
+- `resume_training` now drops dataset rows without a consented `source_type`.
+- `samples_curated` counts samples after the consent and held-out filters; dropped ones are in `dropped_samples`.
+
+## Limits
+
+A crashed process can leave `ledger.jsonl.running` or `ledger.jsonl.lock` behind; the error names the file to remove after checking no NOVA process is running. Consent is a local file, so anyone who can write it can grant consent; this protects against accidental and unattended learning, not a hostile local user.
