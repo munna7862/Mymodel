@@ -58,7 +58,7 @@ uv run nova chat --provider ollama --no-recall --prompt "What are Saturn's rings
 In **Agent Chat**, clear **Use verified research** to skip lookup for subsequent turns. The CLI and dashboard display the claims supplied to the model separately from its answer. Each label such as `[M1]` identifies a claim, source URLs without queries or fragments, and the dates NOVA fetched them. The model can still make mistakes or omit a citation.
 
 - Recall uses local SQLite records with verified evidence. It works with a loopback Ollama server or the mock provider. The API restricts recall to local clients and checks the origin for browser requests. Keep the server on loopback.
-- Recall checks source integrity and withholds expired, changed, unsafe or conflicting evidence. The age limit is 365 days, or 30 days for questions with words such as *latest* or *current*. Age starts at fetch time. To refresh a finding, run a new research mission. Chat never searches the web to update a claim.
+- Recall checks source integrity and withholds expired, changed, unsafe or conflicting evidence. The age limit is 365 days, or 30 days for questions with words such as *latest* or *current*. Age starts at fetch time. To refresh a finding, run a mission with `--refresh`. Chat never searches the web to update a claim.
 - Lookup uses up to eight topic terms and can use the last user question for short follow-ups. More than 128 candidate matches trigger a review message. At most four claims fit within 2,000 characters of added prompt context.
 - The CLI no longer loads arbitrary recent database entries into each prompt. Recent conversation history still provides context. Disabling recall skips verified research lookup without deleting history or changing chat storage.
 
@@ -81,6 +81,30 @@ All retained topic terms must match. NOVA ranks more literal matches first and u
 - Use `nova backup create` with an existing SQLite database. Each successful run creates a distinct, integrity-checked snapshot. Stop all database users before restoring a backup. Restore refuses pending SQLite journal files. Reopen and close SQLite cleanly to handle recovery or checkpointing. Keep an independent backup and never manually discard journals.
 - Run `nova plan --workspace-dir <directory>` with an existing directory. The file tools, shell working directory, audit log and rollback snapshot all use that directory. Workspace snapshots require a readable baseline and reject redirected paths. Avoid concurrent edits while a rollback-enabled plan is running.
 
+### Refresh a verified finding
+
+In chat, **Prepare refresh mission** copies the question into the mission form when evidence needs review. Check the goal, especially for short follow-ups, and launch the mission yourself. The web checkbox starts unchecked. You can also select **Refresh previously verified research** in the mission form.
+
+```sh
+uv run nova mission "Atlas stations" --provider ollama --refresh
+uv run nova memory history --limit 10
+```
+
+The example assumes a prior verified finding and newer documents in the local index. To investigate online, add `--online`. This sends goal-derived searches to the selected provider, skips cached answers and seeks counterevidence within the existing limits. Check the goal for private details first. Chat never starts a search on its own.
+
+Local API clients can send `{"goal":"Atlas stations","refresh":true}` to `POST /api/v1/missions`. Set `online` separately for authorized web access. Inspect `changes` on the completed mission. Refresh requires a local provider and local client. Browser requests must come from the same origin. Refresh events stay out of the shared live feed.
+
+| Outcome | What happens |
+| --- | --- |
+| Reconfirmed | The same claim has newer evidence. A linked version replaces the prior one. |
+| Corrected | A directly conflicting claim has newer support. All opposing sources must have expired, or each prior opposing URL must have revised content. |
+| Disputed | Independent sources still disagree. NOVA withholds both versions until a later verified refresh resolves the conflict. |
+| Skipped | The claim could not be safely linked or updated. Check the evidence, age, local document hashes and verification report. |
+
+Only fully verified refresh reports with no recorded conflicts can update memory. New evidence must be at most 30 days old and strictly newer than every matched source. Expiration of prior evidence uses 365 days. These ages refer to fetch dates. A changed local index entry can block an update even after a web search. Review and ingest the current documents before retrying.
+
+Refresh uses conservative English rules for negation, selected single-valued relationships and simple counts such as *Atlas has 12 stations*. Reworded findings or historical measurements may not qualify. Use ordinary missions for new topics. A refresh checks at most 16 findings against 10,000 stored research records with at most 128 related records. It skips ambiguous or oversized batches. Local history shows each saved decision, reason, mission, source and prior version. Skipped attempts do not create revisions.
+
 ### Opt-in live research
 
 The default mission checks local documents only. For a single web-enabled mission with a running Ollama model, use one of these commands.
@@ -97,7 +121,7 @@ For the dashboard or API, start `serve`, `dashboard` or `ui` with `--enable-web-
 
 **Privacy.** The selected service receives search terms derived from the goal, including any private details you type there. Keep sensitive data out of online goals. NOVA never appends model output, local documents or working notes to outgoing queries. Read the `web` field of the mission detail endpoint for queries, visited URLs and verification checks. These also appear in the dashboard and saved report.
 
-NOVA uses local evidence first, then searches for missing or disputed support. It can split compound goals into two queries and issue one follow-up. A mission attempts at most three queries and six pages, with up to two redirects per page. Each page must use public HTTPS. Robots checks and address validation apply at each hop. Responses are capped at 512 KiB each and compressed responses are rejected. The web phase has a shared 45-second budget, with 240 seconds of model generation time across an online mission. Sources are processed sequentially. Only sanitized excerpts enter the prompt. Online pages stay out of the shared document index. Verified conclusions retain supporting quotes and URLs.
+Outside explicit online refresh, NOVA uses local evidence first, then searches for missing or disputed support. It can split compound goals into two queries and issue one follow-up. A mission attempts at most three queries and six pages, with up to two redirects per page. Each page must use public HTTPS. Robots checks and address validation apply at each hop. Responses are capped at 512 KiB each and compressed responses are rejected. The web phase has a shared 45-second budget, with 240 seconds of model generation time across an online mission. Sources are processed sequentially. Only sanitized excerpts enter the prompt. Online pages stay out of the shared document index. Verified conclusions retain supporting quotes and URLs.
 
 ### How to read mission evidence
 
