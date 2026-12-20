@@ -464,3 +464,29 @@ async def test_semantic_cli(capsys):
         assert await run_chat_command(args) == 0
     out = capsys.readouterr().out
     assert "Concept match" in out and CORPUS[0] in out and "https://alpha.org/facts" in out
+
+
+@pytest.mark.asyncio
+async def test_semantic_subjects_and_phrase_labels():
+    await save(*(item(claim, mission=str(i)) for i, claim in enumerate(CORPUS)))
+    for question in ("What fuel do aircraft use?", "What fuel do rockets use?",
+                     "Do gas heaters generate electricity?", "Which moons orbit Mars?"):
+        assert not (await recall(question)).items, question
+    assert (await recall("What type of fuel do cars use?")).items[0].claim == CORPUS[0]
+    for phrase, expected in [("solar panels", "concept"), ("photovoltaic panels", "literal")]:
+        result = await recall(f"How do {phrase} generate electricity?")
+        assert result.items[0].match_type == expected
+
+
+@pytest.mark.asyncio
+async def test_acronym_contradictions_in_both_directions():
+    await save(item(CORPUS[4]), item("The VLT does not observe stars", mission="b"))
+    for question in ["VLT stars", "Very Large Telescope stars"]:
+        result = await recall(question)
+        assert not result.items and "conflict" in result.refresh_reasons
+
+
+@pytest.mark.asyncio
+async def test_short_alias_respects_word_boundaries():
+    await save(item(CORPUS[7]), *(item(f"Rain forests have region {i}", mission=str(i)) for i in range(130)))
+    assert (await recall("Artificial intelligence training data")).items[0].claim == CORPUS[7]

@@ -206,3 +206,6 @@ The independent technical and security reviewer approved the implementation thro
 - [ ] Review, benchmark, verify chat surfaces and open the PR.
 
 ## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Require subject coverage when fuel or electricity predicates match unrelated topics. Ignore filler in questions. Count literal coverage per phrase and avoid short aliases inside longer words before the SQL candidate limit.
+- [Security Officer] -> [Senior SDE]: Check acronym conflicts in both directions when another query term anchors the expanded name.

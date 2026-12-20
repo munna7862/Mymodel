@@ -59,6 +59,14 @@ _CATEGORIES = {
 }
 
 
+def shared_phrases(text: str, other: str) -> set[str]:
+    """A shared word inside two different phrases is not a literal phrase match."""
+    def forms(value: str) -> set[str]:
+        return {_SEPARATORS.sub("_", match[0]) for match in _PHRASES.finditer(value.casefold())}
+
+    return {_ALIASES[form] for form in forms(text) & forms(other)}
+
+
 def normalize(text: str) -> str:
     """Keep word order, negation and quantities intact for contradiction checks."""
     return _PHRASES.sub(lambda m: _ALIASES[_SEPARATORS.sub("_", m[0])], text.casefold())
@@ -67,25 +75,24 @@ def normalize(text: str) -> str:
 @dataclass(frozen=True)
 class Query:
     terms: tuple[str, ...]
-    prior: frozenset[str]
     initials: tuple[str, ...]
+    names: tuple[tuple[str, str], ...]
 
     def overlap(self, features: set[str]) -> set[str]:
         return {term for term in self.terms
                 if term in features or features.intersection(_CATEGORIES.get(term, ()))}
 
-    def probes(self) -> list[str]:
-        """Parameterized SQL LIKE probes. Only word tokens enter the patterns."""
-        probes = dict.fromkeys(self.terms)
+    def pattern(self) -> str:
+        """SQLAlchemy binds this pattern to SQLite REGEXP before the row limit."""
+        targets = set(self.terms)
         for term in self.terms:
-            probes.update(dict.fromkeys(_CATEGORIES.get(term, ())))
-        targets = set(probes)
-        for alias, canonical in _ALIASES.items():
-            if canonical in targets:
-                probes[max(alias.split("_"), key=len)] = None
-        for acronym in self.initials:
-            probes["% ".join(acronym)] = None
-        return sorted(probes)
+            targets.update(_CATEGORIES.get(term, ()))
+        probes = {re.escape(word) + "s?" for word in targets}
+        probes.update(re.escape(alias).replace("_", r"[\s-]+")
+                      for alias, canonical in _ALIASES.items() if canonical in targets)
+        probes.update(abbr for abbr, _ in self.names)
+        probes.update(r"\s+".join(c + "[a-z]+" for c in abbr) for abbr in self.initials)
+        return r"(?i)\b(?:" + "|".join(sorted(probes)) + r")\b"
 
     def expand(self, claim: str) -> str:
         """Recognize initialisms in capitalized names with a separate topic anchor."""
@@ -93,10 +100,20 @@ class Query:
             for acronym in self.initials:
                 pattern = r"\b" + r"\s+".join(c.upper() + r"[a-z]+" for c in acronym) + r"\b"
                 claim = re.sub(pattern, acronym, claim)
+            for abbr, name in self.names:
+                claim = re.sub(r"\b" + abbr + r"\b", name, claim)
         return normalize(claim)
 
 
 def query(terms: list[str], prior: list[str], text: str) -> Query:
     words = tuple(dict.fromkeys(prior + terms))[:8]
     capitals = {m[0].lower() for m in re.finditer(r"\b[A-Z]{3,6}\b", text)}
-    return Query(words, frozenset(prior), tuple(t for t in words if t in capitals and t not in _ALIASES))
+    initials = tuple(t for t in words if t in capitals and t not in _ALIASES)
+    names = []
+    for match in re.finditer(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){2,5}\b", text):
+        parts = [p for p in match[0].split() if p.lower() in words]
+        if 3 <= len(parts) < len(words):
+            names.append(("".join(p[0] for p in parts), " ".join(parts)))
+            if len(names) == 4:
+                break
+    return Query(words, initials, tuple(names))

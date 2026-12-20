@@ -13,7 +13,7 @@ from typing import AsyncIterator, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import bindparam, or_, select, text
+from sqlalchemy import bindparam, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -38,6 +38,7 @@ _IGNORE = set("""
     explain fact facts find for from give had has have how if in information is it its known many me
     into know like made more most much my of on or out please remember research say show some
     tell than that to us up what where would details detail related regarding currently updated
+    type types kind kinds example examples usually typically common commonly main basic specific
     the their them then there these they this those was were what when where which who
     why will with would you your our nova latest current today now recent recently
 """.split())
@@ -133,7 +134,7 @@ async def _reader(store: SQLiteMemoryStore | None, path: Path) -> AsyncIterator[
         await engine.dispose()
 
 
-async def _snapshot(session: AsyncSession, terms: list[str]) -> tuple[list[MemoryItem], set[tuple[str, str]]]:
+async def _snapshot(session: AsyncSession, pattern: str) -> tuple[list[MemoryItem], set[tuple[str, str]]]:
     """Read candidate claims and any current ingestion metadata from the same database."""
     tables = set((await session.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))).scalars())
     if "memories" not in tables:
@@ -143,7 +144,7 @@ async def _snapshot(session: AsyncSession, terms: list[str]) -> tuple[list[Memor
         MemoryDBModel.type == MemoryType.SEMANTIC.value,
         MemoryDBModel.source_type == "verified_research",
         MemoryDBModel.is_simulation.is_(False),
-        or_(*(MemoryDBModel.content.ilike(f"%{term}%") for term in terms)),
+        MemoryDBModel.content.regexp_match(pattern),
     ).order_by(MemoryDBModel.created_at.desc(), MemoryDBModel.id).limit(MAX_CANDIDATES + 1)
     rows = (await session.execute(query)).scalars().all()
     if len(rows) > MAX_CANDIDATES:
@@ -223,7 +224,7 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     try:
         async with asyncio.timeout(2):
             async with _reader(store, database) as session:
-                items, indexed = await _snapshot(session, query.probes())
+                items, indexed = await _snapshot(session, query.pattern())
     except OverflowError:
         return RecallReport(status="review", refresh_reasons=["too many matches"])
     except (SQLAlchemyError, RuntimeError, OSError, TimeoutError, ValueError, TypeError):
@@ -235,7 +236,7 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     freshness = timedelta(days=30) if time_sensitive else MAX_AGE
     valid: dict[str, RecalledClaim] = {}
     withheld: dict[str, str] = {}
-    scores: dict[str, int] = {}
+    scores: dict[str, tuple[int, int]] = {}
     normalized: dict[str, str] = {}
     relevant = set()
     for item in items:
@@ -245,12 +246,12 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
         overlap = query.overlap(raw.union(_terms(normalized[key])))
         if not overlap:
             continue
-        direct = literal.intersection(raw)
-        conceptual = len(direct) < len(overlap)
-        scores[key] = 10 * len(overlap) + len(direct)
-        # A related predicate alone must not substitute a different subject.
-        anchored = not conceptual or terms[0] in overlap
-        if anchored and len(overlap) >= min(len(terms), 2) and (not prior or overlap.intersection(query.prior)):
+        direct = overlap & ((literal & raw) | concepts.shared_phrases(context, item.content))
+        conceptual = direct != overlap
+        scores[key] = (-len(overlap), -len(direct))
+        # Require every topic feature. Shared predicates alone cannot identify a subject.
+        # Retain partial hits only to catch contradictory evidence below.
+        if len(overlap) == len(terms):
             relevant.add(key)
         fact, reason = _assess(item, now, freshness, indexed)
         if fact and conceptual:
@@ -272,7 +273,7 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     if conflicting:
         reasons.add("conflict")
     ranked = sorted((key for key in valid if key in relevant and key not in conflicting),
-                    key=lambda k: (-scores[k], -valid[k].oldest.timestamp(), k))
+                    key=lambda k: (scores[k], -valid[k].oldest.timestamp(), k))
     selected = []
     for key in ranked:
         candidate = selected + [valid[key]]
