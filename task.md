@@ -285,3 +285,13 @@ Independent technical and security reviews approved `345b191`. The strict regres
 ### Sprint 36 review outcome
 
 Independent technical and security reviews approved `8c94955`. The [QA report](docs/testing/qa_review_sprint_36.md) documents the real GPU trial, 841 passing tests and the decision against promotion. [PR #44](https://github.com/munna7862/Mymodel/pull/44) awaits human merge.
+
+## Sprint 37 | Learning diagnostics and source-order bias
+
+- [x] Confirm PR #44 and plan the experiment.
+- [ ] Catalogue and test balanced counterfactuals and split isolation.
+- [ ] Measure bias, memorize the small set and compare training configurations.
+- [ ] Verify the reloaded candidate on fresh questions.
+- [ ] Review, verify and submit the PR.
+
+## Sprint Review Comments & Refinement Loop
