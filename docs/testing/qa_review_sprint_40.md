@@ -16,7 +16,7 @@ With an approved, already-provisioned local runtime, add `--run --output NEW_RUN
 
 The run probes a real NF4 forward/backward CUDA operation before loading a model. It uses NF4 double quantization, FP16 compute, gradient checkpointing, batch one, up to 512 input tokens, and AdamW on rank-8 Q/V LoRA weights only. It permits one 12-step run on the training split, then counts correct results on 12 validation rows. It never reads held-out rows or produces a Sprint 41 evaluation record. Load and training have separate cooperative five-minute checks; they cannot interrupt an in-flight kernel or synchronous model load. An overrun cannot publish a successful result.
 
-A successful run saves exactly two adapter loader files under `NEW_RUN_DIR/adapter` and a separate `NEW_RUN_DIR/report.json`, after re-verifying the snapshot. The adapter names the declared model ID and revision, not the machine's snapshot path. Reports record loader-file hashes and smoke results; these results do not establish model quality, laptop fit, or readiness to promote. No registry changes.
+A successful run saves exactly two adapter loader files under `NEW_RUN_DIR/adapter` and a separate `NEW_RUN_DIR/report.json`, after re-verifying the snapshot and confirming the locally reloaded adapter reproduces every validation prediction on the same in-memory base. This checks the loader artifact without loading a second base model. The adapter names the declared model ID and revision, not the machine's snapshot path. Reports record loader-file hashes and smoke results; these results do not establish model quality, laptop fit, or readiness to promote. No registry changes.
 
 ## Verification boundary
 
