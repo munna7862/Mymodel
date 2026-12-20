@@ -201,82 +201,171 @@ def test_snapshot_symlinks_are_refused(tmp_path):
 
 # ----------------------------------------------------------- proposing a profile
 
-def manifest(tmp_path, data=FAKE_FILES, **over):
-    body = {"model_id": FAKE["model_id"], "revision": FAKE["revision"],
-            "files": {n: {"size": len(b), "sha256": hashlib.sha256(b).hexdigest()} for n, b in data.items()}}
+QWEN_CONFIG = dict(model_type="qwen2", architectures=["Qwen2ForCausalLM"], hidden_size=2048,
+                   num_hidden_layers=36, intermediate_size=11008, num_attention_heads=16,
+                   num_key_value_heads=2, vocab_size=151936, tie_word_embeddings=True)
+QWEN_ID, QWEN_REV = "Example/Fake-Qwen2-3B", "c" * 40
+
+
+def qwen_snapshot(tmp_path, extra=None, config=None):
+    folder = tmp_path / "qwen"
+    folder.mkdir()
+    files = {"config.json": json.dumps(config or QWEN_CONFIG).encode(),
+             "tokenizer_config.json": b'{"tokenizer_class": "Qwen2Tokenizer"}',
+             "tokenizer.json": b"{}", "model.safetensors": b"offline fixture, not weights", **(extra or {})}
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
+    return folder, files
+
+
+def seal(tmp_path, blobs, **over):
+    body = {"model_id": QWEN_ID, "revision": QWEN_REV,
+            "files": {n: {"size": len(b), "sha256": hashlib.sha256(b).hexdigest()} for n, b in blobs.items()}}
     body.update(over)
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(body))
     return path
 
 
-def propose(tmp_path, man=None, snap=None, **kwargs):
-    return harness.propose_profile("fake-3b", snap or snapshot(tmp_path), man or manifest(tmp_path),
-                                   kwargs.pop("model_id", FAKE["model_id"]), kwargs.pop("revision", FAKE["revision"]),
-                                   choice_ids=lambda _: list(FAKE["choice_token_ids"]), **kwargs)
+def tokenizer_must_not_run(_):
+    raise AssertionError("tokenizer ran before the snapshot gate refused")
 
 
-def test_proposed_entry_equals_the_profile_it_describes(tmp_path):
-    assert propose(tmp_path) == {"fake-3b": FAKE}
+def test_proposed_entry_lists_every_sealed_file_and_the_tokenizer_ids(tmp_path):
+    snap, files = qwen_snapshot(tmp_path)
+    entry = harness.propose_profile("qwen-3b-test", snap, seal(tmp_path, files), QWEN_ID, QWEN_REV,
+                                    choice_ids=lambda _: [362, 425, 451])
+    assert entry == {"qwen-3b-test": {
+        "model_id": QWEN_ID, "revision": QWEN_REV, "choice_token_ids": [362, 425, 451],
+        "files": {n: hashlib.sha256(b).hexdigest() for n, b in sorted(files.items())},
+    }}
 
 
-@pytest.mark.parametrize("over, message", [
-    ({"model_id": "Example/Other"}, "identity"),
-    ({"revision": "b" * 40}, "identity"),
-    ({"extra": 1}, "exactly"),
-    ({"files": {}}, "Malformed"),
-    ({"files": {"config.json": {"size": 1, "sha256": "x"}}}, "Malformed"),
+@pytest.mark.parametrize("extra, config", [
+    ({"modeling_custom.py": b"print('x')"}, None),          # code file, even when sealed
+    ({"pytorch_model.bin": b"pickle"}, None),                # pickle weights
+    ({}, {**QWEN_CONFIG, "auto_map": {"AutoModel": "x.Y"}}),  # custom loader config
+    ({}, {**QWEN_CONFIG, "architectures": ["LlamaForCausalLM"]}),
+    ({}, {**QWEN_CONFIG, "num_hidden_layers": 4}),            # outside the 3B envelope
+    ({"model.safetensors.index.json": b'{"weight_map": {"a": "model-00001-of-00002.safetensors"}}'}, None),
 ])
-def test_bad_manifests_are_refused(tmp_path, over, message):
-    with pytest.raises(ValueError, match=message):
-        propose(tmp_path, man=manifest(tmp_path, **over))
+def test_sealed_but_disallowed_snapshots_never_reach_the_tokenizer(tmp_path, extra, config):
+    snap, files = qwen_snapshot(tmp_path, extra=extra, config=config)
+    with pytest.raises(ValueError):
+        harness.propose_profile("qwen-3b-test", snap, seal(tmp_path, files), QWEN_ID, QWEN_REV,
+                                choice_ids=tokenizer_must_not_run)
 
 
-def test_manifest_must_match_the_snapshot(tmp_path):
-    snap = snapshot(tmp_path)
-    with pytest.raises(ValueError, match="differ from the profile"):
-        propose(tmp_path, snap=snap, man=manifest(tmp_path, data={**FAKE_FILES, "more.bin": b"1"}))
-    wrong_size = manifest(tmp_path)
-    body = json.loads(wrong_size.read_text())
-    body["files"]["config.json"]["size"] += 1
-    wrong_size.write_text(json.dumps(body))
-    with pytest.raises(ValueError, match="sizes"):
-        propose(tmp_path, snap=snap, man=wrong_size)
+@pytest.mark.parametrize("over", [{"model_id": "Example/Other"}, {"revision": "b" * 40}, {"extra": 1},
+                                  {"files": {}}])
+def test_bad_manifests_never_reach_the_tokenizer(tmp_path, over):
+    snap, files = qwen_snapshot(tmp_path)
+    with pytest.raises(ValueError):
+        harness.propose_profile("qwen-3b-test", snap, seal(tmp_path, files, **over), QWEN_ID, QWEN_REV,
+                                choice_ids=tokenizer_must_not_run)
+
+
+def test_tampered_or_extra_files_never_reach_the_tokenizer(tmp_path):
+    snap, files = qwen_snapshot(tmp_path)
+    manifest = seal(tmp_path, files)
     (snap / "model.safetensors").write_bytes(b"tampered")
-    with pytest.raises(ValueError, match="Incorrect base file"):
-        propose(tmp_path, snap=snap)
+    with pytest.raises(ValueError):
+        harness.propose_profile("q", snap, manifest, QWEN_ID, QWEN_REV, choice_ids=tokenizer_must_not_run)
+    (snap / "model.safetensors").write_bytes(files["model.safetensors"])
+    (snap / "notes.txt").write_text("x")
+    with pytest.raises(ValueError):
+        harness.propose_profile("q", snap, manifest, QWEN_ID, QWEN_REV, choice_ids=tokenizer_must_not_run)
 
 
 def test_manifest_inside_the_snapshot_is_refused(tmp_path):
-    snap = snapshot(tmp_path)
-    inside = manifest(tmp_path)
-    moved = snap.parent / "snap" / "manifest.json"
-    inside.replace(moved)
-    with pytest.raises(ValueError, match="outside"):
-        propose(tmp_path, snap=snap, man=moved)
+    snap, files = qwen_snapshot(tmp_path)
+    moved = snap / "manifest.json"
+    seal(tmp_path, files).replace(moved)
+    with pytest.raises(ValueError):
+        harness.propose_profile("q", snap, moved, QWEN_ID, QWEN_REV, choice_ids=tokenizer_must_not_run)
+
+
+def test_snapshot_changed_while_the_tokenizer_read_it_is_refused(tmp_path):
+    snap, files = qwen_snapshot(tmp_path)
+
+    def swap(folder):
+        (folder / "tokenizer.json").write_bytes(b'{"changed": true}')
+        return [362, 425, 451]
+
+    with pytest.raises(ValueError, match="Incorrect base file"):
+        harness.propose_profile("q", snap, seal(tmp_path, files), QWEN_ID, QWEN_REV, choice_ids=swap)
 
 
 def test_bad_names_and_choice_ids_are_refused(tmp_path):
+    snap, files = qwen_snapshot(tmp_path)
+    manifest = seal(tmp_path, files)
     with pytest.raises(ValueError, match="Invalid"):
-        harness.propose_profile("Bad Name", snapshot(tmp_path), manifest(tmp_path), FAKE["model_id"],
-                                FAKE["revision"], choice_ids=lambda _: [1, 2, 3])
+        harness.propose_profile("Bad Name", snap, manifest, QWEN_ID, QWEN_REV, choice_ids=lambda _: [1, 2, 3])
     with pytest.raises(ValueError, match="Invalid"):
-        propose(tmp_path, snap=snapshot(tmp_path, name="snap2"), revision="abc")
+        harness.propose_profile("q", snap, manifest, QWEN_ID, "abc", choice_ids=lambda _: [1, 2, 3])
     with pytest.raises(ValueError, match="distinct"):
-        harness.propose_profile("fake-3b", tmp_path / "snap", manifest(tmp_path), FAKE["model_id"],
-                                FAKE["revision"], choice_ids=lambda _: [1, 1, 2])
+        harness.propose_profile("q", snap, manifest, QWEN_ID, QWEN_REV, choice_ids=lambda _: [1, 1, 2])
 
 
 def test_propose_cli_prints_the_entry_and_writes_nothing(tmp_path, capsys, monkeypatch):
-    snap, man = snapshot(tmp_path), manifest(tmp_path)
-    monkeypatch.setattr(harness, "_tokenizer_choice_ids", lambda _: list(FAKE["choice_token_ids"]))
+    snap, files = qwen_snapshot(tmp_path)
+    man = seal(tmp_path, files)
+    monkeypatch.setattr(harness, "_tokenizer_choice_ids", lambda _: [362, 425, 451])
     before = sorted(p.name for p in tmp_path.rglob("*"))
-    harness.main(["--propose-profile", "fake-3b", "--snapshot", str(snap), "--manifest", str(man),
-                  "--model-id", FAKE["model_id"], "--revision", FAKE["revision"]])
+    harness.main(["--propose-profile", "qwen-3b-test", "--snapshot", str(snap), "--manifest", str(man),
+                  "--model-id", QWEN_ID, "--revision", QWEN_REV])
     out = capsys.readouterr()
-    assert json.loads(out.out) == {"fake-3b": FAKE}
+    assert json.loads(out.out)["qwen-3b-test"]["choice_token_ids"] == [362, 425, 451]
     assert out.err.startswith("UNAPPROVED proposal")
     assert sorted(p.name for p in tmp_path.rglob("*")) == before
+
+
+# ----------------------------------------------------------- output location and publication
+
+def test_new_record_inside_a_supplied_snapshot_is_refused(tmp_path):
+    snap = snapshot(tmp_path)
+    for target in [snap / "rec.json", snap / "new" / "deeper" / "rec.json", snap]:
+        with pytest.raises(ValueError):
+            harness.check_output_location(target, [snap])
+    harness.check_output_location(tmp_path / "out" / "rec.json", [snap])
+
+
+def test_record_through_a_link_into_the_snapshot_is_refused(tmp_path):
+    snap = snapshot(tmp_path)
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(snap, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+    with pytest.raises(ValueError):
+        harness.check_output_location(link / "rec.json", [snap])
+
+
+def test_base_changed_during_scoring_is_not_published(tmp_path, monkeypatch, fake_profile):
+    snap = snapshot(tmp_path)
+
+    def scorer_that_tampers(adapter, *, base_dir, files):
+        def score(prompts):
+            (base_dir / "model.safetensors").write_bytes(b"changed")
+            return oracle(prompts)
+        return score, dict(GPU), list(FAKE["choice_token_ids"])
+
+    monkeypatch.setattr(harness, "torch_scorer", scorer_that_tampers)
+    out = tmp_path / "records" / "rec.json"
+    with pytest.raises(SystemExit, match="Base snapshot changed"):
+        harness.main(["--split", "test_ood", "--out", str(out), "--base-profile", fake_profile,
+                      "--snapshot", str(snap)])
+    assert not out.exists()
+
+
+def test_profile_evaluation_publishes_a_verifiable_record(tmp_path, monkeypatch, fake_profile, heldout_dataset):
+    snap = snapshot(tmp_path)
+    monkeypatch.setattr(harness, "torch_scorer",
+                        lambda adapter, *, base_dir, files: (oracle, dict(GPU), list(FAKE["choice_token_ids"])))
+    out = tmp_path / "records" / "rec.json"
+    harness.main(["--split", "test_ood", "--out", str(out), "--base-profile", fake_profile,
+                  "--snapshot", str(snap)])
+    rr.verify_record(rr.load_record(out), heldout_dataset)
 
 
 @pytest.mark.parametrize("argv", [

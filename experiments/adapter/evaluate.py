@@ -83,11 +83,28 @@ def require_adapter_shape(adapter: Path) -> None:
         raise ValueError("Adapter must be a directory with exactly adapter_config.json and adapter_model.safetensors")
 
 
+def _strict_target(path: Path) -> Path:
+    """Canonical path for a file that may not exist yet: the deepest existing ancestor is resolved
+    strictly (links and Windows short names), then the new parts are appended unchanged."""
+    path = Path(path)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    existing, rest = path, []
+    while not existing.exists():
+        if existing.name in ("", ".", ".."):
+            raise ValueError("Record path must name a new file")
+        rest.append(existing.name)
+        existing = existing.parent
+    return existing.resolve(strict=True).joinpath(*reversed(rest))
+
+
 def check_output_location(destination: Path, inputs: Sequence[Path]) -> None:
     """Refuse to write a record inside (or above) a model input, before any inference runs."""
-    out = Path(destination).resolve()
+    if Path(destination).name in ("", ".", ".."):
+        raise ValueError("Record path must name a new file")
+    out = _strict_target(destination)
     for item in inputs:
-        root = Path(item).resolve()
+        root = _strict_target(item)
         if out == root or out.is_relative_to(root):
             raise ValueError("Record path must be outside the base and adapter directories")
 
@@ -148,38 +165,24 @@ def _tokenizer_choice_ids(snapshot: Path) -> list[int]:
 
 def propose_profile(name: str, snapshot: Path, manifest: Path, model_id: str, revision: str, *,
                     choice_ids: Optional[Callable[[Path], list]] = None) -> dict:
-    """Check a local snapshot against an external manifest and return a profile entry for review."""
+    """Check a local snapshot with the Sprint 40 gate and return an UNAPPROVED profile entry for review.
+
+    ``train40.verify_snapshot`` runs first, before any tokenizer code: external manifest with exact
+    identity, file set, sizes and digests; regular files; only known metadata and safetensors weights
+    (no code or pickle files); a consistent shard index; no custom-code config; a Qwen2 tokenizer and
+    architecture inside the 3B envelope.
+    """
+    from .train40 import verify_snapshot
+
     if not PROFILE_NAME.fullmatch(name) or not MODEL_ID.fullmatch(model_id) or not REVISION_ID.fullmatch(revision):
         raise ValueError("Invalid profile name, model id or revision")
-    snapshot, manifest = Path(snapshot), Path(manifest)
-    if snapshot.is_symlink() or not snapshot.is_dir() or manifest.is_symlink() or not manifest.is_file():
-        raise ValueError("Snapshot must be a directory and the manifest a regular file")
-    if manifest.resolve(strict=True).is_relative_to(snapshot.resolve(strict=True)):
-        raise ValueError("Manifest must live outside the snapshot")
-    try:
-        declared = json.loads(manifest.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        raise ValueError("Manifest is not valid JSON")
-    if type(declared) is not dict or set(declared) != {"model_id", "revision", "files"}:
-        raise ValueError("Manifest must hold exactly model_id, revision and files")
-    if (declared["model_id"], declared["revision"]) != (model_id, revision):
-        raise ValueError("Manifest identity differs from the requested model and revision")
-    entries = declared["files"]
-    if type(entries) is not dict or not entries or any(
-        type(v) is not dict or set(v) != {"size", "sha256"} or type(v["size"]) is not int or v["size"] <= 0
-        or not isinstance(v["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", v["sha256"])
-        for v in entries.values()
-    ):
-        raise ValueError("Malformed manifest file entries")
-    files = {name_: entry["sha256"] for name_, entry in entries.items()}
-    validate_snapshot(snapshot, files)
-    if any((snapshot / n).stat().st_size != e["size"] for n, e in entries.items()):
-        raise ValueError("Base snapshot file sizes differ from the manifest")
+    snapshot, verified = verify_snapshot(Path(snapshot), Path(manifest), model_id, revision)
+    files = {file: entry["sha256"] for file, entry in sorted(verified["files"].items())}
     ids = [int(i) for i in (choice_ids or _tokenizer_choice_ids)(snapshot)]
     if len(ids) != 3 or len(set(ids)) != 3:
         raise ValueError("Expected three distinct single-token choices")
-    return {name: {"model_id": model_id, "revision": revision, "files": dict(sorted(files.items())),
-                   "choice_token_ids": ids}}
+    validate_snapshot(snapshot, files)  # unchanged while the tokenizer read it
+    return {name: {"model_id": model_id, "revision": revision, "files": files, "choice_token_ids": ids}}
 
 
 def source_sha256() -> str:
@@ -363,6 +366,10 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                       choice_token_ids=token_ids, profile=args.base_profile)
     if args.adapter and artifact_sha256(args.adapter) != adapter_sha:
         raise SystemExit("Adapter changed during evaluation")
+    try:  # the base must still be the pinned files when the record is published
+        validate_snapshot(base_dir, files) if files is not None else validate_files(base_dir)
+    except ValueError:
+        raise SystemExit("Base snapshot changed during evaluation")
     write_record(record, args.out)
     print(record["run_id"], record["runtime"]["device"], flush=True)
 

@@ -9,5 +9,6 @@ All in `tests/unit/test_sprint_46_base_profiles.py`. The second base in these te
 - A profile withdrawn after import fails the registry audit.
 - The evaluator refuses choice ids that differ from the profile.
 - The snapshot is checked (exact file set, regular files, digests) before torch or transformers is imported.
-- `--propose-profile` output equals the profile it describes; bad manifests, a manifest inside the snapshot, size or digest mismatches, bad names or revisions and repeated choice ids are refused; the command writes nothing.
+- `--propose-profile` lists every sealed file and the tokenizer's ids and writes nothing. Sealed but disallowed snapshots (code file, pickle weights, `auto_map`, another architecture, outside the 3B envelope, broken shard index), bad manifests, tampered or extra files and a manifest inside the snapshot are refused before the tokenizer runs; a snapshot changed while the tokenizer read it is refused.
+- A new record inside a supplied snapshot (directly, in new subfolders, or through a link) is refused. A base changed during scoring is not published; an unchanged profile run publishes a record that verifies.
 - CLI argument rules for evaluating and proposing.

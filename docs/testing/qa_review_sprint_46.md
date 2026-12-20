@@ -17,6 +17,8 @@ It prints one JSON entry. Copy it into both `experiments/adapter/evaluate.py` an
 ## Limits
 
 - A profile proves which files were loaded, not that the model behaves well. Records stay reproducibility evidence only, exactly as in Sprint 41; nothing here enables activation or promotion.
+- The proposal runs the Sprint 40 snapshot gate (`train40.verify_snapshot`) before any tokenizer code: external manifest, exact file set, sizes and digests, only known metadata and safetensors weights, a consistent shard index, no custom-code config, and a Qwen2 architecture inside the 3B envelope. Other model families need their own gate before they can be proposed.
+- A record path is checked against the snapshot and adapter after resolving its deepest existing folder strictly, so a new file inside a supplied snapshot (including through links or Windows short names) is refused. The base files are checked again after scoring; a change stops publication.
 - Choice ids are derived from the snapshot's tokenizer on the benchmark's own prompts; a tokenizer whose choices aren't single tokens in context is refused.
 - The 135M base is accepted only in its Sprint 41 form, so existing records keep their digests.
 - Removing a profile from the list makes its stored records fail the registry audit.
