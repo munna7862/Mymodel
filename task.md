@@ -196,4 +196,4 @@ The independent reviewer approved the final implementation through 169a113. The 
 
 ### Sprint 31 review outcome
 
-The independent technical and security reviewer approved the implementation at 656dcfc. The local suite passed 764 tests with eight hardware exclusions. The [acceptance report](docs/testing/qa_review_sprint_31.md) covers the browser HTTP fallback and the separate live WebSocket check. [PR #39](https://github.com/munna7862/Mymodel/pull/39) awaits human merge.
+The independent technical and security reviewer approved the implementation through f03dc8e. The Node chat regression and 764 Python tests passed with eight hardware exclusions. The [acceptance report](docs/testing/qa_review_sprint_31.md) covers the browser HTTP fallback and the separate live WebSocket check. [PR #39](https://github.com/munna7862/Mymodel/pull/39) awaits human merge.
