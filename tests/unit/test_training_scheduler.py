@@ -78,7 +78,7 @@ def mock_governor() -> ResourceGovernor:
 
 
 @pytest.fixture
-def test_env(tmp_path: Path):
+def test_env(tmp_path: Path, learning_consented: dict):
     candidates_dir = tmp_path / "candidates"
     champion_dir = tmp_path / "champion"
     candidates_dir.mkdir()
@@ -94,6 +94,7 @@ def test_env(tmp_path: Path):
         checkpoint_interval=5,
         candidates_dir=str(candidates_dir),
         champion_dir=str(champion_dir),
+        **learning_consented,  # Sprint 43: training only runs with opt-in consent
     )
     registry = CandidateAdapterRegistry(
         base_dir=candidates_dir,
@@ -274,7 +275,8 @@ class TestTrainingScheduler:
 
         # 2. Resume candidate run
         formatted_dataset = [
-            {"prompt": s.input_text, "completion": s.target_text} for s in samples
+            {"prompt": s.input_text, "completion": s.target_text,
+             "source_type": s.source_type.value, "lineage_hash": s.provenance.lineage_hash} for s in samples
         ]
         resume_result = scheduler.resume_training(
             candidate_id=candidate_id,

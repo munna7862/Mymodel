@@ -18,6 +18,7 @@ import logging
 import os
 import shutil
 import time
+from collections import Counter
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -26,6 +27,16 @@ import yaml
 from pydantic import BaseModel, Field
 
 from nova.scheduler.idle_detector import IdleDetector
+from nova.scheduler.learning_gate import (
+    row_digest,
+    ConsentStore,
+    CycleCapReached,
+    CycleLedger,
+    HeldOutGuard,
+    LearningBusyError,
+    LearningConsent,
+    LearningGate,
+)
 from nova.scheduler.interrupt_handler import (
     InterruptionEvent,
     InterruptionReason,
@@ -65,6 +76,7 @@ logger = logging.getLogger(__name__)
 class TrainingSchedulerState(str, Enum):
     """Lifecycle states of the autonomous training scheduler."""
 
+    DISABLED = "DISABLED"
     IDLE_EVALUATION = "IDLE_EVALUATION"
     CURATING = "CURATING"
     VALIDATING = "VALIDATING"
@@ -122,6 +134,16 @@ class TrainingSchedulerConfig(BaseModel):
     candidates_dir: str = Field(default="models/candidates", description="Path to candidate adapters directory.")
     champion_dir: str = Field(default="models/champion", description="Path to immutable champion directory.")
 
+    # Opt-in learning gate (Sprint 43)
+    consent_path: str = Field(default="config/learning_consent.json",
+                              description="Operator consent for the learning loop; absent means off.")
+    ledger_path: str = Field(default="models/learning/ledger.jsonl",
+                             description="Append-only audit of learning cycles and their daily cap.")
+    heldout_dataset_dir: Optional[str] = Field(
+        default=None,
+        description="Exported Sprint 38 benchmark used to keep held-out entities out of training; required.",
+    )
+
 
 class TrainingCycleResult(BaseModel):
     """Execution summary for a single autonomous training cycle."""
@@ -139,6 +161,11 @@ class TrainingCycleResult(BaseModel):
     interruption: Optional[Dict[str, Any]] = None
     reasons: List[str] = Field(default_factory=list)
     error_message: Optional[str] = None
+    consent_id: Optional[str] = None
+    consent_version: Optional[int] = None
+    attempt_id: Optional[str] = None
+    dropped_samples: Dict[str, int] = Field(default_factory=dict)
+    lineage_hashes: List[str] = Field(default_factory=list)
 
 
 # ============================================================================
@@ -167,8 +194,14 @@ class TrainingScheduler:
         quality_gate: Optional[QualityGate] = None,
         registry: Optional[CandidateAdapterRegistry] = None,
         interrupt_handler: Optional[TrainingInterruptHandler] = None,
+        learning_gate: Optional[LearningGate] = None,
     ) -> None:
         self.config = config or TrainingSchedulerConfig()
+        self.learning_gate = learning_gate or LearningGate(
+            ConsentStore(self.config.consent_path),
+            CycleLedger(self.config.ledger_path),
+            self.config.heldout_dataset_dir,
+        )
         self.governor = governor or ResourceGovernor()
         self.collector = collector or CandidateCollector()
         self.curator = curator or DatasetCurator()
@@ -262,6 +295,67 @@ class TrainingScheduler:
             state=TrainingSchedulerState.IDLE_EVALUATION,
         )
 
+        # Step 0: Opt-in gate (Sprint 43). Nothing below runs without a valid consent and guard.
+        consent, guard = self._open_gate(result)
+        if consent is None or guard is None:
+            return result
+        try:
+            return self._gated_cycle(result, consent, guard, candidate_samples_override)
+        finally:
+            try:
+                if result.attempt_id or result.samples_curated:
+                    self.learning_gate.ledger.record_outcome(**self._audit(result))
+            finally:
+                self.learning_gate.ledger.end_cycle()
+
+    def _open_gate(self, result: TrainingCycleResult) -> Tuple[Optional[LearningConsent], Optional[HeldOutGuard]]:
+        consent, problem = self.learning_gate.consent_store.check()
+        guard: Optional[HeldOutGuard] = None
+        if consent is not None:
+            guard, problem = self.learning_gate.guard()
+        if consent is None or guard is None:
+            result.state = TrainingSchedulerState.DISABLED
+            result.reasons.append(problem or "learning is off")
+            result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            self._state = TrainingSchedulerState.DISABLED
+            return None, None
+        try:
+            self.learning_gate.ledger.begin_cycle()
+        except LearningBusyError as e:
+            result.state = TrainingSchedulerState.ABORTED
+            result.reasons.append(f"BUSY: {e}")
+            result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            return None, None
+        result.consent_id, result.consent_version = consent.consent_id, consent.version
+        return consent, guard
+
+    def _consent_abort(self, result: TrainingCycleResult, where: str) -> TrainingCycleResult:
+        result.state = TrainingSchedulerState.ABORTED
+        result.reasons.append(f"CONSENT_CHANGED: consent was revoked, expired or replaced {where}; nothing registered")
+        result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        self._state = TrainingSchedulerState.ABORTED
+        return result
+
+    @staticmethod
+    def _audit(result: TrainingCycleResult) -> Dict[str, Any]:
+        return {
+            "cycle_id": result.cycle_id, "attempt_id": result.attempt_id, "consent_id": result.consent_id,
+            "consent_version": result.consent_version, "state": result.state.value,
+            "samples_curated": result.samples_curated, "samples_passed_gate": result.samples_passed_gate,
+            "dropped_samples": result.dropped_samples, "candidate_id": result.candidate_id,
+            "registered": result.registered_metadata is not None, "reasons": list(result.reasons),
+            "lineage_hashes": sorted(result.lineage_hashes),
+        }
+
+    def _gated_cycle(
+        self,
+        result: TrainingCycleResult,
+        consent: LearningConsent,
+        guard: HeldOutGuard,
+        candidate_samples_override: Optional[List[CandidateSample]],
+    ) -> TrainingCycleResult:
+        gate = self.learning_gate
+
         # --------------------------------------------------------------------
         # Step 1: Idle & Resource Evaluation
         # --------------------------------------------------------------------
@@ -283,6 +377,16 @@ class TrainingScheduler:
         # --------------------------------------------------------------------
         self._state = TrainingSchedulerState.CURATING
         raw_samples = candidate_samples_override or self.collector.list_samples()
+        kept: List[CandidateSample] = []
+        dropped: Counter = Counter()
+        for sample in raw_samples:
+            why = gate.scope_problem(consent, sample) or guard.problem(sample)
+            if why:
+                dropped[why] += 1
+            else:
+                kept.append(sample)
+        result.dropped_samples = dict(dropped)
+        raw_samples = kept
 
         if len(raw_samples) < self.config.min_curated_samples:
             result.state = TrainingSchedulerState.IDLE_EVALUATION
@@ -327,12 +431,27 @@ class TrainingScheduler:
             logger.warning(result.reasons[-1])
             return result
 
+        result.lineage_hashes = [s["lineage_hash"] for s in validated_samples]
+
+        # Re-check consent, then count this attempt against the daily cap before any training starts.
+        if not gate.still_valid(consent):
+            return self._consent_abort(result, "before training")
+        try:
+            result.attempt_id = gate.ledger.claim(consent)
+        except (CycleCapReached, LearningBusyError) as e:
+            result.state = TrainingSchedulerState.ABORTED
+            result.reasons.append(f"CAP: {e}")
+            result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            self._state = TrainingSchedulerState.ABORTED
+            return result
+
         # --------------------------------------------------------------------
         # Step 4: Candidate Setup (Champion Immutability Isolation)
         # --------------------------------------------------------------------
         candidate_id = self.generate_candidate_id()
         self._active_candidate_id = candidate_id
         result.candidate_id = candidate_id
+        gate.ledger.record_training_start(consent, result.attempt_id, candidate_id, validated_samples)
 
         # Verify candidate directory does not overlap champion
         candidate_target_dir = Path(self.config.candidates_dir) / candidate_id
@@ -362,7 +481,7 @@ class TrainingScheduler:
         try:
             manifest = trainer.train(
                 dataset_samples=validated_samples,
-                should_stop=lambda: self.interrupt_handler.is_interrupted,
+                should_stop=lambda: self.interrupt_handler.is_interrupted or not gate.still_valid(consent),
                 interrupt_callback=lambda step, ckpt: self.interrupt_handler.notify_step_boundary(step, ckpt),
             )
 
@@ -373,14 +492,18 @@ class TrainingScheduler:
             result.steps_completed = trainer.current_step
             result.checkpoint_path = str(candidate_target_dir)
 
-            # Register into Candidate Registry as REGISTERED (Never auto-promoted)
-            meta = self.registry.register_candidate(
-                candidate_id=candidate_id,
-                adapter_source_dir=candidate_target_dir,
-                base_model_name_or_path=self.config.base_model_name_or_path,
-                training_manifest=manifest.model_dump(),
-                tags=["autonomous_idle", "qlora", "phase_9"],
-            )
+            # Final check and registration share the consent lock, so a revocation lands before or after both.
+            with gate.consent_store.locked():
+                if not gate.still_valid(consent):
+                    return self._consent_abort(result, "after training")
+                # Register into Candidate Registry as REGISTERED (Never auto-promoted)
+                meta = self.registry.register_candidate(
+                    candidate_id=candidate_id,
+                    adapter_source_dir=candidate_target_dir,
+                    base_model_name_or_path=self.config.base_model_name_or_path,
+                    training_manifest=manifest.model_dump(),
+                    tags=["autonomous_idle", "qlora", "phase_9"],
+                )
 
             result.state = TrainingSchedulerState.COMPLETED
             result.registered_metadata = meta.model_dump()
@@ -406,6 +529,8 @@ class TrainingScheduler:
 
             result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
             logger.warning(f"Autonomous training cycle paused gracefully at step {trainer.current_step}")
+            if not gate.still_valid(consent):
+                self._consent_abort(result, "during training")
 
         except Exception as e:
             self._state = TrainingSchedulerState.FAILED
@@ -446,6 +571,72 @@ class TrainingScheduler:
             candidate_id=candidate_id,
         )
 
+        # A resumed run is gated exactly like a new cycle (Sprint 43).
+        consent, guard = self._open_gate(result)
+        if consent is None or guard is None:
+            return result
+        try:
+            return self._gated_resume(result, consent, guard, candidate_id, candidate_dir, latest_ckpt,
+                                      dataset_samples)
+        finally:
+            try:
+                self.learning_gate.ledger.record_outcome(**self._audit(result))
+            finally:
+                self.learning_gate.ledger.end_cycle()
+
+    def _gated_resume(
+        self,
+        result: TrainingCycleResult,
+        consent: LearningConsent,
+        guard: HeldOutGuard,
+        candidate_id: str,
+        candidate_dir: Path,
+        latest_ckpt: Path,
+        dataset_samples: List[Dict[str, Any]],
+    ) -> TrainingCycleResult:
+        gate = self.learning_gate
+        origin = gate.ledger.training_provenance(candidate_id)
+        if origin is None or not origin.get("row_digests") or (
+                origin.get("consent_id"), origin.get("consent_version")) != (consent.consent_id, consent.version):
+            result.state = TrainingSchedulerState.ABORTED
+            result.reasons.append(
+                "PROVENANCE: this checkpoint was not produced under the current consent (or has no record); "
+                "start a new cycle instead of resuming"
+            )
+            result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            return result
+        original_rows = set(origin["row_digests"])
+        allowed = {s.value for s in consent.allowed_sources}
+        kept: List[Dict[str, Any]] = []
+        dropped: Counter = Counter()
+        for sample in dataset_samples:
+            if row_digest(sample) not in original_rows:
+                dropped["not an unchanged input of the paused run"] += 1
+            elif sample.get("source_type") not in allowed:
+                dropped["source is not in the consent"] += 1
+            elif guard.problem_text(f"{sample.get('prompt', '')}\n{sample.get('completion', '')}"):
+                dropped["mentions a held-out benchmark entity"] += 1
+            else:
+                kept.append(sample)
+        result.dropped_samples = dict(dropped)
+        # As in run_cycle, curated counts samples left after the consent and held-out filters.
+        result.samples_curated = len(kept)
+        result.samples_passed_gate = len(kept)
+        result.lineage_hashes = [str(s.get("lineage_hash")) for s in kept]
+        dataset_samples = kept
+        if not kept:
+            result.state = TrainingSchedulerState.ABORTED
+            result.reasons.append("NO_SAMPLES: nothing left after the consent and held-out filters")
+            result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            return result
+        try:
+            result.attempt_id = gate.ledger.claim(consent)
+        except (CycleCapReached, LearningBusyError) as e:
+            result.state = TrainingSchedulerState.ABORTED
+            result.reasons.append(f"CAP: {e}")
+            result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            return result
+
         self.interrupt_handler.reset()
         self._state = TrainingSchedulerState.TRAINING
 
@@ -472,7 +663,7 @@ class TrainingScheduler:
         try:
             manifest = trainer.train(
                 dataset_samples=dataset_samples,
-                should_stop=lambda: self.interrupt_handler.is_interrupted,
+                should_stop=lambda: self.interrupt_handler.is_interrupted or not gate.still_valid(consent),
                 interrupt_callback=lambda step, ckpt: self.interrupt_handler.notify_step_boundary(step, ckpt),
             )
 
@@ -480,14 +671,17 @@ class TrainingScheduler:
             result.steps_completed = trainer.current_step
             result.checkpoint_path = str(candidate_dir)
 
-            meta = self.registry.register_candidate(
-                candidate_id=candidate_id,
-                adapter_source_dir=candidate_dir,
-                base_model_name_or_path=self.config.base_model_name_or_path,
-                training_manifest=manifest.model_dump(),
-                tags=["resumed", "qlora", "phase_9"],
-                overwrite=True,
-            )
+            with gate.consent_store.locked():
+                if not gate.still_valid(consent):
+                    return self._consent_abort(result, "after training")
+                meta = self.registry.register_candidate(
+                    candidate_id=candidate_id,
+                    adapter_source_dir=candidate_dir,
+                    base_model_name_or_path=self.config.base_model_name_or_path,
+                    training_manifest=manifest.model_dump(),
+                    tags=["resumed", "qlora", "phase_9"],
+                    overwrite=True,
+                )
 
             result.state = TrainingSchedulerState.COMPLETED
             result.registered_metadata = meta.model_dump()
@@ -508,6 +702,8 @@ class TrainingScheduler:
                 result.interruption = interruption_event.model_dump()
 
             result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            if not gate.still_valid(consent):
+                self._consent_abort(result, "during training")
 
         except Exception as e:
             self._state = TrainingSchedulerState.FAILED
