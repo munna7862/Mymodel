@@ -418,6 +418,7 @@ def test_revocation_waits_for_an_in_progress_registration(env, monkeypatch):
 
 
 def test_concurrent_grants_and_revokes_leave_one_valid_file(env):
+    grant(env)  # start from a consent so every revoke writes a new version
     def flip(i):
         if i % 2:
             env["store"].revoke()
@@ -433,7 +434,7 @@ def test_concurrent_grants_and_revokes_leave_one_valid_file(env):
     assert consent is not None and problem is None
     folder = Path(env["paths"]["consent_path"]).parent
     assert not [p for p in folder.iterdir() if p.name.endswith((".staging", ".lock"))]
-    assert consent.version == 12
+    assert consent.version == 13  # 1 initial grant + 12 writes, none lost
 
 
 def test_ledger_failure_still_clears_the_running_marker(env, monkeypatch):
