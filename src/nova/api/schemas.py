@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from nova.agent.schemas import ChatMessage
 from nova.learning.research import ResearchReport
 from nova.memory.recall import RecallReport
+from nova.memory.refresh import RefreshSummary
 from nova.search.live import Engine, WebTrace
 from nova.model.schemas import HealthStatus, TimingMetrics, TokenUsage
 
@@ -193,6 +194,7 @@ class MissionLaunchRequest(BaseModel):
     """Payload for POST /api/v1/missions."""
 
     goal: str = Field(..., min_length=1, max_length=4096, description="Research or task goal for NovaAgent.")
+    refresh: bool = Field(default=False, strict=True, description="Recheck previously verified research.")
     online: bool = Field(default=False, strict=True, description="Permit goal-derived searches for this mission.")
     max_steps: Optional[int] = Field(default=10, ge=1, le=50, description="Maximum ReAct plan steps.")
     interactive: Optional[bool] = Field(default=False, description="Whether human confirmation is required per step.")
@@ -233,6 +235,8 @@ class MissionDetailResponse(BaseModel):
     verification: ResearchReport | None = None
     web: WebTrace | None = None
     memories_saved: int | None = None
+    refresh: bool = False
+    changes: RefreshSummary | None = None
 
 
 class MissionStopResponse(BaseModel):
