@@ -13,7 +13,8 @@ from typing import AsyncIterator, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import bindparam, select, text
+from sqlalchemy import and_, bindparam, or_, select, text
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -134,13 +135,22 @@ async def research_reader(store: SQLiteMemoryStore | None, path: Path) -> AsyncI
         await engine.dispose()
 
 
+def research_status() -> ColumnElement[bool]:
+    """Include pending rivals solely to report conflicts and reconcile them later."""
+    return or_(
+        MemoryDBModel.status == MemoryStatus.ACTIVE.value,
+        and_(MemoryDBModel.status == MemoryStatus.CONTRADICTED.value,
+             MemoryDBModel.provenance_raw.contains('"refresh_pending": true')),
+    )
+
+
 async def _snapshot(session: AsyncSession, pattern: str) -> tuple[list[MemoryItem], set[tuple[str, str]]]:
     """Read candidate claims and any current ingestion metadata from the same database."""
     tables = set((await session.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))).scalars())
     if "memories" not in tables:
         return [], set()
     query = select(MemoryDBModel).where(
-        MemoryDBModel.status == MemoryStatus.ACTIVE.value,
+        research_status(),
         MemoryDBModel.type == MemoryType.SEMANTIC.value,
         MemoryDBModel.source_type == "verified_research",
         MemoryDBModel.is_simulation.is_(False),
@@ -180,6 +190,8 @@ async def indexed_sources(session: AsyncSession, urls: set[str]) -> set[tuple[st
 
 def assess_claim(item: MemoryItem, now: datetime, freshness: timedelta,
             indexed: set[tuple[str, str]]) -> tuple[RecalledClaim | None, str]:
+    if item.status == MemoryStatus.CONTRADICTED:
+        return None, "conflict"
     try:
         evidence = item.provenance["evidence"]
         if not isinstance(evidence, list) or not 2 <= len(evidence) <= 9:
@@ -264,7 +276,7 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
         elif key not in valid or fact.oldest > valid[key].oldest:
             valid[key] = fact
 
-    conflicting = set()
+    conflicting = {key for key in relevant if withheld.get(key) == "conflict"}
     keys = list(valid)
     forms = concepts.conflict_forms([valid[key].claim for key in keys])
     for i, left in enumerate(keys):

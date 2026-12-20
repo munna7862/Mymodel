@@ -224,3 +224,6 @@ Independent technical and security reviews approved 19bad08. All 778 non-hardwar
 - [ ] Review, verify and submit the PR.
 
 ## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Do not mistake mission identifiers or changing time qualifiers for updated quantities. Keep both sides of a pending dispute withheld on time-sensitive queries.
+- [Security Officer] -> [Senior SDE]: Protect refresh records on list, detail and stop. Keep private refresh goals and summaries out of the live broadcast and reject remote generation.

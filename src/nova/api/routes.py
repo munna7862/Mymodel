@@ -35,7 +35,7 @@ from nova.api.schemas import (
     TrainingMetricsResponse,
 )
 from nova.api.websocket import LiveBroadcastHub, live_hub
-from nova.memory.recall import RecallReport
+from nova.memory.recall import RecallReport, local_provider
 from nova.model.mock import MockProvider
 from nova.ui.research_report import plain, render_evidence, render_web
 from nova.search.live import WebTrace
@@ -420,12 +420,14 @@ async def _run_mission_steps(
         row["output"] = step.output
         if step.status == "completed":
             mission["completed_steps"] = step.step_index
-        await _mission_event(hub, mission_id, f"Step {step.step_index} {row['status']}", step.title)
+        if not mission.get("refresh"):
+            await _mission_event(hub, mission_id, f"Step {step.step_index} {row['status']}", step.title)
         require_running()
 
     failure = "Mission execution failed. Check the provider and local document index."
     try:
-        await _mission_event(hub, mission_id, "Mission Launched", plan.goal)
+        if not mission.get("refresh"):
+            await _mission_event(hub, mission_id, "Mission Launched", plan.goal)
         require_running()
         result = await runner.execute_mission(
             plan.goal, max_steps=len(plan.steps), plan=plan, generate=generate, on_step=progress,
@@ -462,7 +464,8 @@ async def _run_mission_steps(
             if row["status"] == "RUNNING":
                 row["status"] = "FAILED"
         mission.update(status="FAILED", completed_at=time.time(), summary=failure)
-    await _mission_event(hub, mission_id, f"Mission {mission['status']}", mission["summary"])
+    if not mission.get("refresh"):
+        await _mission_event(hub, mission_id, f"Mission {mission['status']}", mission["summary"])
 
 
 @router.post("/missions", response_model=MissionSummaryResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -473,6 +476,8 @@ async def launch_mission(
     http_request: Request = None,
 ) -> MissionSummaryResponse:
     """Plan a local-first research mission and run it unless a preview was requested."""
+    if request.refresh and not local_provider(agent.provider):
+        raise HTTPException(status_code=403, detail="Research refresh requires a local model.")
     if request.refresh and http_request is not None and not local_chat(http_request):
         raise HTTPException(status_code=403, detail="Research refresh requires a local, same-origin client.")
     if request.interactive:
@@ -540,11 +545,17 @@ async def shutdown_missions(missions: MissionRecords) -> None:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def _visible(mission: dict[str, Any], request: Request | None) -> bool:
+    return not mission.get("refresh") or request is None or local_chat(request)
+
+
 @router.get("/missions", response_model=list[MissionSummaryResponse], summary="List all missions")
-async def list_missions(state: MissionState = None) -> list[MissionSummaryResponse]:
+async def list_missions(state: MissionState = None, http_request: Request = None) -> list[MissionSummaryResponse]:
     """Retrieve all active and completed research missions."""
     results = []
     for m in _records(state).values():
+        if not _visible(m, http_request):
+            continue
         results.append(
             MissionSummaryResponse(
                 mission_id=m["mission_id"],
@@ -560,10 +571,10 @@ async def list_missions(state: MissionState = None) -> list[MissionSummaryRespon
 
 
 @router.get("/missions/{mission_id}", response_model=MissionDetailResponse, summary="Get mission details")
-async def get_mission_detail(mission_id: str, state: MissionState = None) -> MissionDetailResponse:
+async def get_mission_detail(mission_id: str, state: MissionState = None, http_request: Request = None) -> MissionDetailResponse:
     """Retrieve detailed step-by-step DAG execution state and artifacts for a mission."""
     missions = _records(state)
-    if mission_id not in missions:
+    if mission_id not in missions or not _visible(missions[mission_id], http_request):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Mission '{mission_id}' not found.",
@@ -585,10 +596,10 @@ async def get_mission_detail(mission_id: str, state: MissionState = None) -> Mis
 
 
 @router.post("/missions/{mission_id}/stop", response_model=MissionStopResponse, summary="Stop active mission")
-async def stop_mission(mission_id: str, state: MissionState = None) -> MissionStopResponse:
+async def stop_mission(mission_id: str, state: MissionState = None, http_request: Request = None) -> MissionStopResponse:
     """Cancel or stop an ongoing research mission."""
     missions = _records(state)
-    if mission_id not in missions:
+    if mission_id not in missions or not _visible(missions[mission_id], http_request):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Mission '{mission_id}' not found.",
@@ -602,7 +613,8 @@ async def stop_mission(mission_id: str, state: MissionState = None) -> MissionSt
         if task is not None:
             task.cancel()
         hub = state.live_hub if state is not None else live_hub
-        await _mission_event(hub, mission_id, "Mission Stopped", "Mission cancelled by user.")
+        if not m.get("refresh"):
+            await _mission_event(hub, mission_id, "Mission Stopped", "Mission cancelled by user.")
 
     return MissionStopResponse(
         mission_id=mission_id,

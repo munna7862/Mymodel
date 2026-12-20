@@ -12,7 +12,7 @@ import sqlite3
 from urllib.parse import urlparse
 
 from nova.memory.backup import MemoryBackupManager
-from nova.memory.recall import RecallReport
+from nova.memory.recall import RecallReport, local_provider
 from nova.model.mock import MockProvider
 from nova.model.ollama import OllamaProvider
 from nova.model.provider import ModelProvider
@@ -282,6 +282,10 @@ async def run_mission_command(args: argparse.Namespace) -> int:
     provider = resolve_model_provider(args)
     print(f"\n[NOVA] Initiating Autonomous Research Mission: '{args.goal}'")
     print(f"[NOVA] Model Provider: {provider.model_name}\n")
+    if getattr(args, "refresh", False) and not local_provider(provider):
+        await provider.close()
+        print("Research refresh requires a local model.", file=sys.stderr)
+        return 1
     web = LiveResearch(args.search_provider) if getattr(args, "online", False) else None
     runner = ResearchMissionRunner(provider=provider, web=web)
     try:

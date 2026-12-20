@@ -204,3 +204,66 @@ async def test_repeated_update_after_authoritative_disagreement():
     with sqlite3.connect(DB) as db:
         assert db.execute("SELECT count(*) FROM memories WHERE status='SUPERSEDED'").fetchone()[0] == 2
     db.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("before,after", [
+    ("The Apollo 11 mission carried astronauts", "The Apollo 12 mission carried astronauts"),
+    ("Atlas has 12 stations in 2020", "Atlas has 15 stations in 2025"),
+    ("The launch was in 2022", "The launch was in 2024"),
+    ("Atlas has 12 workers in 2020", "Atlas has 12 workers in 2024"),
+])
+async def test_identifiers_and_years_are_not_revisions(before, after):
+    await save_verified(mission(before, 10, refresh=False, mid="other"))
+    assert await save_verified(mission(after)) == 0
+
+
+@pytest.mark.asyncio
+async def test_latest_cannot_hide_a_dispute():
+    await seed(50)
+    await save_verified(mission(domains=("gamma", "delta")))
+    for query in (GOAL, "Latest " + GOAL):
+        report = await recall(query)
+        assert not report.items and "conflict" in report.refresh_reasons
+
+
+@pytest.mark.asyncio
+async def test_refresh_privacy():
+    import httpx
+    from nova.model.schemas import GenerationResult
+
+    provider = OllamaProvider()
+    provider.generate = AsyncMock(return_value=GenerationResult(text="No conclusion.", model_name="test"))
+    app = create_app(provider=provider, identity_path=str(Path(__file__).resolve().parents[2] / "config/identity.yaml"))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
+        url = "/api/v1/missions"
+        params = {"goal": "private refresh question", "refresh": True, "max_steps": 1}
+        with patch("nova.api.routes._mission_event", new_callable=AsyncMock) as broadcast:
+            mid = (await client.post(url, json=params)).json()["mission_id"]
+            task = app.state.missions[mid].get("task")
+            if task:
+                await task
+            broadcast.assert_not_awaited()
+        assert (await client.get(url)).json()[0]["mission_id"] == mid
+        headers = {"Origin": "https://elsewhere.example"}
+        assert (await client.get(url, headers=headers)).json() == []
+        assert (await client.get(f"{url}/{mid}", headers=headers)).status_code == 404
+        assert (await client.post(f"{url}/{mid}/stop", headers=headers)).status_code == 404
+        provider.base_url = "https://other.example"
+        assert (await client.post(url, json=params)).status_code == 403
+    await app.state.agent.close()
+
+
+@pytest.mark.asyncio
+async def test_changed_index_does_not_release_disputed_claims():
+    await seed(5)
+    await save_verified(mission(domains=("gamma", "delta")))
+    with sqlite3.connect(DB) as db:
+        db.executescript("""
+            CREATE TABLE scraped_documents(url TEXT, status TEXT, content_hash TEXT, risk_score REAL);
+            INSERT INTO scraped_documents VALUES ('https://alpha.org/stations','completed','changed',0);
+        """)
+    db.close()
+    report = await recall(GOAL)
+    assert not report.items and "conflict" in report.refresh_reasons
+    assert await save_verified(mission(mid="retry", days=0.5)) == 0

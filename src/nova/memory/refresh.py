@@ -1,6 +1,7 @@
 """Atomic, evidence-driven revision of previously verified research."""
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
 from urllib.parse import urlsplit
@@ -16,7 +17,7 @@ from nova.memory.models import (
     EmbeddingOutboxDBModel, MemoryDBModel, MemoryItem, MemoryItemCreate,
     MemoryStatus, MemoryType, OutboxAction, OutboxStatus,
 )
-from nova.memory.recall import DATABASE, MAX_CANDIDATES, assess_claim, indexed_sources, research_reader
+from nova.memory.recall import DATABASE, MAX_CANDIDATES, assess_claim, indexed_sources, research_reader, research_status
 from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.training.candidate_collector import CandidateCollector
 
@@ -37,7 +38,17 @@ class RefreshSummary(BaseModel):
 
 
 def _related(a: str, b: str) -> bool:
-    return a.casefold() == b.casefold() or claims_conflict(a, b)
+    if a.casefold() == b.casefold():
+        return True
+    if not claims_conflict(a, b):
+        return False
+    # The verifier deliberately flags more possible conflicts than we may retire.
+    # Distinct identifiers, dates and time series must retain their own histories.
+    if re.findall(r"\d+", a) == re.findall(r"\d+", b):
+        return True
+    count = r"(.+ (?:has|have|contains|includes|operates|employs) )\d+( [a-z]+s)"
+    left, right = re.fullmatch(count, a.casefold()), re.fullmatch(count, b.casefold())
+    return bool(left and right and left.groups() == right.groups())
 
 
 def _historical(row: MemoryDBModel) -> dict[str, tuple[datetime, str]]:
@@ -95,6 +106,13 @@ async def _revise(session: AsyncSession, new: MemoryItem, previous: list[MemoryD
         if any(row.content.casefold() == new.content.casefold() for row in previous):
             summary.skipped += 1
             return
+        for old in previous:
+            old.status = MemoryStatus.CONTRADICTED.value
+            old.provenance = {**old.provenance, "refresh_pending": True}
+            old.updated_at = now
+            _queue(session, old.id, OutboxAction.DELETE)
+        new.status = MemoryStatus.CONTRADICTED
+        new.provenance["refresh_pending"] = True
         summary.disputed += 1
         decision = "disputed"
     else:
@@ -116,7 +134,8 @@ async def _revise(session: AsyncSession, new: MemoryItem, previous: list[MemoryD
         "decision": decision, "at": now.isoformat(), "previous": [row.id for row in previous],
     }
     session.add(new.to_orm_model())
-    _queue(session, new.id, OutboxAction.UPSERT)
+    if not disputed:
+        _queue(session, new.id, OutboxAction.UPSERT)
 
 
 async def refresh_verified(store: SQLiteMemoryStore, items: list[MemoryItemCreate]) -> RefreshSummary:
@@ -135,7 +154,7 @@ async def refresh_verified(store: SQLiteMemoryStore, items: list[MemoryItemCreat
         rows = (await session.execute(select(MemoryDBModel.id, MemoryDBModel.content).where(
             MemoryDBModel.source_type == "verified_research",
             MemoryDBModel.type == MemoryType.SEMANTIC.value,
-            MemoryDBModel.status == MemoryStatus.ACTIVE.value,
+            research_status(),
             MemoryDBModel.is_simulation.is_(False),
         ).limit(10001))).all()
         if len(rows) > 10000:

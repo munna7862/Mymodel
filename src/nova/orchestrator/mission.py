@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from nova.agents.coordinator import SequentialCognitiveCoordinator
 from nova.memory.models import MemoryItemCreate, MemoryType
+from nova.memory.recall import local_provider
 from nova.memory.refresh import RefreshSummary, refresh_verified
 from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.metacognition.error_journal import (
@@ -259,6 +260,8 @@ class ResearchMissionRunner:
     ) -> MissionResult:
         """Execute complete autonomous research mission from goal to synthesized output."""
         start_time = time.time()
+        if refresh and not local_provider(self.provider):
+            raise ValueError("Research refresh requires a local model.")
         if max_steps < 1:
             raise ValueError("A mission needs at least one step.")
         plan = plan or await self.plan_mission(goal)
