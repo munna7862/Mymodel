@@ -15,13 +15,24 @@ OUTPUT = Path("models/pilot-37")
 CHOICES = "ABN"
 
 
-def run(folder: Path) -> dict:
+def release_idle_pages() -> None:
+    """Release unused resident pages of this Windows worker between model loads."""
+    gc.collect()
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        trim = kernel.K32EmptyWorkingSet
+        trim.argtypes = [wintypes.HANDLE]
+        trim.restype = wintypes.BOOL
+        if not trim(kernel.GetCurrentProcess()):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+def run(folder: Path, *, replay_original: bool = True) -> dict:
     validate_files(BASE)
-    old = json.loads(Path("reports/sprint_36_adapter.json").read_text(encoding="utf-8"))
-    for name, key in (("adapter_config.json", "adapter_config_sha256"),
-                      ("adapter_model.safetensors", "weights_sha256")):
-        if digest(TARGET / name) != old[key]:
-            raise ValueError("Expected the recorded Sprint 36 adapter")
     samples = [sample()]
     uuid = subprocess.check_output(["nvidia-smi", "-i", "0", "--query-gpu=uuid",
                                     "--format=csv,noheader"], timeout=4, text=True).strip()
@@ -62,6 +73,7 @@ def run(folder: Path) -> dict:
     def base():
         gc.collect()
         torch.cuda.empty_cache()
+        release_idle_pages()
         guard()
         torch.manual_seed(SEED)
         return AutoModelForCausalLM.from_pretrained(
@@ -91,6 +103,11 @@ def run(folder: Path) -> dict:
                 "mean_margin": (top[:, 0] - top[:, 1]).mean().item()}
 
     def replay() -> dict:
+        old = json.loads(Path("reports/sprint_36_adapter.json").read_text(encoding="utf-8"))
+        for name, key in (("adapter_config.json", "adapter_config_sha256"),
+                          ("adapter_model.safetensors", "weights_sha256")):
+            if digest(TARGET / name) != old[key]:
+                raise ValueError("Expected the recorded Sprint 36 adapter")
         model = base()
         before = evaluate(model, original, 1)
         adapted = PeftModel.from_pretrained(model, TARGET, local_files_only=True)
@@ -106,8 +123,8 @@ def run(folder: Path) -> dict:
         ))
         params = [p for p in model.parameters() if p.requires_grad]
         count = sum(p.numel() for p in params)
-        if count != 30720 // 2 * depth or any("lora_" not in n for n, p in model.named_parameters()
-                                             if p.requires_grad):
+        if count != 15360 * depth or any("lora_" not in n for n, p in model.named_parameters()
+                                        if p.requires_grad):
             raise ValueError("Unexpected trainable weights")
         optimizer = torch.optim.AdamW(params, lr=0.0005)
         norms, losses, checkpoints = [], [], []
@@ -129,7 +146,7 @@ def run(folder: Path) -> dict:
                 if checkpoints[-1] == 1:
                     break
             if (step+1) % 84 == 0:
-                print(name, step+1, sum(losses[-12:])/12, flush=True)
+                print(name, step+1, sum(losses[-12:])/12, samples[-1], flush=True)
         updates = [p.norm().item() for n, p in model.named_parameters() if "lora_B" in n]
         if not max(norms) or not all(0 < x < float("inf") for x in updates):
             raise ValueError("Missing gradient or weight updates")
@@ -143,7 +160,7 @@ def run(folder: Path) -> dict:
                     metrics=score(evaluation, result["predictions"]), **result)
 
     report = dict(seed=SEED, revision=REVISION, device=torch.cuda.get_device_name(),
-                  torch=torch.__version__, tokens=ids.tolist(), replay=replay())
+                  torch=torch.__version__, tokens=ids.tolist(), replay=replay() if replay_original else None)
     print("Replay", report["replay"], flush=True)
     report["memorization"] = fit("memorization", 12, 120, True)
     print("Memorization", report["memorization"], flush=True)
@@ -172,7 +189,13 @@ def run(folder: Path) -> dict:
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--without-replay", action="store_true",
+                        help="Train from the pinned base without the local Sprint 36 artifacts.")
+    args = parser.parse_args()
     with exclusive_run(OUTPUT) as staged:
-        result = run(staged)
+        result = run(staged, replay_original=not args.without_replay)
         (staged / "report.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(result["paired"], flush=True)
