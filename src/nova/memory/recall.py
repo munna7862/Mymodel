@@ -32,12 +32,14 @@ MAX_CANDIDATES = 128
 MAX_ITEMS = 4
 MAX_CONTEXT = 2000
 _IGNORE = set("""
-    about all also and any are ask can could did does doing explain for from has have how
-    into know like made more most please remember research say show some tell than that
+    about all also an and any are as ask at be been being by can could describe did do does doing
+    explain fact facts find for from give had has have how if in information is it its known many me
+    into know like made more most much my of on or out please remember research say show some
+    tell than that to us up what where would details detail related regarding currently updated
     the their them then there these they this those was were what when where which who
     why will with would you your our nova latest current today now recent recently
 """.split())
-_FOLLOW_UP = re.compile(r"\b(it|its|they|them|that|those|these|their|more|also)\b|^and\b", re.I)
+_FOLLOW_UP = re.compile(r"\b(it|its|they|them|those|these|their)\b", re.I)
 _CURRENT = re.compile(r"\b(current|currently|latest|today|now|recent|recently)\b", re.I)
 
 
@@ -173,6 +175,8 @@ def _assess(item: MemoryItem, now: datetime, freshness: timedelta,
         if not isinstance(evidence, list) or not 2 <= len(evidence) <= 9:
             return None, "invalid evidence"
         for ref in evidence:
+            if re.search(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", ref["uri"]):
+                return None, "unsafe evidence"
             meta = ref["metadata"]
             age = now - datetime.fromisoformat(meta["fetched_at"])
             if age < timedelta():
@@ -203,8 +207,10 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     if not enabled:
         return RecallReport(status="disabled")
     terms = _terms(message)[:8]
-    if previous_user and _FOLLOW_UP.search(message):
-        terms = list(dict.fromkeys(terms + _terms(previous_user)))[:8]
+    follow_up = bool(previous_user and (_FOLLOW_UP.search(message) or
+                     (not terms and re.search(r"\b(that|more|details)\b", message, re.I))))
+    prior = _terms(previous_user)[:4] if follow_up else []
+    terms = list(dict.fromkeys(prior + terms))[:8]
     if not terms or (store is None and not database.is_file()):
         return RecallReport()
     try:
@@ -213,21 +219,26 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
                 items, indexed = await _snapshot(session, terms)
     except OverflowError:
         return RecallReport(status="review", refresh_reasons=["too many matches"])
-    except (SQLAlchemyError, RuntimeError, OSError, TimeoutError):
+    except (SQLAlchemyError, RuntimeError, OSError, TimeoutError, ValueError, TypeError):
         logger.warning("Verified research recall unavailable")
         return RecallReport(status="unavailable")
 
     now = datetime.now(timezone.utc)
-    freshness = timedelta(days=30) if _CURRENT.search(message) else MAX_AGE
+    time_sensitive = _CURRENT.search(message) or (follow_up and _CURRENT.search(previous_user))
+    freshness = timedelta(days=30) if time_sensitive else MAX_AGE
     valid: dict[str, RecalledClaim] = {}
     withheld: dict[str, str] = {}
     scores: dict[str, int] = {}
+    relevant = set()
     for item in items:
         key = item.content.casefold()
         overlap = set(terms).intersection(_terms(item.content))
         if not overlap:
             continue
+        # Keep weaker matches for conflict detection, never as unrelated context.
         scores[key] = len(overlap)
+        if len(overlap) >= min(len(terms), 2) and (not prior or overlap.intersection(prior)):
+            relevant.add(key)
         fact, reason = _assess(item, now, freshness, indexed)
         if fact is None:
             withheld[key] = reason
@@ -238,12 +249,12 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
     keys = list(valid)
     for i, left in enumerate(keys):
         for right in keys[i + 1:]:
-            if claims_conflict(left, right):
+            if (left in relevant or right in relevant) and claims_conflict(left, right):
                 conflicting.update((left, right))
-    reasons = {reason for key, reason in withheld.items() if key not in valid}
+    reasons = {reason for key, reason in withheld.items() if key in relevant and key not in valid}
     if conflicting:
         reasons.add("conflict")
-    ranked = sorted((key for key in valid if key not in conflicting),
+    ranked = sorted((key for key in valid if key in relevant and key not in conflicting),
                     key=lambda k: (-scores[k], -valid[k].oldest.timestamp(), k))
     selected = []
     for key in ranked:

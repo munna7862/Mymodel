@@ -186,3 +186,8 @@ The independent reviewer approved the final implementation through 169a113. The 
 - [ ] Add shared verified memory selection and freshness checks.
 - [ ] Integrate chat surfaces, source details and opt-out.
 - [ ] Review, test, verify the dashboard and open a separate PR.
+
+## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Ignore common question words and require meaningful topic overlap. Prevent unrelated topic changes from inheriting the previous question. Preserve time sensitivity across genuine follow-ups and degrade gracefully on malformed dates.
+- [Security Officer] -> [Senior SDE]: Reject control characters in source paths before rendering. Cancel HTTP fallback when aborting chat, prevent late responses and clear state after disconnects.
