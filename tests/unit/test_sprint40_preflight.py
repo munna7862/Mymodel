@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from experiments.adapter import train40 as cli
 from experiments.adapter import train40_cuda as cuda
+from nova.training.model_registry import artifact_sha256
 
 
 CONFIG = dict(model_type="qwen2", architectures=["Qwen2ForCausalLM"], hidden_size=2048,
@@ -144,6 +145,12 @@ class Sprint40Test(unittest.TestCase):
         self.assertEqual(json.loads(path.read_text())["base_model_name_or_path"], self.ident)
         self.assertNotIn(str(self.root), path.read_text())
         self.assertFalse((adapter / "README.md").exists())
+        report = cuda._adapter_report(adapter)
+        self.assertEqual(report["adapter_sha256"], artifact_sha256(adapter))
+        self.assertEqual(report["adapter_files_sha256"], {
+            name: sha256((adapter / name).read_bytes()).hexdigest()
+            for name in ("adapter_config.json", "adapter_model.safetensors")
+        })
 
     def test_explicit_run_missing_gpu_stops_before_framework_import(self):
         buf = io.StringIO()

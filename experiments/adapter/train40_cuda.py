@@ -13,7 +13,7 @@ import time
 
 from .evidence import generate_partition
 from .pilot import exclusive_run
-from .train39 import CHOICES, FILES, choices_in_context, use_split
+from .train39 import CHOICES, FILES, adapter_digest, choices_in_context, use_split
 from .train40 import Refused, verify_snapshot
 
 MIB = 2**20
@@ -99,6 +99,15 @@ def _artifact(adapter: Path, verified: dict) -> None:
     if config.get("auto_mapping") or config.get("modules_to_save"):
         raise Refused("unexpected_adapter_metadata")
     config_path.write_text(json.dumps(config, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _adapter_report(artifact: Path) -> dict:
+    digest = adapter_digest(artifact)
+    hashes = {}
+    for name in FILES:
+        with (artifact / name).open("rb") as fd:
+            hashes[name] = file_digest(fd, "sha256").hexdigest()
+    return {"adapter_sha256": digest, "adapter_files_sha256": hashes}
 
 
 def _check_reload(model, artifact: Path, predict, expected: list[int]) -> None:
@@ -215,17 +224,14 @@ def trial(snapshot: Path, manifest: Path, verified: dict, output: Path) -> dict:
         torch.cuda.empty_cache()
         _guard(psutil, output, train_deadline, uuid, MIN_RUNNING_VRAM)
         _check_reload(model, artifact, predict, predictions)
-        adapter_hashes = {}
-        for name in FILES:
-            with (artifact / name).open("rb") as fd:
-                adapter_hashes[name] = file_digest(fd, "sha256").hexdigest()
+        adapter_report = _adapter_report(artifact)
         final_resources = _guard(psutil, output, train_deadline, uuid, MIN_RUNNING_VRAM)
         _, after = verify_snapshot(snapshot, manifest, verified["model_id"], verified["revision"])
         if after != verified:
             raise Refused("snapshot_changed")
         report = {
             "status": "completed", "ran_cuda": True, "snapshot": verified,
-            "adapter_sha256": adapter_hashes, "validation_reload_match": True,
+            **adapter_report, "validation_reload_match": True,
             "quantization": "nf4_double_fp16", "gpu": torch.cuda.get_device_name(),
             "peak_cuda_reserved_mib": torch.cuda.max_memory_reserved() // MIB, "phase_budgets_seconds": [LOAD_SECONDS, TRAIN_SECONDS], "max_tokens": MAX_TOKENS,
             "steps": len(losses), "validation": {"correct": validation_correct, "count": len(valid)},
