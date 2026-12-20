@@ -276,7 +276,22 @@ export class AgentChatConsole {
     }
     if (report.refresh_reasons.length) {
       const reasons = report.refresh_reasons.join(", ");
-      line(box, "p", `Refresh needed (${reasons}). Run a new research mission.`).className = "refresh";
+      line(box, "p", `Refresh needed (${reasons}).`).className = "refresh";
+      const question = this.lastSentMessage;
+      const prepare = line(box, "button", "Prepare refresh mission");
+      prepare.type = "button";
+      prepare.className = "btn btn-secondary";
+      prepare.addEventListener("click", () => {
+        const goal = document.getElementById("mission-goal-input");
+        if (!goal) return;
+        if (goal.value.trim() && goal.value !== question &&
+            !window.confirm("Replace the current mission goal with this question?")) return;
+        goal.value = question;
+        document.getElementById("mission-refresh").checked = true;
+        document.getElementById("mission-online").checked = false;
+        document.getElementById("nav-tab-missions").click();
+        goal.focus();
+      });
     }
     if (report.status === "unavailable") line(box, "p", "Research memory unavailable.");
     parent.appendChild(box);

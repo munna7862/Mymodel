@@ -110,6 +110,7 @@ export class MissionControlManager {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           goal, max_steps: maxSteps,
+          refresh: document.getElementById("mission-refresh")?.checked === true,
           online: document.getElementById("mission-online")?.checked === true,
         }),
       });
@@ -123,6 +124,8 @@ export class MissionControlManager {
       const data = await res.json();
       const online = document.getElementById("mission-online");
       if (online) online.checked = false;
+      const refresh = document.getElementById("mission-refresh");
+      if (refresh) refresh.checked = false;
       this.activeMissionId = data.mission_id;
       this.showToast(`Mission launched: ${data.mission_id}`, "success");
 
@@ -176,6 +179,7 @@ export class MissionControlManager {
       if (report) {
         report.textContent = [
           data.summary,
+          data.changes ? `Refresh: ${data.changes.reconfirmed} reconfirmed, ${data.changes.corrected} corrected, ${data.changes.disputed} disputed, ${data.changes.skipped} skipped.` : "",
           data.memories_saved != null ? `Verified memories saved: ${data.memories_saved}` : "",
           ...(data.verification ? [] : data.sources || []).map((url, i) => `[${i + 1}] ${url}`),
           ...(data.artifacts || []),

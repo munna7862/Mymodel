@@ -429,7 +429,7 @@ async def _run_mission_steps(
         require_running()
         result = await runner.execute_mission(
             plan.goal, max_steps=len(plan.steps), plan=plan, generate=generate, on_step=progress,
-            web_trace=mission.get("web"),
+            web_trace=mission.get("web"), refresh=mission.get("refresh", False),
         )
         require_running()
         if result.status != MissionStatus.COMPLETED:
@@ -445,6 +445,7 @@ async def _run_mission_steps(
         # Commit only after successful publication. A stopped or failed mission never learns.
         try:
             mission["memories_saved"] = await save_verified(result)
+            mission["changes"] = result.changes
         except Exception:
             logger.exception("Could not persist research conclusions")
             mission["summary"] += "\nVerified memory could not be saved."
@@ -472,6 +473,8 @@ async def launch_mission(
     http_request: Request = None,
 ) -> MissionSummaryResponse:
     """Plan a local-first research mission and run it unless a preview was requested."""
+    if request.refresh and http_request is not None and not local_chat(http_request):
+        raise HTTPException(status_code=403, detail="Research refresh requires a local, same-origin client.")
     if request.interactive:
         raise HTTPException(status_code=422, detail="Use nova plan --interactive for per-step approval.")
     web = None
@@ -501,7 +504,7 @@ async def launch_mission(
         created_at=time.time(), total_steps=len(steps),
     )
     mission = _records(state)[mission_id] = dict(
-        **summary.model_dump(), steps=steps, artifacts=[], sources=[], summary=None,
+        **summary.model_dump(), refresh=request.refresh, steps=steps, artifacts=[], sources=[], summary=None,
         web=WebTrace(engine=web.engine) if web is not None else None,
     )
     if not request.dry_run:
@@ -576,6 +579,7 @@ async def get_mission_detail(mission_id: str, state: MissionState = None) -> Mis
         artifacts=m.get("artifacts", []),
         sources=m.get("sources", []),
         summary=m.get("summary"),
+        refresh=m.get("refresh", False), changes=m.get("changes"),
         verification=m.get("verification"), memories_saved=m.get("memories_saved"), web=m.get("web"),
     )
 
