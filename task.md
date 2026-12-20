@@ -201,8 +201,8 @@ The independent technical and security reviewer approved the implementation thro
 ## Sprint 32 | Semantic memory and intelligent retrieval
 
 - [x] Plan the sprint against merged PR #39.
-- [ ] Catalogue and reproduce retrieval gaps.
-- [ ] Implement offline concept ranking and explain matches.
+- [x] Catalogue and reproduce retrieval gaps.
+- [x] Implement offline concept ranking and explain matches.
 - [ ] Review, benchmark, verify chat surfaces and open the PR.
 
 ## Sprint Review Comments & Refinement Loop
