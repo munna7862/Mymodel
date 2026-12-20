@@ -32,6 +32,7 @@ NETWORK_SECONDS = 45.0
 
 class QueryVisit(BaseModel):
     query: str
+    counterevidence: bool = False
     status: Literal["searching", "empty", "failed", "found", "timed out", "cancelled"] = "searching"
 
 
@@ -120,13 +121,20 @@ async def _crossref(client: httpx.AsyncClient, query: str) -> list[SearchResult]
     return results
 
 
+class ScheduledLimits(BaseModel, frozen=True, extra="forbid"):
+    """Per-attempt caps for authorized worker searches."""
+    queries: int = Field(ge=1, le=2, strict=True)
+    pages: int = Field(ge=2, le=4, strict=True)
+
+
 class LiveResearch:
     """Provider configuration. Only the operator may configure the SearXNG endpoint."""
 
-    def __init__(self, engine: Engine = "duckduckgo"):
+    def __init__(self, engine: Engine = "duckduckgo", *, scheduled: ScheduledLimits | None = None):
         if engine not in ENGINES:
             raise ValueError("Unsupported live search engine.")
         self.engine = engine
+        self.scheduled = scheduled
         self.limiter = DomainRateLimiter()
         self.search_limiter = DomainRateLimiter()
 
@@ -154,12 +162,15 @@ class ResearchSession:
         self.seen: set[str] = set()
         self.remaining = NETWORK_SECONDS
         self.rounds = 0
+        self.max_queries = client.scheduled.queries if client.scheduled else MAX_QUERIES
+        self.max_pages = client.scheduled.pages if client.scheduled else MAX_PAGES
 
     async def expand(self, passages: list[dict[str, str]], disputed: bool = False) -> bool:
         """Initial subqueries followed by at most one independent check."""
         if self.rounds >= 2 or self.remaining <= 0:
             return False
-        queries = focused_queries(self.goal)
+        # A scheduled goal is one explicit permission. Do not split it into other searches.
+        queries = [self.goal] if self.client.scheduled else focused_queries(self.goal)
         if self.rounds:
             suffix = " conflicting evidence" if disputed else " independent sources"
             queries = [" ".join(self.goal.split())[:450] + suffix]
@@ -170,9 +181,10 @@ class ResearchSession:
         try:
             async with asyncio.timeout(self.remaining):
                 for query in queries:
-                    if len(self.trace.queries) >= MAX_QUERIES or len(self.trace.pages) >= MAX_PAGES:
+                    if len(self.trace.queries) >= self.max_queries or len(self.trace.pages) >= self.max_pages:
                         break
                     await self._collect(query, passages)
+                    self.trace.queries[-1].counterevidence = self.rounds == 2 and disputed and before > 0
                     if self.trace.queries[-1].status == "failed":
                         self.trace.note = "Search provider unavailable. No substitute results were used."
                         self.remaining = 0
@@ -205,7 +217,7 @@ class ResearchSession:
         visit.status = "empty"
         count = 0
         for result in results[:6]:
-            if count >= 2 or len(self.trace.pages) >= MAX_PAGES:
+            if count >= 2 or len(self.trace.pages) >= self.max_pages:
                 break
             engine = result.source_engine.casefold().split(":")
             if engine[0] != self.client.engine or "mock" in engine:

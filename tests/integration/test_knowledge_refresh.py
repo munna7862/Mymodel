@@ -238,7 +238,8 @@ async def test_latest_cannot_hide_a_dispute():
 
 
 @pytest.mark.asyncio
-async def test_refresh_privacy():
+@pytest.mark.parametrize("mode", ["refresh", "from_chat"])
+async def test_refresh_privacy(mode):
     import httpx
     from nova.model.schemas import GenerationResult
 
@@ -247,7 +248,7 @@ async def test_refresh_privacy():
     app = create_app(provider=provider, identity_path=str(Path(__file__).resolve().parents[2] / "config/identity.yaml"))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
         url = "/api/v1/missions"
-        params = {"goal": "private refresh question", "refresh": True, "max_steps": 1}
+        params = {"goal": "private research question", mode: True, "max_steps": 1}
         with patch("nova.api.routes._mission_event", new_callable=AsyncMock) as broadcast:
             mid = (await client.post(url, json=params)).json()["mission_id"]
             task = app.state.missions[mid].get("task")
@@ -256,9 +257,13 @@ async def test_refresh_privacy():
             broadcast.assert_not_awaited()
         assert (await client.get(url)).json()[0]["mission_id"] == mid
         headers = {"Origin": "https://elsewhere.example"}
+        assert (await client.post(url, json=params, headers=headers)).status_code == 403
         assert (await client.get(url, headers=headers)).json() == []
         assert (await client.get(f"{url}/{mid}", headers=headers)).status_code == 404
         assert (await client.post(f"{url}/{mid}/stop", headers=headers)).status_code == 404
+        provider.set_model_name("test:cloud")
+        assert (await client.post(url, json=params)).status_code == 403
+        provider.set_model_name("local")
         provider.base_url = "https://other.example"
         assert (await client.post(url, json=params)).status_code == 403
     await app.state.agent.close()

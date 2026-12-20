@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, computed_field
 
 from nova.learning.schemas import EvidenceReference, SourceType
 from nova.learning.schemas import VerificationState as State
+from nova.memory.concepts import conflict_forms
 
 QUORUM = 2
 MAX_AGE = timedelta(days=365)
@@ -288,12 +289,16 @@ def _check(statement: str, sources: tuple[Source, ...], sentences: list[list[str
     if _review_only(text):
         reasons.append("requires manual review")
 
+    # Aliases can flag disagreement but never establish positive support.
+    forms = iter(conflict_forms([text] + [_key(q) for quotes in sentences for q in quotes]))
+    canonical = next(forms)
     support, conflicts = [], []
     for source, quotes in zip(sources, sentences):
         for quote in quotes:
+            normalized = next(forms)
             if text == _key(quote):
                 support.append(Match(index=source.index, quote=quote))
-            elif claims_conflict(text, _key(quote)):
+            elif claims_conflict(text, _key(quote)) or claims_conflict(canonical, normalized):
                 conflicts.append(Match(index=source.index, quote=quote))
     matched = {m.index for m in support}
     cited = [s for s in sources if s.index in ids and s.index in matched]

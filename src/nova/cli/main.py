@@ -67,8 +67,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", help="Available subcommands")
 
-    maintenance = subparsers.add_parser("maintenance", help="Plan or run local knowledge maintenance")
-    maintenance.add_argument("action", choices=["plan", "run", "watch", "status"])
+    maintenance = subparsers.add_parser("maintenance", help="Plan or run knowledge maintenance with optional public questions")
+    maintenance.add_argument("action", choices=["gaps", "plan", "run", "watch", "status"])
+    maintenance.add_argument("--research", action="append", default=[], metavar="QUESTION",
+                             help="Authorize this public question and an evidence check for this run or watch session. "
+                                  "Repeat for up to 20 questions. Plan only previews.")
+    maintenance.add_argument("--search-provider", choices=ENGINES, default="duckduckgo")
     maintenance.add_argument("--config", type=Path, default=Path("config/scheduler.yaml"))
     maintenance.add_argument("--model", default="nchapman/dolphin3.0-qwen2.5:3b")
 

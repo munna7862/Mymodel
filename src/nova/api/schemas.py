@@ -194,6 +194,7 @@ class MissionLaunchRequest(BaseModel):
     """Payload for POST /api/v1/missions."""
 
     goal: str = Field(..., min_length=1, max_length=4096, description="Research or task goal for NovaAgent.")
+    from_chat: bool = Field(default=False, strict=True, description="Protect a private chat handoff.")
     refresh: bool = Field(default=False, strict=True, description="Recheck previously verified research.")
     online: bool = Field(default=False, strict=True, description="Permit goal-derived searches for this mission.")
     max_steps: Optional[int] = Field(default=10, ge=1, le=50, description="Maximum ReAct plan steps.")

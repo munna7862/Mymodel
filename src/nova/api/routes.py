@@ -432,13 +432,13 @@ async def _run_mission_steps(
         row["output"] = step.output
         if step.status == "completed":
             mission["completed_steps"] = step.step_index
-        if not mission.get("refresh"):
+        if not mission.get("private"):
             await _mission_event(hub, mission_id, f"Step {step.step_index} {row['status']}", step.title)
         require_running()
 
     failure = "Mission execution failed. Check the provider and local document index."
     try:
-        if not mission.get("refresh"):
+        if not mission.get("private"):
             await _mission_event(hub, mission_id, "Mission Launched", plan.goal)
         require_running()
         result = await runner.execute_mission(
@@ -476,7 +476,7 @@ async def _run_mission_steps(
             if row["status"] == "RUNNING":
                 row["status"] = "FAILED"
         mission.update(status="FAILED", completed_at=time.time(), summary=failure)
-    if not mission.get("refresh"):
+    if not mission.get("private"):
         await _mission_event(hub, mission_id, f"Mission {mission['status']}", mission["summary"])
 
 
@@ -488,10 +488,11 @@ async def launch_mission(
     http_request: Request = None,
 ) -> MissionSummaryResponse:
     """Plan a local-first research mission and run it unless a preview was requested."""
-    if request.refresh and not local_provider(agent.provider):
-        raise HTTPException(status_code=403, detail="Research refresh requires a local model.")
-    if request.refresh and http_request is not None and not local_chat(http_request):
-        raise HTTPException(status_code=403, detail="Research refresh requires a local, same-origin client.")
+    private = request.refresh or request.from_chat
+    if private and not local_provider(agent.provider):
+        raise HTTPException(status_code=403, detail="Private research requires a local model.")
+    if private and http_request is not None and not local_chat(http_request):
+        raise HTTPException(status_code=403, detail="Private research requires a local, same-origin client.")
     if request.interactive:
         raise HTTPException(status_code=422, detail="Use nova plan --interactive for per-step approval.")
     web = None
@@ -521,7 +522,7 @@ async def launch_mission(
         created_at=time.time(), total_steps=len(steps),
     )
     mission = _records(state)[mission_id] = dict(
-        **summary.model_dump(), refresh=request.refresh, steps=steps, artifacts=[], sources=[], summary=None,
+        **summary.model_dump(), refresh=request.refresh, private=private, steps=steps, artifacts=[], sources=[], summary=None,
         web=WebTrace(engine=web.engine) if web is not None else None,
     )
     if not request.dry_run:
@@ -558,7 +559,7 @@ async def shutdown_missions(missions: MissionRecords) -> None:
 
 
 def _visible(mission: dict[str, Any], request: Request | None) -> bool:
-    return not mission.get("refresh") or request is None or local_chat(request)
+    return not mission.get("private") or request is None or local_chat(request)
 
 
 @router.get("/missions", response_model=list[MissionSummaryResponse], summary="List all missions")
@@ -625,7 +626,7 @@ async def stop_mission(mission_id: str, state: MissionState = None, http_request
         if task is not None:
             task.cancel()
         hub = state.live_hub if state is not None else live_hub
-        if not m.get("refresh"):
+        if not m.get("private"):
             await _mission_event(hub, mission_id, "Mission Stopped", "Mission cancelled by user.")
 
     return MissionStopResponse(

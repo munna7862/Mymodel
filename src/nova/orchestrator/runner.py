@@ -185,6 +185,8 @@ class NovaOrchestrator:
                     MemoryItemCreate(
                         type=MemoryType.EPISODIC,
                         content=f"User: {prompt}\nNova: {response_text}",
+                        source_type="recall_miss" if recalled.status == "empty" and
+                        prompt.strip().endswith("?") and prompt.isprintable() else None,
                         importance=0.8,
                         confidence=1.0,
                     )

@@ -253,7 +253,9 @@ export class AgentChatConsole {
   }
 
   _showRecall(parent, report) {
-    if (!parent || !report || ["disabled", "empty"].includes(report.status)) return;
+    if (!parent || !report || report.status === "disabled") return;
+    const missing = report.status === "empty" && this.lastSentMessage.trim().endsWith("?");
+    if (report.status === "empty" && !missing) return;
     const box = document.createElement("div");
     box.className = "chat-recall";
     const line = (container, tag, label) => {
@@ -274,11 +276,12 @@ export class AgentChatConsole {
       });
       box.appendChild(details);
     }
-    if (report.refresh_reasons.length) {
+    if (missing || report.refresh_reasons.length) {
       const reasons = report.refresh_reasons.join(", ");
-      line(box, "p", `Refresh needed (${reasons}).`).className = "refresh";
+      line(box, "p", missing ? "No verified research matched this question." :
+        `Refresh needed (${reasons}).`).className = "refresh";
       const question = this.lastSentMessage;
-      const prepare = line(box, "button", "Prepare refresh mission");
+      const prepare = line(box, "button", missing ? "Prepare research mission" : "Prepare refresh mission");
       prepare.type = "button";
       prepare.className = "btn btn-secondary";
       prepare.addEventListener("click", () => {
@@ -287,7 +290,8 @@ export class AgentChatConsole {
         if (goal.value.trim() && goal.value !== question &&
             !window.confirm("Replace the current mission goal with this question?")) return;
         goal.value = question;
-        document.getElementById("mission-refresh").checked = true;
+        goal.dataset.fromChat = "true";
+        document.getElementById("mission-refresh").checked = !missing;
         document.getElementById("mission-online").checked = false;
         document.getElementById("nav-tab-missions").click();
         goal.focus();
