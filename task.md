@@ -185,10 +185,14 @@ The independent reviewer approved the final implementation through 169a113. The 
 - [x] Catalogue recall cases and establish failing tests.
 - [x] Add shared verified memory selection and freshness checks.
 - [x] Integrate chat surfaces, source details and opt-out.
-- [ ] Review, test, verify the dashboard and open a separate PR.
+- [x] Review, test, verify the dashboard and open [PR #39](https://github.com/munna7862/Mymodel/pull/39).
 
 ## Sprint Review Comments & Refinement Loop
 
 - [Dev Architect] -> [Senior SDE]: Ignore common question words and require meaningful topic overlap. Prevent unrelated topic changes from inheriting the previous question. Preserve time sensitivity across genuine follow-ups and degrade gracefully on malformed dates.
 - [Security Officer] -> [Senior SDE]: Reject control characters in source paths before rendering. Cancel HTTP fallback when aborting chat, prevent late responses and clear state after disconnects.
 - [Security Officer] -> [Senior SDE]: Reject C1 and directional controls in the claim as well as the source path. Exercise both prompt generation and display.
+
+### Sprint 31 review outcome
+
+The independent technical and security reviewer approved the implementation at 656dcfc. The local suite passed 764 tests with eight hardware exclusions. The [acceptance report](docs/testing/qa_review_sprint_31.md) covers the browser HTTP fallback and the separate live WebSocket check. [PR #39](https://github.com/munna7862/Mymodel/pull/39) awaits human merge.
