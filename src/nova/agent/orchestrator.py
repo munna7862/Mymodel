@@ -8,6 +8,7 @@ from nova.agent.context import ContextBuilder
 from nova.agent.schemas import AgentResponse, ChatMessage
 from nova.identity.manager import IdentityManager
 from nova.model.provider import ModelProvider
+from nova.memory.recall import RecallReport, local_provider, recall
 from nova.model.schemas import HealthStatus, ModelInfo
 
 
@@ -39,6 +40,12 @@ class NovaAgent:
         """Access the underlying model provider abstraction."""
         return self._provider
 
+    async def research_context(
+        self, message: str, history: Optional[List[ChatMessage]], *, enabled: bool = True,
+    ) -> RecallReport:
+        previous = next((m.content for m in reversed(history or []) if m.role == "user"), "")
+        return await recall(message, previous_user=previous, enabled=enabled and local_provider(self.provider))
+
     async def generate(
         self,
         message: str,
@@ -48,10 +55,14 @@ class NovaAgent:
         top_p: Optional[float] = None,
         model_name: Optional[str] = None,
         extra_options: Optional[Dict[str, Any]] = None,
+        *,
+        research: RecallReport | None = None,
     ) -> AgentResponse:
         """Generate a complete assistant response synchronously."""
+        if research is None:
+            research = await self.research_context(message, history)
         request = self._context_builder.build_generation_request(
-            user_input=message,
+            user_input=research.augment(message),
             history=history,
             max_tokens=max_tokens,
             temperature=temperature,
@@ -68,7 +79,7 @@ class NovaAgent:
                 usage=result.usage,
                 timing=result.timing,
                 finish_reason=result.finish_reason,
-                metadata=result.metadata,
+                metadata={**result.metadata, "recall": research.model_dump(mode="json")},
             )
         except asyncio.CancelledError:
             # Propagate task cancellation cleanly
@@ -83,10 +94,14 @@ class NovaAgent:
         top_p: Optional[float] = None,
         model_name: Optional[str] = None,
         extra_options: Optional[Dict[str, Any]] = None,
+        *,
+        research: RecallReport | None = None,
     ) -> AsyncIterator[str]:
         """Stream assistant response tokens incrementally."""
+        if research is None:
+            research = await self.research_context(message, history)
         request = self._context_builder.build_generation_request(
-            user_input=message,
+            user_input=research.augment(message),
             history=history,
             max_tokens=max_tokens,
             temperature=temperature,

@@ -34,6 +34,7 @@ from nova.api.schemas import (
     TrainingMetricsResponse,
 )
 from nova.api.websocket import LiveBroadcastHub, live_hub
+from nova.memory.recall import RecallReport
 from nova.model.mock import MockProvider
 from nova.ui.research_report import plain, render_evidence, render_web
 from nova.search.live import WebTrace
@@ -398,7 +399,9 @@ async def _run_mission_steps(
 
     async def generate(prompt: str) -> str:
         require_running()
-        response = await agent.generate(message=prompt, max_tokens=512, temperature=0.3)
+        # Research missions must establish their own evidence independently of past answers.
+        response = await agent.generate(message=prompt, max_tokens=512, temperature=0.3,
+                                        research=RecallReport(status="disabled"))
         require_running()
         return response.text
 

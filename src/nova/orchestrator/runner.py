@@ -11,6 +11,7 @@ from nova.agents.coordinator import SequentialCognitiveCoordinator
 from nova.identity.manager import IdentityManager
 from nova.memory.models import MemoryItemCreate, MemoryType
 from nova.memory.retrieval import HybridRetrievalEngine
+from nova.memory.recall import local_provider, recall
 from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.model.mock import MockProvider
 from nova.model.provider import ModelProvider
@@ -120,6 +121,7 @@ class NovaOrchestrator:
         prompt: str,
         user_id: str = "default",
         with_tools: bool = True,
+        use_memory: bool = True,
     ) -> Dict[str, Any]:
         """Process an interactive user query through the cognitive stack."""
         if not self._initialized:
@@ -127,36 +129,14 @@ class NovaOrchestrator:
 
         start_t = time.time()
 
-        # 1. Retrieve relevant memory context from SQLite store or Hybrid engine
-        memory_context: List[str] = []
-        if self.retrieval_engine is not None:
-            try:
-                results = await self.retrieval_engine.retrieve(prompt, limit=5)
-                memory_context = [r.memory_item.content for r in results]
-            except Exception as e:
-                logger.warning("Retrieval error in orchestrator: %s", e)
-        elif self.memory_store is not None:
-            try:
-                stopwords = {"what", "this", "that", "with", "from", "your", "have", "tell", "show", "know", "about", "which", "where", "when", "does", "will", "is", "our", "are"}
-                clean_prompt = prompt.lower().replace("?", " ").replace(".", " ").replace(",", " ")
-                keywords = [w.strip() for w in clean_prompt.split() if len(w.strip()) >= 3 and w.strip() not in stopwords]
-                
-                found_items = []
-                for kw in keywords[:4]:
-                    items = await self.memory_store.query(search_query=kw, limit=4)
-                    found_items.extend(items)
-
-                # Also retrieve latest episodic records for recent context across restarts
-                recent_items = await self.memory_store.query(limit=6, order_by="created_at", order_desc=True)
-                found_items.extend(recent_items)
-
-                seen = set()
-                for item in found_items:
-                    if item.id not in seen and item.content:
-                        seen.add(item.id)
-                        memory_context.append(item.content)
-            except Exception as e:
-                logger.warning("Direct memory query error: %s", e)
+        # Revalidate factual context against the authoritative store on each turn.
+        previous = next((m["content"] for m in reversed(self._conversation_history) if m["role"] == "user"), "")
+        recalled = await recall(
+            prompt, previous_user=previous,
+            store=self.retrieval_engine.sqlite_store if self.retrieval_engine else self.memory_store,
+            enabled=use_memory and local_provider(self.provider),
+        )
+        memory_context = [item.claim for item in recalled.items]
 
         # 2. Emit start event
         await self.event_bus.publish(
@@ -169,26 +149,19 @@ class NovaOrchestrator:
 
         # 3. Format Prompt with dialogue history and retrieved long-term context
         system_prompt = self.identity_manager.render_system_prompt()
-        if memory_context:
-            system_prompt += "\n\nRetrieved Long-Term Knowledge & Memory Records:\n" + "\n".join(f"- {c}" for c in memory_context[:6])
-
         prompt_parts: List[str] = []
-        if memory_context:
-            prompt_parts.append(
-                "Relevant Memory Context:\n" + "\n".join(f"- {c}" for c in memory_context[:6])
-            )
         if self._conversation_history:
             recent_turns = self._conversation_history[-6:]
             dialogue_snippet = "\n".join(f"{t['role'].capitalize()}: {t['content']}" for t in recent_turns)
             prompt_parts.append(f"Recent Conversation:\n{dialogue_snippet}")
 
-        prompt_parts.append(f"User: {prompt}")
+        prompt_parts.append(f"User: {recalled.augment(prompt)}")
         full_prompt = "\n\n".join(prompt_parts)
 
         gen_result = await self.provider.generate(
             GenerationRequest(
                 prompt=full_prompt,
-                system_prompt=system_prompt,
+                system=system_prompt,
             )
         )
         response_text = gen_result.text
@@ -196,6 +169,7 @@ class NovaOrchestrator:
         # Append to active in-session conversation history
         self._conversation_history.append({"role": "user", "content": prompt})
         self._conversation_history.append({"role": "assistant", "content": response_text})
+        self._conversation_history = self._conversation_history[-6:]
 
         # 4. Tool execution check (mock or real if tool requested)
         tool_results: List[Dict[str, Any]] = []
@@ -241,6 +215,7 @@ class NovaOrchestrator:
         return {
             "response": response_text,
             "memory_context": memory_context,
+            "recall": recalled.model_dump(mode="json"),
             "tool_results": tool_results,
             "duration_seconds": duration,
         }
