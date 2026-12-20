@@ -15,6 +15,7 @@ import datetime
 import json
 import os
 import re
+import tempfile
 import time
 import uuid
 from contextlib import contextmanager
@@ -101,10 +102,34 @@ class LearningConsent(BaseModel):
 
 
 class ConsentStore:
-    """Reads and writes the consent file atomically. A missing or malformed file means no consent."""
+    """Reads and writes the consent file atomically. A missing or malformed file means no consent.
 
-    def __init__(self, path: Union[str, Path]) -> None:
+    Grants and revocations hold a short lock that the scheduler also takes for its final consent check
+    and candidate registration, so a completed revocation can never land between the two.
+    """
+
+    def __init__(self, path: Union[str, Path], lock_timeout_s: float = 30.0) -> None:
         self.path = Path(path)
+        self.lock_path = self.path.with_name(self.path.name + ".lock")
+        self.lock_timeout_s = lock_timeout_s
+
+    @contextmanager
+    def locked(self) -> Iterator[None]:
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        deadline = time.monotonic() + self.lock_timeout_s
+        while True:
+            try:
+                fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.close(fd)
+                break
+            except FileExistsError:
+                if time.monotonic() >= deadline:
+                    raise LearningBusyError(f"Consent is locked ('{self.lock_path}').")
+                time.sleep(0.02)
+        try:
+            yield
+        finally:
+            self.lock_path.unlink(missing_ok=True)
 
     def read(self) -> Tuple[Optional[LearningConsent], Optional[str]]:
         if not self.path.exists():
@@ -125,10 +150,15 @@ class ConsentStore:
 
     def _write(self, consent: LearningConsent) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_name(f".{self.path.name}.tmp")
-        temp.write_text(json.dumps(consent.model_dump(mode="json"), indent=2, sort_keys=True) + "\n",
-                        encoding="utf-8")
-        os.replace(temp, self.path)
+        fd, staging = tempfile.mkstemp(prefix=f".{self.path.name}.", suffix=".staging", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps(consent.model_dump(mode="json"), indent=2, sort_keys=True) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(staging, self.path)
+        finally:
+            Path(staging).unlink(missing_ok=True)
 
     def grant(
         self,
@@ -142,6 +172,10 @@ class ConsentStore:
     ) -> LearningConsent:
         if not 0 < days <= MAX_GRANT.days:
             raise ValueError(f"days must be more than 0 and at most {MAX_GRANT.days}")
+        with self.locked():
+            return self._grant(granted_by, days, allowed_sources, allow_synthetic, max_cycles_per_day, now)
+
+    def _grant(self, granted_by, days, allowed_sources, allow_synthetic, max_cycles_per_day, now):
         now = now or _utc_now()
         previous, _ = self.read()
         consent = LearningConsent(
@@ -158,6 +192,10 @@ class ConsentStore:
         return consent
 
     def revoke(self, now: Optional[datetime.datetime] = None) -> Optional[LearningConsent]:
+        with self.locked():
+            return self._revoke(now)
+
+    def _revoke(self, now: Optional[datetime.datetime]) -> Optional[LearningConsent]:
         previous, _ = self.read()
         if previous is None:
             if self.path.exists():
@@ -251,6 +289,20 @@ class CycleLedger:
             self._append({"type": "claim", "attempt_id": attempt_id, "consent_id": consent.consent_id,
                           "consent_version": consent.version, "at_utc": now.isoformat()})
             return attempt_id
+
+    def record_training_start(self, consent: LearningConsent, attempt_id: str, candidate_id: str,
+                              lineage_hashes: List[str]) -> None:
+        """Bind a candidate's checkpoints to the consent and inputs that produced them."""
+        with self._locked():
+            self._append({"type": "training_start", "at_utc": _utc_now().isoformat(),
+                          "attempt_id": attempt_id, "candidate_id": candidate_id,
+                          "consent_id": consent.consent_id, "consent_version": consent.version,
+                          "lineage_hashes": sorted(lineage_hashes)})
+
+    def training_provenance(self, candidate_id: str) -> Optional[Dict[str, Any]]:
+        starts = [e for e in self.entries() if e.get("type") == "training_start"
+                  and e.get("candidate_id") == candidate_id]
+        return starts[0] if starts else None
 
     def record_outcome(self, **fields: Any) -> None:
         with self._locked():

@@ -12,6 +12,14 @@
 - **Exact-match leak guard is not semantic:** stated in the module and here.
 - **Status read-only, no promote, publish or broader access:** tested.
 
+## Kira's code review of `ce74d36`
+
+1. **Resume is bound to the grant and inputs that produced the checkpoint.** When training starts, the ledger records the candidate, consent id and version and the input lineage hashes. A resume needs that record and the same consent id and version; otherwise it is refused (a pause under a broad grant followed by a revoke and a narrower grant can't resume). Resumed rows must be inputs of the paused run; others are dropped and counted. A checkpoint with no record is refused.
+2. **No gap between the final check and registration.** Grants, revocations and the scheduler's final consent check plus `register_candidate` share a short consent lock, so a revocation lands before both or after both (tested by revoking from another thread during registration). Consent writes use unique staging files; twelve concurrent grants and revocations leave one valid file and no staging or lock files.
+3. **Cleanup:** the running marker is cleared in a nested `finally`, even if writing the outcome fails.
+
+Revocation stops training at the next step boundary, not instantly; a step that is running finishes first.
+
 ## Behaviour changes for existing callers
 
 - Default scheduler config has no held-out benchmark, so learning is off until an operator exports the Sprint 38 benchmark, sets `heldout_dataset_dir` and gives consent. That is deliberate.

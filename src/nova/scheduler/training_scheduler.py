@@ -301,9 +301,11 @@ class TrainingScheduler:
         try:
             return self._gated_cycle(result, consent, guard, candidate_samples_override)
         finally:
-            if result.attempt_id or result.samples_curated:
-                self.learning_gate.ledger.record_outcome(**self._audit(result))
-            self.learning_gate.ledger.end_cycle()
+            try:
+                if result.attempt_id or result.samples_curated:
+                    self.learning_gate.ledger.record_outcome(**self._audit(result))
+            finally:
+                self.learning_gate.ledger.end_cycle()
 
     def _open_gate(self, result: TrainingCycleResult) -> Tuple[Optional[LearningConsent], Optional[HeldOutGuard]]:
         consent, problem = self.learning_gate.consent_store.check()
@@ -448,6 +450,7 @@ class TrainingScheduler:
         candidate_id = self.generate_candidate_id()
         self._active_candidate_id = candidate_id
         result.candidate_id = candidate_id
+        gate.ledger.record_training_start(consent, result.attempt_id, candidate_id, result.lineage_hashes)
 
         # Verify candidate directory does not overlap champion
         candidate_target_dir = Path(self.config.candidates_dir) / candidate_id
@@ -488,17 +491,18 @@ class TrainingScheduler:
             result.steps_completed = trainer.current_step
             result.checkpoint_path = str(candidate_target_dir)
 
-            if not gate.still_valid(consent):
-                return self._consent_abort(result, "after training")
-
-            # Register into Candidate Registry as REGISTERED (Never auto-promoted)
-            meta = self.registry.register_candidate(
-                candidate_id=candidate_id,
-                adapter_source_dir=candidate_target_dir,
-                base_model_name_or_path=self.config.base_model_name_or_path,
-                training_manifest=manifest.model_dump(),
-                tags=["autonomous_idle", "qlora", "phase_9"],
-            )
+            # Final check and registration share the consent lock, so a revocation lands before or after both.
+            with gate.consent_store.locked():
+                if not gate.still_valid(consent):
+                    return self._consent_abort(result, "after training")
+                # Register into Candidate Registry as REGISTERED (Never auto-promoted)
+                meta = self.registry.register_candidate(
+                    candidate_id=candidate_id,
+                    adapter_source_dir=candidate_target_dir,
+                    base_model_name_or_path=self.config.base_model_name_or_path,
+                    training_manifest=manifest.model_dump(),
+                    tags=["autonomous_idle", "qlora", "phase_9"],
+                )
 
             result.state = TrainingSchedulerState.COMPLETED
             result.registered_metadata = meta.model_dump()
@@ -574,8 +578,10 @@ class TrainingScheduler:
             return self._gated_resume(result, consent, guard, candidate_id, candidate_dir, latest_ckpt,
                                       dataset_samples)
         finally:
-            self.learning_gate.ledger.record_outcome(**self._audit(result))
-            self.learning_gate.ledger.end_cycle()
+            try:
+                self.learning_gate.ledger.record_outcome(**self._audit(result))
+            finally:
+                self.learning_gate.ledger.end_cycle()
 
     def _gated_resume(
         self,
@@ -588,11 +594,24 @@ class TrainingScheduler:
         dataset_samples: List[Dict[str, Any]],
     ) -> TrainingCycleResult:
         gate = self.learning_gate
+        origin = gate.ledger.training_provenance(candidate_id)
+        if origin is None or (origin.get("consent_id"), origin.get("consent_version")) != (
+                consent.consent_id, consent.version):
+            result.state = TrainingSchedulerState.ABORTED
+            result.reasons.append(
+                "PROVENANCE: this checkpoint was not produced under the current consent (or has no record); "
+                "start a new cycle instead of resuming"
+            )
+            result.completed_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            return result
+        original_inputs = set(origin.get("lineage_hashes") or [])
         allowed = {s.value for s in consent.allowed_sources}
         kept: List[Dict[str, Any]] = []
         dropped: Counter = Counter()
         for sample in dataset_samples:
-            if sample.get("source_type") not in allowed:
+            if str(sample.get("lineage_hash")) not in original_inputs:
+                dropped["not an input of the paused run"] += 1
+            elif sample.get("source_type") not in allowed:
                 dropped["source is not in the consent"] += 1
             elif guard.problem_text(f"{sample.get('prompt', '')}\n{sample.get('completion', '')}"):
                 dropped["mentions a held-out benchmark entity"] += 1
@@ -651,17 +670,17 @@ class TrainingScheduler:
             result.steps_completed = trainer.current_step
             result.checkpoint_path = str(candidate_dir)
 
-            if not gate.still_valid(consent):
-                return self._consent_abort(result, "after training")
-
-            meta = self.registry.register_candidate(
-                candidate_id=candidate_id,
-                adapter_source_dir=candidate_dir,
-                base_model_name_or_path=self.config.base_model_name_or_path,
-                training_manifest=manifest.model_dump(),
-                tags=["resumed", "qlora", "phase_9"],
-                overwrite=True,
-            )
+            with gate.consent_store.locked():
+                if not gate.still_valid(consent):
+                    return self._consent_abort(result, "after training")
+                meta = self.registry.register_candidate(
+                    candidate_id=candidate_id,
+                    adapter_source_dir=candidate_dir,
+                    base_model_name_or_path=self.config.base_model_name_or_path,
+                    training_manifest=manifest.model_dump(),
+                    tags=["resumed", "qlora", "phase_9"],
+                    overwrite=True,
+                )
 
             result.state = TrainingSchedulerState.COMPLETED
             result.registered_metadata = meta.model_dump()

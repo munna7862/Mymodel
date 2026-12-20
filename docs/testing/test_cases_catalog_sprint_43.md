@@ -14,3 +14,4 @@ All in `tests/unit/test_sprint_43_opt_in_learning.py`, offline, with the existin
 - The scheduler and gate import no registry, promotion or network module and contain no promote call.
 - `enable` without a typed yes writes nothing; more than 7 days is refused; `status --json` reports the consent and creates no files; `disable` turns learning off.
 - Existing scheduler and idle-loop tests use a `learning_consented` fixture; resumed datasets carry their source type and lineage hash.
+- Review fixes: resume under a new grant and resume without a provenance record are refused; resumed rows that weren't inputs of the paused run are dropped; a revoke issued during registration waits until registration ends; concurrent grants and revokes leave one valid consent with no staging or lock files; a failing outcome write still clears the running marker.

@@ -155,7 +155,8 @@ def test_consented_cycle_registers_and_audits_without_text(env):
     assert result.state == TrainingSchedulerState.COMPLETED
     assert (result.consent_id, result.consent_version) == (consent.consent_id, consent.version)
     entries = env["ledger"].entries()
-    assert [e["type"] for e in entries] == ["claim", "outcome"]
+    assert [e["type"] for e in entries] == ["claim", "training_start", "outcome"]
+    assert entries[1]["consent_id"] == consent.consent_id and entries[1]["candidate_id"] == result.candidate_id
     outcome = entries[-1]
     assert outcome["registered"] is True and outcome["lineage_hashes"] == ["hash_0001", "hash_0002", "hash_0003"]
     assert "Explain concept" not in json.dumps(entries)
@@ -343,3 +344,106 @@ def test_cli_enable_needs_confirmation_and_status_is_read_only(env, tmp_path, mo
     assert sorted(p.name for p in (tmp_path / "learning").iterdir()) == before
     assert cli(["learning", "disable", "--consent-path", consent]) == 0
     assert env["store"].check()[0] is None
+
+
+# ---------------------------------------------------------------- Kira's review of ce74d36
+
+def _pause(env, sched):
+    sched.interrupt_handler.request_interrupt("USER_ACTIVITY")
+    paused = sched.run_cycle(candidate_samples_override=samples())
+    assert paused.state == TrainingSchedulerState.PAUSED
+    return paused
+
+
+def _rows(n=3):
+    return [{"prompt": s.input_text, "completion": s.target_text, "source_type": s.source_type.value,
+             "lineage_hash": s.provenance.lineage_hash} for s in samples(n)]
+
+
+def test_resume_under_a_new_grant_is_refused(env):
+    env["store"].grant("Munna", 1, list(EligibleSource), allow_synthetic=True, max_cycles_per_day=5)
+    sched, registry, _ = env["make"]()
+    paused = _pause(env, sched)
+    env["store"].revoke()
+    grant(env)  # narrower, non-synthetic grant
+    result = sched.resume_training(candidate_id=paused.candidate_id, dataset_samples=_rows())
+    assert result.state == TrainingSchedulerState.ABORTED and "PROVENANCE" in result.reasons[0]
+    assert registry.list_candidates() == []
+
+
+def test_resume_without_provenance_is_refused(env, tmp_path):
+    grant(env)
+    sched, registry, _ = env["make"]()
+    stray = tmp_path / "candidates" / "candidate_stray" / "checkpoint-3"
+    stray.mkdir(parents=True)
+    result = sched.resume_training(candidate_id="candidate_stray", dataset_samples=_rows())
+    assert result.state == TrainingSchedulerState.ABORTED and "PROVENANCE" in result.reasons[0]
+
+
+def test_resume_only_uses_the_paused_runs_inputs(env):
+    grant(env)
+    sched, registry, _ = env["make"]()
+    paused = _pause(env, sched)
+    extra = create_sample(42)
+    rows = _rows() + [{"prompt": extra.input_text, "completion": extra.target_text,
+                       "source_type": extra.source_type.value, "lineage_hash": extra.provenance.lineage_hash}]
+    result = sched.resume_training(candidate_id=paused.candidate_id, dataset_samples=rows)
+    assert result.state == TrainingSchedulerState.COMPLETED
+    assert result.dropped_samples == {"not an input of the paused run": 1}
+    assert "hash_0042" not in result.lineage_hashes
+
+
+def test_revocation_waits_for_an_in_progress_registration(env, monkeypatch):
+    """Ordering 1: registration holds the consent lock, so a revoke issued meanwhile lands after it."""
+    grant(env)
+    sched, registry, _ = env["make"]()
+    original = registry.register_candidate
+    state = {}
+
+    def register_while_someone_revokes(*args, **kwargs):
+        revoker = threading.Thread(target=env["store"].revoke)
+        revoker.start()
+        revoker.join(timeout=0.3)
+        state["revoke_finished_during_registration"] = not revoker.is_alive()
+        meta = original(*args, **kwargs)
+        state["thread"] = revoker
+        return meta
+
+    monkeypatch.setattr(registry, "register_candidate", register_while_someone_revokes)
+    result = sched.run_cycle(candidate_samples_override=samples())
+    state["thread"].join(timeout=5)
+    assert state["revoke_finished_during_registration"] is False
+    assert result.state == TrainingSchedulerState.COMPLETED
+    assert env["store"].check()[0] is None  # the revoke completed right after
+
+
+def test_concurrent_grants_and_revokes_leave_one_valid_file(env):
+    def flip(i):
+        if i % 2:
+            env["store"].revoke()
+        else:
+            grant(env)
+
+    threads = [threading.Thread(target=flip, args=(i,)) for i in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    consent, problem = env["store"].read()
+    assert consent is not None and problem is None
+    folder = Path(env["paths"]["consent_path"]).parent
+    assert not [p for p in folder.iterdir() if p.name.endswith((".staging", ".lock"))]
+    assert consent.version == 12
+
+
+def test_ledger_failure_still_clears_the_running_marker(env, monkeypatch):
+    grant(env)
+    sched, _, _ = env["make"]()
+
+    def broken(**fields):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(sched.learning_gate.ledger, "record_outcome", broken)
+    with pytest.raises(OSError):
+        sched.run_cycle(candidate_samples_override=samples())
+    assert not Path(env["paths"]["ledger_path"] + ".running").exists()
