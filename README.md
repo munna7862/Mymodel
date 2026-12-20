@@ -105,7 +105,7 @@ Only fully verified refresh reports with no recorded conflicts can update memory
 
 Refresh uses conservative English rules for negation, selected single-valued relationships and simple counts such as *Atlas has 12 stations*. Reworded findings or historical measurements may not qualify. Use ordinary missions for new topics. A refresh checks at most 16 findings against 10,000 stored research records with at most 128 related records. It skips ambiguous or oversized batches. Local history shows each saved decision, reason, mission, source and prior version. Skipped attempts do not create revisions.
 
-### Schedule local knowledge maintenance
+### Schedule knowledge maintenance
 
 From the project root, preview the queue without starting a model or changing memory. Then start the worker in its own terminal if you want periodic checks.
 
@@ -116,7 +116,7 @@ uv run nova maintenance watch
 
 The worker checks immediately, then waits between cycles. Keep the terminal open and stop with Ctrl+C. Starting NOVA, the dashboard or the API alone does not enable maintenance. Use `uv run nova maintenance run` for one governed cycle. A manually started cycle may defer because typing counts as activity. Use `--model` to select a locally installed Ollama tag and `--config` for a different scheduler YAML file.
 
-NOVA groups eligible verified claims by their original mission question. It prioritizes disputes, changed sources, expired evidence and aging evidence in that order. Importance and age break ties. The planner checks up to 10,000 records. It skips invalid evidence and simulations. Preview includes the original questions, so treat its output as private. A due topic may still be cooling down.
+NOVA groups eligible verified claims by their original mission question. It prioritizes disputes, changed sources, expired evidence, authorized gaps and aging evidence in that order. Importance and age break ties. The planner checks up to 10,000 records. It skips invalid evidence and simulations. Preview includes the original questions, so treat its output as private. A due topic may still be cooling down.
 
 | Setting in [config/scheduler.yaml](config/scheduler.yaml) | Default |
 | --- | --- |
@@ -125,12 +125,29 @@ NOVA groups eligible verified claims by their original mission question. It prio
 | `cooldown_hours` | 24 hours per normalized goal |
 | `cycle_limit` | 2 attempts per cycle, one at a time |
 | `daily_limit` | 6 attempts per rolling 24 hours |
+| `online_daily_limit` | 2 online attempts per rolling 24 hours, included in the total. Set to 0 to disable them. |
+| `query_limit` | 2 searches per online attempt |
+| `page_limit` | 4 page visits per online attempt |
 | `max_steps` | 2 research steps plus synthesis |
 | `timeout_seconds` | 120 seconds per research attempt, excluding atomic persistence |
 
 The worker uses the existing idle, power, CPU, memory and available GPU checks before generation and polls while it runs. The default idle threshold is 20 minutes. The current idle probe supports Windows and defers if it cannot confirm inactivity. User activity or resource pressure interrupts generation. Failed and interrupted attempts consume budget. Keep the scheduler databases under `data/memory` to preserve cooldowns and budgets across restarts.
 
-Scheduled research uses the local index and Ollama on loopback. Use a local model and a trusted local daemon. The worker refuses explicitly cloud-tagged models. It never starts web research or training. If the index has no newer corroboration, ingest fresh documents or authorize an online refresh manually. Only groups containing a selected record can be revised, under the same verification rules as manual refresh.
+By default, scheduled research uses the local index and Ollama on loopback. Use a trusted local daemon and model. The worker refuses explicitly cloud-tagged models and never starts training. Only groups containing a selected record can be revised.
+
+#### Find and authorize public questions
+
+```sh
+uv run nova maintenance gaps
+uv run nova maintenance plan --research "How many moons does Mars have?"
+uv run nova maintenance watch --research "How many moons does Mars have?" --search-provider duckduckgo
+```
+
+`gaps` groups the last 200 recorded local CLI recall misses and rechecks up to 20 frequent questions. It looks for single-line questions ending in `?` with recall enabled. Keep suggestions and previews private. Neither command sends questions online. In dashboard chat, **Prepare research mission** copies a question into an editable private mission with web access off. It does not run the mission or grant the worker permission.
+
+Use `--research` with `run` or `watch` only for public text. Command arguments can appear in shell history and process listings. Repeat the option for up to 20 questions per invocation. Each needs one to eight searchable topic terms and 3–350 printable characters. An approved missing question or matching due topic can be sent to DuckDuckGo, Crossref or SearXNG with normalized spacing and a follow-up suffix such as “conflicting evidence”. Other scheduled topics stay offline. Restarting without the flags removes that permission.
+
+The worker needs a second search before saving an online result. A low query or page cap can leave too little room for this check. Failed or timed-out requests prevent publication. New findings require exact support from independent sources, a verified report, topic overlap and no detected disagreement. These checks can miss paraphrases or accept related facts that only partly answer a question. Inspect the evidence before relying on a finding.
 
 Read the last cycle and 20 recent attempts with `uv run nova maintenance status`, or open **Missions → Knowledge maintenance** and select **Update report**. The local read-only endpoint `GET /api/v1/maintenance` omits questions and evidence. Cycle completion means the worker finished checking the queue. Inspect each attempt for failure, interruption or changes. Use `uv run nova memory history` for actual prior and revised findings, linked by mission ID.
 

@@ -254,9 +254,14 @@ Independent technical and security reviews approved f648747. The strict regressi
 ## Sprint 35 | Autonomous online research and knowledge gap discovery
 
 - [x] Confirm merged PR #42 and define acceptance.
-- [ ] Catalogue and demonstrate unanswered research gaps.
-- [ ] Implement scoped online scheduling and verified discovery.
-- [ ] Connect CLI and dashboard.
+- [x] Catalogue and demonstrate unanswered research gaps.
+- [x] Implement scoped online scheduling and verified discovery.
+- [x] Connect CLI and dashboard.
 - [ ] Review, verify and submit the PR.
 
 ## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Withhold publication if counterevidence requests fail or budgets prevent the second search. Check concept aliases for contradictions while preserving exact citations.
+- [Security Officer] -> [Senior SDE]: Keep chat handoffs private even when refresh is unchecked. Guard local model, origin, list, detail, stop and event access.
+- [SDET Architect] -> [Senior SDE]: Exercise the public model setter and use the original source URLs to distinguish a correction from a dispute.
+- [Dev Architect] -> [Senior SDE]: Distinguish the fallback after an empty search from a challenge to existing evidence. Withhold publication when only the fallback found sources.
