@@ -32,6 +32,7 @@ NETWORK_SECONDS = 45.0
 
 class QueryVisit(BaseModel):
     query: str
+    counterevidence: bool = False
     status: Literal["searching", "empty", "failed", "found", "timed out", "cancelled"] = "searching"
 
 
@@ -183,6 +184,7 @@ class ResearchSession:
                     if len(self.trace.queries) >= self.max_queries or len(self.trace.pages) >= self.max_pages:
                         break
                     await self._collect(query, passages)
+                    self.trace.queries[-1].counterevidence = self.rounds == 2 and disputed and before > 0
                     if self.trace.queries[-1].status == "failed":
                         self.trace.note = "Search provider unavailable. No substitute results were used."
                         self.remaining = 0

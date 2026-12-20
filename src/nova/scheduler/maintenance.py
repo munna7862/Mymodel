@@ -135,8 +135,8 @@ class Maintenance:
                     or any(p.status not in {"accepted", "duplicate", "rejected"} for p in trace.pages)):
                 attempt.outcome = "failed"
                 return
-            # Smaller budgets may exhaust the session before the second search.
-            if len(trace.queries) < 2:
+            # A fallback search after an empty first round is not a challenge to evidence.
+            if not any(q.counterevidence for q in trace.queries):
                 attempt.outcome = "no_change"
                 return
         if topic.reason == "gap":

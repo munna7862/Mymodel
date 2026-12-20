@@ -138,6 +138,16 @@ async def test_countercheck_required_before_publication(case, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_fallback_after_empty_search_cannot_publish():
+    with patch.object(LiveResearch, "search", side_effect=[[], [result("alpha"), result("beta")]]) as search, \
+            patch.object(LiveResearch, "fetch", side_effect=pages()):
+        await worker().cycle()
+    assert [call.args[0] for call in search.await_args_list] == [QUESTION, QUESTION + " independent sources"]
+    assert status().recent[0].outcome == "no_change"
+    assert not await history(1)
+
+
+@pytest.mark.asyncio
 async def test_cli_preview_and_invalid_permission(capsys):
     from nova.cli.main import build_parser
     from nova.cli.maintenance import run_maintenance
