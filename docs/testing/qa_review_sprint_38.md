@@ -34,3 +34,10 @@ and treats one missed member as a failed entire family. Confidence intervals
 bootstrap families, not individual prompts. The oracle must score 100%;
 constant, entity-only, property-only and value-only controls fail at least one
 targeted condition. These are dataset power checks, not a trained-model result.
+
+The code review added a text-only oracle check on all 1,536 rendered prompts
+and an independent intersection check against the sentences and facts generated
+by the frozen Sprint 36/37 builders. Passing OOD covers one held-out wording,
+not arbitrary paraphrase. The near-name test covers one suffix pattern, not a
+general entity resolution benchmark. The audit recognizes the five benchmark
+files; unrelated files in that directory are not scored.
