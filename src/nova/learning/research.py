@@ -299,10 +299,14 @@ def verify(draft: str, passages: list[dict[str, str]], *, simulated: bool,
 
 def supported_target(target: str, evidence: list[EvidenceReference]) -> bool:
     """Recheck stored citations and freshness at curation time, even for labelled candidates."""
+    return supported_at(target, evidence, datetime.now(timezone.utc))
+
+
+def supported_at(target: str, evidence: list[EvidenceReference], now: datetime) -> bool:
+    """Check historical support at a specific instant. Curation always uses supported_target."""
     if _review_only(target):
         return False
     sources = []
-    now = datetime.now(timezone.utc)
     for ref in evidence:
         try:
             metadata = ref.metadata.copy()

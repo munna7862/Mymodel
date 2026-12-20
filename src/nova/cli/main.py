@@ -77,6 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     # nova mission <goal>
     mission_p = subparsers.add_parser("mission", help="Run an autonomous research mission")
     mission_p.add_argument("goal", type=str, help="Research goal or investigation prompt")
+    mission_p.add_argument("--refresh", action="store_true", help="Recheck previously verified findings")
     mission_p.add_argument("--online", action="store_true", help="Allow goal-derived searches and public HTTPS downloads")
     mission_p.add_argument("--search-provider", choices=ENGINES, default="duckduckgo")
     mission_p.add_argument("--max-steps", type=int, choices=range(1, 51), metavar="N", default=4, help="Maximum execution steps")
@@ -180,6 +181,8 @@ def build_parser() -> argparse.ArgumentParser:
     memory_p = subparsers.add_parser("memory", help="Authoritative Entity-Relation Knowledge Graph & Truth Maintenance")
     memory_sub = memory_p.add_subparsers(dest="memory_action", help="Memory Knowledge Graph action")
 
+    history = memory_sub.add_parser("history", help="Show recent verified research refresh decisions")
+    history.add_argument("--limit", type=int, default=20, choices=range(1, 101), metavar="N")
     mem_graph = memory_sub.add_parser("graph", help="Query and visualize entity-relation knowledge graph")
     mem_graph.add_argument("--entity", type=str, default=None, help="Target center entity name to inspect")
     mem_graph.add_argument("--hops", type=int, default=2, help="k-hop radius neighborhood distance")
@@ -282,7 +285,7 @@ async def run_mission_command(args: argparse.Namespace) -> int:
     web = LiveResearch(args.search_provider) if getattr(args, "online", False) else None
     runner = ResearchMissionRunner(provider=provider, web=web)
     try:
-        result = await runner.execute_mission(args.goal, max_steps=args.max_steps)
+        result = await runner.execute_mission(args.goal, max_steps=args.max_steps, refresh=getattr(args, "refresh", False))
     finally:
         await provider.close()
 
@@ -296,6 +299,8 @@ async def run_mission_command(args: argparse.Namespace) -> int:
         print(render_evidence(result.verification))
         try:
             print(f"Verified memories saved: {await save_verified(result)}")
+            if result.changes:
+                print(result.changes.display())
         except Exception:
             print("Could not save verified memories. Check the data directory.", file=sys.stderr)
             return 1
@@ -684,6 +689,14 @@ async def run_memory_command(args: argparse.Namespace) -> int:
 
     db_path = getattr(args, "db_path", "data/memory/nova_memory.db")
     action = getattr(args, "memory_action", None)
+    if action == "history":
+        from nova.memory.refresh import history
+        try:
+            print(json.dumps(await history(args.limit), indent=2, ensure_ascii=True))
+            return 0
+        except Exception:
+            print("Could not read refresh history.", file=sys.stderr)
+            return 1
 
     db_url = f"sqlite+aiosqlite:///{db_path}" if not str(db_path).startswith("sqlite") else str(db_path)
     kg_store = KnowledgeGraphStore(db_url=db_url)

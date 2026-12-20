@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from nova.agents.coordinator import SequentialCognitiveCoordinator
 from nova.memory.models import MemoryItemCreate, MemoryType
+from nova.memory.refresh import RefreshSummary, refresh_verified
 from nova.memory.sqlite_store import SQLiteMemoryStore
 from nova.metacognition.error_journal import (
     ErrorCause,
@@ -90,11 +91,15 @@ class MissionResult:
     duration_seconds: float = 0.0
     verification: ResearchReport | None = None
     web: WebTrace | None = None
+    refresh: bool = False
+    changes: RefreshSummary | None = None
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert result to dictionary representation."""
         return {
             "mission_id": self.mission_id,
+            "refresh": self.refresh,
+            "changes": self.changes.model_dump() if self.changes else None,
             "goal": self.goal,
             "status": self.status.value,
             "synthesis_report": self.synthesis_report,
@@ -128,15 +133,28 @@ def verified_memories(result: MissionResult) -> list[MemoryItemCreate]:
     return list(items.values())
 
 
+async def _persist(store: SQLiteMemoryStore, result: MissionResult, items: list[MemoryItemCreate]) -> int:
+    if not result.refresh:
+        return len(await store.create_many(items))
+    report = result.verification
+    if report is None or report.prior_conflicts or report.status != "verified":
+        result.changes = RefreshSummary(skipped=len(items))
+    else:
+        result.changes = await refresh_verified(store, items)
+    return result.changes.saved
+
+
 async def save_verified(result: MissionResult) -> int:
     """CLI and API persistence after successful delivery, with a short-lived store."""
     items = verified_memories(result)
     if not items:
+        if result.refresh:
+            result.changes = RefreshSummary()
         return 0
     store = SQLiteMemoryStore(db_url="sqlite+aiosqlite:///data/memory/nova_memory.db")
     try:
         await store.initialize()
-        return len(await store.create_many(items))
+        return await _persist(store, result, items)
     finally:
         await store.close()
 
@@ -237,6 +255,7 @@ class ResearchMissionRunner:
         generate: Optional[Callable[[str], Awaitable[str]]] = None,
         on_step: Optional[Callable[[MissionStep], Awaitable[None]]] = None,
         web_trace: WebTrace | None = None,
+        refresh: bool = False,
     ) -> MissionResult:
         """Execute complete autonomous research mission from goal to synthesized output."""
         start_time = time.time()
@@ -317,6 +336,9 @@ class ResearchMissionRunner:
                 if on_step:
                     await on_step(step)
                 for name in step.required_tools:
+                    # An authorized online refresh must not silently reuse the old local answer.
+                    if refresh and self.web is not None:
+                        continue
                     local_hits = await asyncio.to_thread(
                         self.tool_registry.execute, name, {"query": goal}
                     )
@@ -400,7 +422,7 @@ class ResearchMissionRunner:
                 status=MissionStatus.COMPLETED,
                 synthesis_report=report.answer() if report.verified else "Unverified draft:\n" + draft,
                 verification=report,
-                web=trace,
+                web=trace, refresh=refresh,
                 confidence_score=report.coverage,
                 sources=sources,
                 contradictions_logged=contradictions_logged,
@@ -411,8 +433,8 @@ class ResearchMissionRunner:
 
             items = verified_memories(result)
             if self.memory_store is not None and items:
-                await self.memory_store.create_many(items)
-            if self.candidate_collector is not None:
+                await _persist(self.memory_store, result, items)
+            if self.candidate_collector is not None and not refresh:
                 for item in items:
                     sample = self.candidate_collector.verified_research(item)
                     if sample:

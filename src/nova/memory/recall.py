@@ -119,7 +119,7 @@ def _terms(message: str) -> list[str]:
 
 
 @asynccontextmanager
-async def _reader(store: SQLiteMemoryStore | None, path: Path) -> AsyncIterator[AsyncSession]:
+async def research_reader(store: SQLiteMemoryStore | None, path: Path) -> AsyncIterator[AsyncSession]:
     if store is not None:
         async with store.session_factory() as session:
             yield session
@@ -161,8 +161,13 @@ async def _snapshot(session: AsyncSession, pattern: str) -> tuple[list[MemoryIte
             items.append(item)
         except ValueError:
             continue
+    return items, await indexed_sources(session, urls)
+
+
+async def indexed_sources(session: AsyncSession, urls: set[str]) -> set[tuple[str, str]]:
+    """Check the same ingestion state during recall and before committing a revision."""
     indexed = set()
-    if urls and "scraped_documents" in tables:
+    if urls and await session.scalar(text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scraped_documents'")):
         statement = text("SELECT url, status, content_hash, risk_score "
                          "FROM scraped_documents WHERE url IN :urls").bindparams(bindparam("urls", expanding=True))
         for url, status, digest, risk in await session.execute(statement, {"urls": sorted(urls)}):
@@ -170,10 +175,10 @@ async def _snapshot(session: AsyncSession, pattern: str) -> tuple[list[MemoryIte
                 indexed.add((url, ""))
             else:
                 indexed.add((url, digest))
-    return items, indexed
+    return indexed
 
 
-def _assess(item: MemoryItem, now: datetime, freshness: timedelta,
+def assess_claim(item: MemoryItem, now: datetime, freshness: timedelta,
             indexed: set[tuple[str, str]]) -> tuple[RecalledClaim | None, str]:
     try:
         evidence = item.provenance["evidence"]
@@ -223,7 +228,7 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
         return RecallReport()
     try:
         async with asyncio.timeout(2):
-            async with _reader(store, database) as session:
+            async with research_reader(store, database) as session:
                 items, indexed = await _snapshot(session, query.pattern())
     except OverflowError:
         return RecallReport(status="review", refresh_reasons=["too many matches"])
@@ -251,7 +256,7 @@ async def recall(message: str, *, previous_user: str = "", enabled: bool = True,
         # Retain partial hits only to catch contradictory evidence below.
         if len(overlap) == len(terms):
             relevant.add(key)
-        fact, reason = _assess(item, now, freshness, indexed)
+        fact, reason = assess_claim(item, now, freshness, indexed)
         if fact and conceptual:
             fact.match_type = "concept"
         if fact is None:
