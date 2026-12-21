@@ -255,3 +255,37 @@ def test_windows_sharing_violation_on_clear_is_retried_then_kept(tmp_path, monke
     calls["n"] = -10**6  # always fails
     status = clear_if_stale(lock)
     assert status.state == "in_use" and lock.exists() and not locking.guard_path(lock).exists()
+
+
+def test_owner_changes_during_inspection(tmp_path, monkeypatch):
+    from nova import locking
+
+    path = tmp_path / "job.lock"
+    write_owner(path)
+    observe = locking._observe
+
+    def release_and_replace(pid):
+        if pid != os.getpid():
+            path.unlink()
+            create_lock(path, "replacement")
+            return "absent", None
+        return observe(pid)
+
+    monkeypatch.setattr(locking, "_observe", release_and_replace)
+    assert clear_if_stale(path).state != "cleared"
+    assert inspect_lock(path).owner["purpose"] == "replacement"
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_repair_wrong_registry_preserves_pointer(tmp_path, empty):
+    champion = tmp_path / "champion"
+    wrong = tmp_path / "typo"
+    if empty:
+        ModelRegistry(wrong, champion)
+    reg = ModelRegistry(tmp_path / "real", champion)
+    reg.register_initial_champion("champ", "base", 0.8)
+    before = reg.pointer_file.read_bytes()
+    assert cli(["doctor", "repair-pointer", "--registry-dir", str(wrong),
+                "--champion-dir", str(champion)]) == 1
+    assert reg.pointer_file.read_bytes() == before
+    assert wrong.exists() == empty

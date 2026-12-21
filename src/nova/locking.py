@@ -147,6 +147,14 @@ def clear_if_stale(path: Union[str, Path]) -> LockStatus:
         status = inspect_lock(path)
         if status.state != "stale":
             return status
+        # The original owner could have released the lock and exited between
+        # reading its record and observing its PID. Once confirmed gone it can
+        # no longer release it, and the guard excludes competing doctors.
+        try:
+            if _read_owner(path) != status.owner:
+                return inspect_lock(path)
+        except FileNotFoundError:
+            return LockStatus(path, False, None, "free", "released meanwhile")
         for attempt in range(_UNLINK_ATTEMPTS):
             try:
                 path.unlink()

@@ -439,7 +439,7 @@ async def test_crash_after_pointer_write_fails_closed_then_repairs_to_previous(t
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method,call", [("_update_pointer_file", 1), ("_save_manifest", 2)])
+@pytest.mark.parametrize("method,call", [("_update_pointer_file", 1), ("_save_manifest", 1), ("_save_manifest", 2)])
 async def test_interrupted_rollback_keeps_current_champion(tmp_path, monkeypatch, method, call):
     reg = registry(tmp_path)
     await promote(reg, tmp_path)
@@ -526,3 +526,25 @@ def test_initial_champion_only_once(tmp_path):
     reg = registry(tmp_path)
     with pytest.raises(ModelRegistryError, match="only be registered once"):
         reg.register_initial_champion(model_id="again", base_model_name_or_path="base", overall_score=0.5)
+
+
+@pytest.mark.asyncio
+async def test_interrupted_candidate_never_a_rollback_target(tmp_path, monkeypatch):
+    reg = registry(tmp_path)
+    _fail_on(monkeypatch, reg, "_save_manifest", 3)
+    with pytest.raises(Boom):
+        await promote(reg, tmp_path)
+    reopened = _reopen(tmp_path)
+    with pytest.raises(ModelRegistryError):
+        reopened.rollback(to_version="v2", allow_rolled_back=True)
+    assert _pointer(tmp_path) == "v1"
+
+
+@pytest.mark.asyncio
+async def test_rollback_has_no_post_commit_write(tmp_path, monkeypatch):
+    reg = registry(tmp_path)
+    await promote(reg, tmp_path)
+    _fail_on(monkeypatch, reg, "_save_manifest", 3)
+    assert reg.rollback().version == "v1"
+    event = _reopen(tmp_path).get_rollback_history()[-1]
+    assert event.success and "activation_pending" not in event.metadata
