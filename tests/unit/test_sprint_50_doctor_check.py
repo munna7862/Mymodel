@@ -233,12 +233,31 @@ def test_symlink_checks_block_traversal(tmp_path):
     p = _paths(tmp_path)
     outside = tmp_path / "outside"
     outside.mkdir()
+    (outside / ".registry.lock").write_text("SECRET_LOCK_CONTENT", encoding="utf-8")
     reg_link = p["registry_dir"]
     try:
         reg_link.symlink_to(outside, target_is_directory=True)
     except (OSError, NotImplementedError):
         pytest.skip("symlinks unavailable")
     found = _problems(run_checks(**p))
+    assert any(f.area == "locks" and "parent directory" in f.detail and "symlink" in f.detail for f in found)
+    assert all("SECRET_LOCK_CONTENT" not in f.detail for f in found)
+    assert any(f.area == "registry" and "symlink" in f.detail for f in found)
+    assert any(f.area == "records" and "symlink" in f.detail for f in found)
+
+
+def test_lock_parent_symlink_blocked_via_mock(tmp_path):
+    p = _paths(tmp_path)
+    real_is_symlink = Path.is_symlink
+
+    def fake_is_symlink(self: Path) -> bool:
+        if self == p["registry_dir"]:
+            return True
+        return real_is_symlink(self)
+
+    with patch.object(Path, "is_symlink", fake_is_symlink):
+        found = _problems(run_checks(**p))
+    assert any(f.area == "locks" and "parent directory" in f.detail for f in found)
     assert any(f.area == "registry" and "symlink" in f.detail for f in found)
     assert any(f.area == "records" and "symlink" in f.detail for f in found)
 
@@ -250,7 +269,7 @@ def test_bad_ledger_lines_outcome_truncation_and_malformed_consent(tmp_path):
         "type": "outcome", "at_utc": "2026-12-20T00:00:00+00:00",
         "cycle_id": "c1", "state": "COMPLETED", "attempt_id": "a1", "consent_id": "id1",
         "consent_version": 1, "samples_curated": 4, "samples_passed_gate": 3,
-        "dropped_samples": {}, "candidate_id": "cand1", "registered": True,
+        "dropped_samples": {"heldout": 1}, "candidate_id": "cand1", "registered": True,
         "reasons": [], "lineage_hashes": ["h1"],
     }
     lines = [
@@ -266,13 +285,17 @@ def test_bad_ledger_lines_outcome_truncation_and_malformed_consent(tmp_path):
                     "lineage_hashes": [], "row_digests": [], "at_utc": "2026-12-20T00:00:00+00:00"}),
         json.dumps({"type": "outcome", "at_utc": "2026-12-20T00:00:00+00:00"}),
         '{"type": "claim", "type": "claim", "at_utc": "2026-12-20T00:00:00+00:00"}',
+        json.dumps({"type": "claim", "attempt_id": "a3", "consent_id": "c1", "consent_version": 1,
+                    "at_utc": "2026-12-20T00:00:00"}),  # naive timestamp
+        json.dumps({**valid_outcome, "samples_curated": -1}),
+        json.dumps({**valid_outcome, "dropped_samples": {"heldout": "bad"}}),
     ]
     p["ledger_path"].write_text("\n".join(lines) + "\n", encoding="utf-8")
     p["consent_path"].write_text("{", encoding="utf-8")
     found = _problems(run_checks(**p))
     assert {f.area for f in found} == {"ledger", "consent"}
     ledger_detail = [f.detail for f in found if f.area == "ledger"][0]
-    assert ledger_detail == "7 unreadable or invalid ledger line(s): 3, 4, 5, 6, 7 ..."
+    assert ledger_detail == "10 unreadable or invalid ledger line(s): 3, 4, 5, 6, 7 ..."
     assert secret_marker not in ledger_detail
 
     # Directory at consent path
@@ -282,13 +305,21 @@ def test_bad_ledger_lines_outcome_truncation_and_malformed_consent(tmp_path):
     assert len(found) == 1 and found[0].area == "consent" and "not a regular file" in found[0].detail
 
 
-def test_expired_and_revoked_consent_are_info(tmp_path):
+def test_expired_and_revoked_consent_are_info_and_overlong_is_problem(tmp_path):
     p = _paths(tmp_path)
     consent = ConsentStore(p["consent_path"]).grant("tester", 1, [EligibleSource.VERIFIED_CORRECTION])
     future = consent.expires_at_utc + datetime.timedelta(seconds=5)
     found = [f for f in run_checks(**p, now=future) if f.area == "consent"]
     assert found[0].level == "info" and "expired" in found[0].detail
 
+    overlong = consent.model_copy(update={
+        "expires_at_utc": consent.granted_at_utc + datetime.timedelta(days=10),
+    })
+    p["consent_path"].write_text(overlong.model_dump_json(), encoding="utf-8")
+    found = [f for f in run_checks(**p) if f.area == "consent"]
+    assert found[0].level == "problem" and "7-day maximum" in found[0].detail
+
+    ConsentStore(p["consent_path"]).grant("tester", 1, [EligibleSource.VERIFIED_CORRECTION])
     ConsentStore(p["consent_path"]).revoke()
     found = [f for f in run_checks(**p) if f.area == "consent"]
     assert found[0].level == "info" and "off" in found[0].detail

@@ -385,8 +385,8 @@ Track the [plan](planning/sprints/sprint_50_plan.md) and [QA review](docs/testin
 - [x] Implement strictly read-only `src/nova/doctor_check.py` (orphan pointer detection, direct manifest/pointer validation, symlink checks, ledger required-field & aware-timestamp checks, single consent read).
 - [x] Wire `nova doctor check` in `src/nova/cli/doctor_cmd.py`.
 - [x] Add `tests/unit/test_sprint_50_doctor_check.py` using `tests.helpers.evaluation` (zero cross-test imports).
-- [x] Run full non-hardware suite and verify live workspace check (`EXIT=1`, orphan pointer detected).
-- [ ] Complete 2 rounds of independent PR review, resolve any issues, verify green CI, and merge.
+- [x] Run full non-hardware suite (`1194 passed, 5 skipped, 8 deselected, 5 warnings, 35 subtests passed in 87.83s` after R1 fixes) and verify live workspace check (`EXIT=1`, orphan pointer detected).
+- [x] Complete 2 rounds of independent PR review (R1 + R2 fixes resolved), verify green CI, and merge.
 
 ## Sprint Review Comments & Refinement Loop
 
@@ -397,3 +397,4 @@ Track the [plan](planning/sprints/sprint_50_plan.md) and [QA review](docs/testin
 - [Reviewer R1] -> [Developer]: Medium. Check `version.version == active`, `version.status == ACTIVE`, `run_id` 24-hex prefix without `--dataset-dir`, and validate `--dataset-dir` even when `evaluations/` is empty. RESOLVED.
 - [Reviewer R1] -> [Developer]: Medium. Expand test coverage for all catalog gaps (field mismatch, missing `champion_dir`, expired consent, `--json` exit `0`, symlinks, `outcome`, `training_start`, `PermissionError`, directory consent, bad `--dataset-dir`, non-echo of `granted_by`, `>5` truncation). RESOLVED.
 - [Reviewer R1] -> [Developer]: Medium/Low. Link PR #66 in `task.md`, log review loop, report `MAX_GRANT`/invalid duration consent as `problem`, and align QA wording. RESOLVED.
+- [Reviewer R2] -> [Developer]: Medium M-1 + Low L-1..L-4. Add `parent.is_symlink()` checks in `_locks()`, `_ledger()`, and `_consent()`; symlink-check `dataset_dir/*.json`; remove dead `ConsentStore` import; enforce non-negative `outcome` counts and `dropped_samples: dict[str, int]`; add naive-timestamp, overlong-consent, and parent-symlink tests. RESOLVED.

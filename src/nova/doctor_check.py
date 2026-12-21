@@ -92,13 +92,17 @@ def _valid_ledger_entry(entry: object) -> bool:
     consent_id = entry.get("consent_id")
     consent_version = entry.get("consent_version")
     candidate_id = entry.get("candidate_id")
+    dropped = entry.get("dropped_samples")
     return (
         _nonempty_str(entry.get("cycle_id"))
         and _nonempty_str(entry.get("state"))
         and type(entry.get("registered")) is bool
         and _is_int(entry.get("samples_curated"))
+        and entry["samples_curated"] >= 0
         and _is_int(entry.get("samples_passed_gate"))
-        and type(entry.get("dropped_samples")) is dict
+        and entry["samples_passed_gate"] >= 0
+        and type(dropped) is dict
+        and all(isinstance(k, str) and _is_int(v) and v >= 0 for k, v in dropped.items())
         and _is_str_list(entry.get("reasons"))
         and _is_str_list(entry.get("lineage_hashes"))
         and (attempt_id is None or _nonempty_str(attempt_id))
@@ -213,6 +217,12 @@ def _records(registry_dir: Path, records_dir: Path, dataset_dir: Optional[Path])
             return [Finding("records", "problem", f"dataset directory {dataset_dir} is a symlink")]
         if not dataset_dir.is_dir():
             return [Finding("records", "problem", f"dataset directory {dataset_dir} is missing or not a directory")]
+        from nova.evaluation.run_record import PINNED_SPLITS
+
+        for split_name in PINNED_SPLITS:
+            split_file = dataset_dir / f"{split_name}.json"
+            if split_file.is_symlink():
+                return [Finding("records", "problem", f"dataset split file {split_file} is a symlink")]
 
     if registry_dir.is_symlink():
         return [Finding("records", "problem", f"registry directory {registry_dir} is a symlink")]
@@ -273,6 +283,9 @@ def _records(registry_dir: Path, records_dir: Path, dataset_dir: Optional[Path])
 def _locks(paths: List[Path]) -> List[Finding]:
     findings: List[Finding] = []
     for path in paths:
+        if path.parent.is_symlink():
+            findings.append(Finding("locks", "problem", f"lock parent directory {path.parent} is a symlink"))
+            continue
         if path.is_symlink():
             findings.append(Finding("locks", "problem", f"lock path {path} is a symlink"))
         else:
@@ -294,6 +307,8 @@ def _locks(paths: List[Path]) -> List[Finding]:
 
 
 def _ledger(ledger_path: Path) -> List[Finding]:
+    if ledger_path.parent.is_symlink():
+        return [Finding("ledger", "problem", f"learning ledger directory {ledger_path.parent} is a symlink")]
     if ledger_path.is_symlink():
         return [Finding("ledger", "problem", f"learning ledger {ledger_path} is a symlink")]
     if not ledger_path.exists():
@@ -326,8 +341,10 @@ def _ledger(ledger_path: Path) -> List[Finding]:
 
 
 def _consent(consent_path: Path, now: Optional[datetime.datetime]) -> List[Finding]:
-    from nova.scheduler.learning_gate import ConsentStore, _utc_now
+    from nova.scheduler.learning_gate import LearningConsent, _utc_now
 
+    if consent_path.parent.is_symlink():
+        return [Finding("consent", "problem", f"consent directory {consent_path.parent} is a symlink")]
     if consent_path.is_symlink():
         return [Finding("consent", "problem", f"consent file {consent_path} is a symlink")]
     if not consent_path.exists():
@@ -341,13 +358,9 @@ def _consent(consent_path: Path, now: Optional[datetime.datetime]) -> List[Findi
     except (OSError, UnicodeDecodeError):
         return [Finding("consent", "problem", "consent file is unreadable or malformed; learning stays off")]
     try:
-        from nova.scheduler.learning_gate import LearningConsent
-
         consent = LearningConsent.model_validate(_strict_json_loads(raw))
     except Exception:
         return [Finding("consent", "problem", "consent file is unreadable or malformed; learning stays off")]
-    # Keep ConsentStore import contract explicit for callers expecting it.
-    _ = ConsentStore
     reason = consent.problem(now or _utc_now())
     if reason is not None:
         level = "problem" if reason in (
