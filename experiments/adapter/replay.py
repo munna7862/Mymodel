@@ -7,6 +7,7 @@ records for other approved base profiles (Sprint 46) via ``--snapshot DIR`` and 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -50,12 +51,16 @@ def _check_snapshot(snapshot: Path, files: dict) -> None:
         raise Refusal("The local snapshot differs from the record's base profile.") from exc
 
 
+def _nf4_source_sha256(nf4_module) -> str:
+    return hashlib.sha256(Path(nf4_module.__file__).read_bytes()).hexdigest()
+
+
 def _read_record(path: Path, dataset: Path, snapshot: Path | None, use_nf4: bool) -> tuple[dict, str, bool]:
     record = records.load_record(path)
     if not isinstance(record, dict) or not isinstance(record.get("base"), dict):
         raise Refusal("Missing evaluation record or base identity.")
-    profile = records.base_profile(record["base"])
     records.verify_record(record, dataset)
+    profile = records.base_profile(record["base"])
     record_is_nf4 = record["runtime"].get("quantization") == NF4_MODE
     if profile == records.LEGACY_PROFILE:
         if snapshot is not None:
@@ -77,8 +82,8 @@ def _read_record(path: Path, dataset: Path, snapshot: Path | None, use_nf4: bool
             raise Refusal("--nf4 can only replay an NF4 evaluation record.")
     benchmark = record["benchmark"]
     split = benchmark["split"]
-    if (benchmark["split_sha256"] != harness.PINNED_TESTS[split]
-            or benchmark["prompts_sha256"] != harness.PINNED_PROMPTS[split]):
+    if (benchmark["split_sha256"] != harness.PINNED_TESTS.get(split)
+            or benchmark["prompts_sha256"] != harness.PINNED_PROMPTS.get(split)):
         raise Refusal("Replay and record benchmark identities differ.")
     return record, profile, record_is_nf4
 
@@ -111,15 +116,23 @@ def replay(
         _check_snapshot(snapshot, files)
         from . import nf4 as nf4_module
 
+        recorded_nf4_sha = record["runtime"]["nf4_source_sha256"]
+        if _nf4_source_sha256(nf4_module) != recorded_nf4_sha:
+            raise Refusal("Local NF4 scorer differs from the record's nf4_source_sha256.")
         try:
             scorer, runtime, tokens, guard = nf4_module.load(
                 snapshot, adapter, path, harness.APPROVED_BASES[profile], harness.check_choice_boundaries,
             )
         except nf4_module.Refused as exc:
             raise Refusal(f"NF4 replay refused: {exc}") from None
+        if (runtime.get("quantization") != NF4_MODE
+                or runtime.get("nf4_source_sha256") != recorded_nf4_sha):
+            raise Refusal("Loaded NF4 runtime metadata differs from the record.")
     else:
         _check_snapshot(snapshot, files)
         scorer, runtime, tokens = harness.torch_scorer(adapter, base_dir=snapshot, files=files)
+        if runtime.get("quantization") == NF4_MODE:
+            raise Refusal("Non-NF4 replay returned unexpected NF4 runtime metadata.")
 
     if tokens != record["base"]["choice_token_ids"]:
         raise Refusal("Loaded choice tokens differ from the recorded A/B/N order.")

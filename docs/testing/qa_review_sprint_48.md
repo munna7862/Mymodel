@@ -1,6 +1,6 @@
 # Sprint 48 QA Review — Base-Profile & NF4 Evaluation Replay
 
-**Branch:** `feature/sprint-48-profile-replay-nf4`
+**Branch:** `feature/sprint-48-profile-replay-nf4` · **PR:** [#65](https://github.com/munna7862/Mymodel/pull/65)
 **Plan:** [`planning/sprints/sprint_48_plan.md`](../../planning/sprints/sprint_48_plan.md)
 **Test catalog:** [`docs/testing/test_cases_catalog_sprint_48.md`](test_cases_catalog_sprint_48.md)
 
@@ -18,7 +18,7 @@ Extended [`experiments/adapter/replay.py`](../../experiments/adapter/replay.py) 
 
 ## Review Sign-Offs
 
-- **Dev Architect:** Clean integration with `run_record.base_profile`, `evaluate.validate_snapshot`, and `nf4.load`; strict `--nf4` matching; zero changes to `nf4.py`, `evaluate.py`, or `run_record.py`. **PENDING INDEPENDENT R1/R2**
-- **Security Officer:** Read-only (no files/locks written), network paths refused, snapshot & adapter verified before and after scoring, `nf4.Refused` mapped to sanitized exit code `2`. **PENDING INDEPENDENT R1/R2**
-- **SDET Architect:** All 12 catalog test cases covered; 1,175 non-hardware tests passing. **PENDING INDEPENDENT R1/R2**
-- **Product Owner:** Unifies offline replay across 135M legacy, approved base profiles, and Qwen 3B NF4 records. **APPROVED**
+- **Dev Architect:** Clean integration with `run_record.verify_record`, `base_profile`, `evaluate.validate_snapshot`, and `nf4.load` (with `nf4_source_sha256` drift & returned `quantization` checks); zero changes to `nf4.py`, `evaluate.py`, or `run_record.py`. **APPROVED (R1 fixes applied)**
+- **Security Officer:** Read-only (no files/locks written), network paths refused, snapshot & adapter verified before and after scoring, `nf4_source_sha256` verified before CUDA load, `nf4.Refused` mapped to sanitized exit code `2`. **APPROVED (R1 fixes applied)**
+- **SDET Architect:** All 12 catalog test cases covered (including base-only & adapter NF4, real snapshot tamper, drift, mismatch, wrong tokens). **PENDING R2**
+- **Product Owner:** Unifies offline replay across 135M legacy, approved base profiles, and Qwen 3B NF4 records. **PENDING R2**
