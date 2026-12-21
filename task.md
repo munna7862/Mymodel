@@ -325,7 +325,7 @@ Implementation and safety review complete. The Linux run passed 1,125 non-hardwa
 
 ## Sprint 53 — Balanced 3B QLoRA training and regression prevention
 
-Track the [plan](planning/sprints/sprint_53_plan.md) and [QA review](docs/testing/qa_review_sprint_53.md) on `feature/sprint-53-balanced-3b-training`.
+Track the [plan](planning/sprints/sprint_53_plan.md) and [QA review](docs/testing/qa_review_sprint_53.md) on `feature/sprint-53-balanced-3b-training` ([PR #63](https://github.com/munna7862/Mymodel/pull/63)).
 - [x] Author Sprint 53 plan and [test cases catalog](docs/testing/test_cases_catalog_sprint_53.md).
 - [x] Implement pure-Python `experiments/adapter/train53.py` (paired 4-slice balanced schedules, warmup+cosine LR, full 384-row validation, regression gates, ranking, Markdown reporting, `plan`/`compare`/`run` CLI).
 - [x] Implement guarded CUDA runner `experiments/adapter/train53_cuda.py` (`GradScaler`, family gradient accumulation, optional `--baseline-validation` reuse, 32-row stratified reload check).
