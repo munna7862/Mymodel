@@ -401,11 +401,18 @@ Track the [plan](planning/sprints/sprint_50_plan.md) and [QA review](docs/testin
 
 ## Sprint 52 — Read-only `nova learning audit` and consent history
 
-Track the [plan](planning/sprints/sprint_52_plan.md) and [QA review](docs/testing/qa_review_sprint_52.md) on `feature/sprint-52-learning-audit`.
+Track the [plan](planning/sprints/sprint_52_plan.md) and [QA review](docs/testing/qa_review_sprint_52.md) on `feature/sprint-52-learning-audit` ([PR #67](https://github.com/munna7862/Mymodel/pull/67)).
 - [x] Author Sprint 52 plan and [test cases catalog](docs/testing/test_cases_catalog_sprint_52.md).
 - [x] Add append-only `<consent_path>.history.jsonl` event log (without `granted_by`) to `ConsentStore` under lock.
 - [x] Implement strictly read-only `src/nova/learning_audit.py` (consent history, 24h limits, attempts/outcomes, candidate lineage, evaluation evidence, strict candidate index reading, symlink & duplicate-key protection).
 - [x] Wire `nova learning audit` in `src/nova/cli/learning_cmd.py`.
 - [x] Add `tests/unit/test_sprint_52_learning_audit.py` using `tests.helpers.evaluation` (zero cross-test imports).
-- [x] Run full non-hardware suite (`1199 passed, 5 skipped, 8 deselected, 5 warnings, 35 subtests passed in 88.63s`) and live `nova learning audit --json` check.
+- [x] Run full non-hardware suite and live `nova learning audit --json` check.
 - [ ] Complete 2 rounds of independent PR review, resolve any issues, verify green CI, and merge.
+
+## Sprint Review Comments & Refinement Loop
+
+- [Reviewer R1] -> [Developer]: High. Validate optional `granted` fields in `.history.jsonl` and validate evaluation record structure even when `dataset_dir is None`. RESOLVED.
+- [Reviewer R1] -> [Developer]: High. Preflight `history_path` and `history_path.parent` symlinks/regular-file check before `_write()` in `ConsentStore`. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium. Harden `_safe_adapter_digest()` containment + intermediate symlink checks, add `.parent.is_symlink()` on `candidates_dir`/`registry_dir`/`dataset_dir`, align 24h claim window + `remaining_cycles_24h=0` when disabled, sanitize `outcome.reasons` to structured codes. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium/Low. Expand tests for all R1 gaps, sort attempts by parsed aware `datetime`, reject naive `now`, flag duplicate `attempt_id` claims, remove unused `import json`, expand `format_learning_audit()`, and link PR #67 in `task.md`. RESOLVED.

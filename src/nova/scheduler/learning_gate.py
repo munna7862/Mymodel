@@ -177,7 +177,16 @@ class ConsentStore:
         with self.locked():
             return self._grant(granted_by, days, allowed_sources, allow_synthetic, max_cycles_per_day, now)
 
+    def _check_history_target(self) -> None:
+        if self.history_path.parent.is_symlink():
+            raise LearningGateError(f"Consent history directory is a symlink ('{self.history_path.parent}').")
+        if self.history_path.is_symlink():
+            raise LearningGateError(f"Consent history file is a symlink ('{self.history_path}').")
+        if self.history_path.exists() and not self.history_path.is_file():
+            raise LearningGateError(f"Consent history path is not a regular file ('{self.history_path}').")
+
     def _append_history(self, event: Dict[str, Any]) -> None:
+        self._check_history_target()
         self.history_path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.history_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(event, sort_keys=True) + "\n")
@@ -187,6 +196,7 @@ class ConsentStore:
     def _grant(self, granted_by, days, allowed_sources, allow_synthetic, max_cycles_per_day, now):
         now = now or _utc_now()
         previous, _ = self.read()
+        self._check_history_target()
         consent = LearningConsent(
             consent_id=uuid.uuid4().hex,
             version=(previous.version + 1) if previous else 1,
@@ -220,6 +230,7 @@ class ConsentStore:
             if self.path.exists():
                 self.path.unlink()  # a malformed file grants nothing; removing it changes nothing either
             return None
+        self._check_history_target()
         revoked_at = now or _utc_now()
         revoked = previous.model_copy(update={
             "version": previous.version + 1, "revoked": True, "revoked_at_utc": revoked_at,

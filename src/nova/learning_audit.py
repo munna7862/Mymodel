@@ -1,22 +1,23 @@
 """Sprint 52: strictly read-only audit of NOVA's learning consent, activity, lineage, and evidence.
 
 Never creates directories, modifies files, takes locks, or instantiates mutating registry classes.
-Never echoes raw file contents, ``granted_by`` text, or malformed JSONL line payloads.
+Never echoes raw file contents, ``granted_by`` text, free-text reasons, or malformed JSONL lines.
 """
 
 from __future__ import annotations
 
 import datetime
-import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from nova.doctor_check import _aware_iso_timestamp, _strict_json_loads, _valid_ledger_entry
+from nova.doctor_check import _RUN_ID_RE, _aware_iso_timestamp, _strict_json_loads, _valid_ledger_entry
 
 SCHEMA = "nova.learning_audit/1"
 CAP_WINDOW = datetime.timedelta(hours=24)
-_RUN_ID_RE = re.compile(r"^[0-9a-f]{24}$")
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_REASON_CODE_RE = re.compile(r"^([A-Z][A-Z0-9_]{1,40})(?:\s|:|$)")
 _HISTORY_EVENTS = {"granted", "revoked"}
 
 
@@ -29,7 +30,19 @@ def _bad_lines_msg(label: str, bad: List[int]) -> str:
     return f"{len(bad)} unreadable or invalid {label} line(s): {shown}"
 
 
-def _read_consent(consent_path: Path, now: datetime.datetime, issues: List[Dict[str, str]]) -> Tuple[Dict[str, Any], Optional[Any]]:
+def _extract_reason_codes(reasons: List[str]) -> List[str]:
+    codes: List[str] = []
+    for reason in reasons:
+        match = _REASON_CODE_RE.match(reason.strip())
+        codes.append(match.group(1) if match else "OTHER")
+    return codes
+
+
+def _read_consent(
+    consent_path: Path,
+    now: datetime.datetime,
+    issues: List[Dict[str, str]],
+) -> Tuple[Dict[str, Any], Optional[Any]]:
     from nova.scheduler.learning_gate import LearningConsent
 
     state: Dict[str, Any] = {"enabled": False, "status": "off: no consent"}
@@ -73,7 +86,37 @@ def _read_consent(consent_path: Path, now: datetime.datetime, issues: List[Dict[
     return state, consent
 
 
+def _valid_granted_extras(item: Dict[str, Any], valid_sources: set[str]) -> Optional[Dict[str, Any]]:
+    extras: Dict[str, Any] = {}
+    if "expires_at_utc" in item:
+        if not _aware_iso_timestamp(item["expires_at_utc"]):
+            return None
+        extras["expires_at_utc"] = item["expires_at_utc"]
+    if "allowed_sources" in item:
+        sources = item["allowed_sources"]
+        if (
+            type(sources) is not list
+            or not sources
+            or any(not isinstance(s, str) or s not in valid_sources for s in sources)
+            or len(set(sources)) != len(sources)
+        ):
+            return None
+        extras["allowed_sources"] = list(sources)
+    if "allow_synthetic" in item:
+        if type(item["allow_synthetic"]) is not bool:
+            return None
+        extras["allow_synthetic"] = item["allow_synthetic"]
+    if "max_cycles_per_day" in item:
+        cap = item["max_cycles_per_day"]
+        if type(cap) is not int or not (1 <= cap <= 24):
+            return None
+        extras["max_cycles_per_day"] = cap
+    return extras
+
+
 def _read_consent_history(history_path: Path, issues: List[Dict[str, str]]) -> List[Dict[str, Any]]:
+    from nova.training.candidate_collector import EligibleSource
+
     if history_path.parent.is_symlink():
         _issue(issues, "consent_history", f"consent history directory {history_path.parent} is a symlink")
         return []
@@ -91,6 +134,7 @@ def _read_consent_history(history_path: Path, issues: List[Dict[str, str]]) -> L
         _issue(issues, "consent_history", f"consent history {history_path} can't be read")
         return []
 
+    valid_sources = {s.value for s in EligibleSource}
     events: List[Dict[str, Any]] = []
     bad: List[int] = []
     for number, line in enumerate(lines, 1):
@@ -112,16 +156,18 @@ def _read_consent_history(history_path: Path, issues: List[Dict[str, str]]) -> L
         ):
             bad.append(number)
             continue
-        safe_event = {
+        safe_event: Dict[str, Any] = {
             "event": item["event"],
             "at_utc": item["at_utc"],
             "consent_id": item["consent_id"],
             "version": item["version"],
         }
         if item["event"] == "granted":
-            for key in ("expires_at_utc", "allowed_sources", "allow_synthetic", "max_cycles_per_day"):
-                if key in item:
-                    safe_event[key] = item[key]
+            extras = _valid_granted_extras(item, valid_sources)
+            if extras is None:
+                bad.append(number)
+                continue
+            safe_event.update(extras)
         events.append(safe_event)
     if bad:
         _issue(issues, "consent_history", _bad_lines_msg("consent history", bad))
@@ -165,22 +211,38 @@ def _read_ledger(ledger_path: Path, issues: List[Dict[str, str]]) -> List[Dict[s
     return entries
 
 
-def _safe_adapter_digest(candidates_dir: Path, adapter_dir_str: Optional[str]) -> Optional[str]:
+def _safe_adapter_digest(candidates_dir: Path, adapter_dir_str: Optional[str]) -> Tuple[Optional[str], str]:
     if not isinstance(adapter_dir_str, str) or not adapter_dir_str.strip():
-        return None
+        return None, "missing"
+    if adapter_dir_str.startswith(("\\\\", "//")):
+        return None, "outside_root"
     from nova.training.model_registry import ArtifactIntegrityError, artifact_sha256
 
     try:
         root = candidates_dir.resolve(strict=True)
-        path = Path(adapter_dir_str)
-        if path.is_symlink() or not path.is_dir():
-            return None
-        resolved = path.resolve(strict=True)
-        if not resolved.is_relative_to(root):
-            return None
-        return artifact_sha256(resolved)
-    except (OSError, RuntimeError, ArtifactIntegrityError):
-        return None
+        raw_path = Path(adapter_dir_str)
+        if raw_path.is_symlink():
+            return None, "symlink"
+        if not raw_path.is_absolute():
+            raw_path = root / raw_path
+        resolved = raw_path.resolve(strict=False)
+        if resolved == root or not resolved.is_relative_to(root):
+            return None, "outside_root"
+        # Check every directory component between root and resolved for symlinks before statting files.
+        current = root
+        for part in resolved.relative_to(root).parts:
+            current = current / part
+            if current.is_symlink():
+                return None, "symlink"
+        if not current.exists():
+            return None, "missing"
+        if not current.is_dir():
+            return None, "unreadable"
+        return artifact_sha256(current), "ok"
+    except ArtifactIntegrityError:
+        return None, "empty"
+    except (OSError, RuntimeError):
+        return None, "unreadable"
 
 
 def _read_candidates(
@@ -190,6 +252,9 @@ def _read_candidates(
 ) -> List[Dict[str, Any]]:
     from nova.training.adapter_registry import CandidateMetadata
 
+    if candidates_dir.parent.is_symlink():
+        _issue(issues, "candidates", f"candidates parent directory {candidates_dir.parent} is a symlink")
+        return []
     if candidates_dir.is_symlink():
         _issue(issues, "candidates", f"candidates directory {candidates_dir} is a symlink")
         return []
@@ -220,7 +285,9 @@ def _read_candidates(
         if meta.candidate_id != cid:
             _issue(issues, "candidates", f"candidate registry key mismatch in {index_file}")
             continue
-        digest = _safe_adapter_digest(candidates_dir, meta.adapter_dir)
+        digest, adapter_status = _safe_adapter_digest(candidates_dir, meta.adapter_dir)
+        if adapter_status in ("symlink", "outside_root"):
+            _issue(issues, "candidates", f"candidate {meta.candidate_id} adapter path rejected ({adapter_status})")
         start = starts_by_candidate.get(meta.candidate_id)
         lineage = None
         if start is not None:
@@ -242,10 +309,73 @@ def _read_candidates(
             "initial_loss": meta.initial_loss,
             "final_loss": meta.final_loss,
             "adapter_sha256": digest,
+            "adapter_status": adapter_status,
             "adapter_files": list(meta.adapter_files),
             "lineage": lineage,
         })
     return items
+
+
+def _validate_record_structure(record: Dict[str, Any]) -> Tuple[int, int, int, int]:
+    from nova.evaluation.run_record import (
+        BENCHMARK,
+        BENCHMARK_VERSION,
+        PINNED_PROMPTS,
+        PINNED_SPLITS,
+        SCHEMA as REC_SCHEMA,
+        SLICES,
+        _FIELDS,
+        RunRecordError,
+    )
+
+    if set(record) != _FIELDS or record.get("schema") != REC_SCHEMA:
+        raise RunRecordError("Run record schema or fields are invalid.")
+    adapter_sha = record.get("adapter_sha256")
+    if adapter_sha is not None and (not isinstance(adapter_sha, str) or not _HEX64_RE.fullmatch(adapter_sha)):
+        raise RunRecordError("Adapter digest is invalid.")
+    benchmark = record.get("benchmark")
+    if (
+        type(benchmark) is not dict
+        or benchmark.get("name") != BENCHMARK
+        or benchmark.get("version") != BENCHMARK_VERSION
+        or benchmark.get("split") not in PINNED_SPLITS
+        or benchmark.get("split_sha256") != PINNED_SPLITS.get(benchmark.get("split"))
+        or benchmark.get("prompts_sha256") != PINNED_PROMPTS.get(benchmark.get("split"))
+    ):
+        raise RunRecordError("Benchmark identity is invalid.")
+    runtime = record.get("runtime")
+    if type(runtime) is not dict or not isinstance(runtime.get("device"), str) or not runtime["device"].strip():
+        raise RunRecordError("Runtime metadata is invalid.")
+    quant = runtime.get("quantization")
+    if quant is not None and not isinstance(quant, str):
+        raise RunRecordError("Runtime quantization metadata is invalid.")
+    if not _aware_iso_timestamp(record.get("started_utc")) or not _aware_iso_timestamp(record.get("finished_utc")):
+        raise RunRecordError("Run timestamps are invalid.")
+    if not datetime.datetime.fromisoformat(record["finished_utc"]) > datetime.datetime.fromisoformat(record["started_utc"]):
+        raise RunRecordError("Run must finish after it starts.")
+    scores = record.get("scores")
+    if type(scores) is not dict or set(scores) != set(SLICES):
+        raise RunRecordError("Record scores are invalid.")
+    prompts = correct = families = complete = 0
+    for slice_stats in scores.values():
+        if type(slice_stats) is not dict:
+            raise RunRecordError("Record scores are invalid.")
+        p = slice_stats.get("prompts")
+        f = slice_stats.get("families")
+        acc = slice_stats.get("accuracy")
+        cg = slice_stats.get("complete_groups")
+        if (
+            type(p) is not int or p <= 0
+            or type(f) is not int or f <= 0
+            or isinstance(acc, bool) or not isinstance(acc, (int, float)) or not math.isfinite(acc) or not (0.0 <= acc <= 1.0)
+            or isinstance(cg, bool) or not isinstance(cg, (int, float)) or not math.isfinite(cg) or not (0.0 <= cg <= 1.0)
+        ):
+            raise RunRecordError("Record scores are invalid.")
+        prompts += p
+        correct += round(acc * p)
+        families += f
+        complete += round(cg * f)
+    return prompts, correct, families, complete
 
 
 def _read_registry_and_evidence(
@@ -266,7 +396,10 @@ def _read_registry_and_evidence(
 
     summary: Dict[str, Any] = {"present": False, "active_version": None, "versions_count": 0, "rollback_count": 0}
     if dataset_dir is not None:
-        if dataset_dir.is_symlink():
+        if dataset_dir.parent.is_symlink():
+            _issue(issues, "evaluations", f"dataset parent directory {dataset_dir.parent} is a symlink")
+            dataset_dir = None
+        elif dataset_dir.is_symlink():
             _issue(issues, "evaluations", f"dataset directory {dataset_dir} is a symlink")
             dataset_dir = None
         elif not dataset_dir.is_dir():
@@ -280,6 +413,9 @@ def _read_registry_and_evidence(
                     dataset_dir = None
                     break
 
+    if registry_dir.parent.is_symlink():
+        _issue(issues, "registry", f"registry parent directory {registry_dir.parent} is a symlink")
+        return summary, []
     if registry_dir.is_symlink():
         _issue(issues, "registry", f"registry directory {registry_dir} is a symlink")
         return summary, []
@@ -342,6 +478,7 @@ def _read_registry_and_evidence(
             ):
                 raise RunRecordError("Stored run record failed its integrity check.")
             profile = base_profile(record.get("base"))
+            prompts, correct, families, complete = _validate_record_structure(record)
             if dataset_dir is not None:
                 verify_record(record, dataset_dir)
         except RunRecordError as exc:
@@ -351,11 +488,6 @@ def _read_registry_and_evidence(
             _issue(issues, "evaluations", f"{path.name}: failed validation")
             continue
 
-        scores = record.get("scores", {})
-        prompts = sum(s["prompts"] for s in scores.values())
-        correct = sum(round(s["accuracy"] * s["prompts"]) for s in scores.values())
-        families = sum(s["families"] for s in scores.values())
-        complete = sum(round(s["complete_groups"] * s["families"]) for s in scores.values())
         adapter_sha = record.get("adapter_sha256")
         evidence.append({
             "run_id": run_id,
@@ -386,6 +518,9 @@ def build_learning_audit(
     from nova.scheduler.learning_gate import _utc_now
 
     timestamp = now or _utc_now()
+    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+        raise ValueError("now must include a time zone")
+
     consent_p = Path(consent_path)
     history_p = consent_p.with_name(consent_p.name + ".history.jsonl")
     ledger_p = Path(ledger_path)
@@ -407,16 +542,24 @@ def build_learning_audit(
     ledger_consents_set = set()
     claims_24h_total = 0
     claims_24h_current = 0
+    future_claims = 0
 
     for entry in claims:
         ledger_consents_set.add((entry["consent_id"], entry["consent_version"]))
         at = datetime.datetime.fromisoformat(entry["at_utc"])
-        if datetime.timedelta(0) <= (timestamp - at) < CAP_WINDOW:
+        delta = timestamp - at
+        if delta < datetime.timedelta(0):
+            future_claims += 1
+        if delta < CAP_WINDOW:
             claims_24h_total += 1
             if consent_obj is not None and entry["consent_id"] == consent_obj.consent_id:
                 claims_24h_current += 1
-        attempts_map[entry["attempt_id"]] = {
-            "attempt_id": entry["attempt_id"],
+        aid = entry["attempt_id"]
+        if aid in attempts_map:
+            _issue(issues, "ledger", "duplicate claim attempt_id in learning ledger")
+            continue
+        attempts_map[aid] = {
+            "attempt_id": aid,
             "consent_id": entry["consent_id"],
             "consent_version": entry["consent_version"],
             "claimed_at_utc": entry["at_utc"],
@@ -425,7 +568,8 @@ def build_learning_audit(
             "outcome_state": None,
             "registered": None,
             "completed_at_utc": None,
-            "reasons": [],
+            "reason_codes": [],
+            "reason_count": 0,
         }
 
     starts_by_candidate: Dict[str, Dict[str, Any]] = {}
@@ -442,7 +586,8 @@ def build_learning_audit(
             "outcome_state": None,
             "registered": None,
             "completed_at_utc": None,
-            "reasons": [],
+            "reason_codes": [],
+            "reason_count": 0,
         })
         slot["training_started_at_utc"] = entry["at_utc"]
         slot["candidate_id"] = entry["candidate_id"]
@@ -451,32 +596,40 @@ def build_learning_audit(
         if entry.get("consent_id") and entry.get("consent_version") is not None:
             ledger_consents_set.add((entry["consent_id"], entry["consent_version"]))
         aid = entry.get("attempt_id")
+        codes = _extract_reason_codes(entry["reasons"])
         if aid is not None and aid in attempts_map:
             slot = attempts_map[aid]
             slot["outcome_state"] = entry["state"]
             slot["registered"] = entry["registered"]
             slot["completed_at_utc"] = entry["at_utc"]
             slot["candidate_id"] = slot["candidate_id"] or entry.get("candidate_id")
-            slot["reasons"] = list(entry["reasons"])
+            slot["reason_codes"] = codes
+            slot["reason_count"] = len(codes)
         else:
             unlinked_outcomes.append({
                 "cycle_id": entry["cycle_id"],
                 "state": entry["state"],
                 "registered": entry["registered"],
                 "at_utc": entry["at_utc"],
-                "reasons": list(entry["reasons"]),
+                "reason_codes": codes,
+                "reason_count": len(codes),
             })
 
-    attempts = sorted(
-        attempts_map.values(),
-        key=lambda a: a["claimed_at_utc"] or a["training_started_at_utc"] or a["completed_at_utc"] or "",
-    )
+    def _sort_key(item: Dict[str, Any]) -> datetime.datetime:
+        stamp = item["claimed_at_utc"] or item["training_started_at_utc"] or item["completed_at_utc"]
+        return datetime.datetime.fromisoformat(stamp) if stamp else datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+
+    attempts = sorted(attempts_map.values(), key=_sort_key)
     ledger_consents = [
         {"consent_id": cid, "version": ver} for cid, ver in sorted(ledger_consents_set)
     ]
 
     max_per_day = consent_obj.max_cycles_per_day if consent_obj is not None else None
-    remaining = max(0, max_per_day - claims_24h_current) if max_per_day is not None else None
+    remaining = (
+        max(0, max_per_day - claims_24h_current)
+        if consent_state["enabled"] and max_per_day is not None
+        else 0
+    )
 
     candidates = _read_candidates(candidates_p, starts_by_candidate, issues)
     candidates_by_sha: Dict[str, List[str]] = {}
@@ -499,6 +652,7 @@ def build_learning_audit(
         "activity": {
             "claims_last_24h_current_consent": claims_24h_current,
             "claims_last_24h_total": claims_24h_total,
+            "future_dated_claims": future_claims,
             "max_cycles_per_day": max_per_day,
             "remaining_cycles_24h": remaining,
             "total_claims": len(claims),
@@ -518,21 +672,34 @@ def format_learning_audit(report: Dict[str, Any]) -> str:
     consent = report["consent"]
     activity = report["activity"]
     reg = report["registry_summary"]
+    cap = activity["max_cycles_per_day"]
     lines = [
         "=== NOVA Learning Audit (Read-Only) ===",
         f"Consent: {consent['status']} | history events: {len(consent['history'])} | "
         f"ledger consents: {len(consent['ledger_consents'])}",
         f"Activity (24h): claims={activity['claims_last_24h_current_consent']} "
-        f"(total 24h={activity['claims_last_24h_total']}), "
-        f"cap={activity['max_cycles_per_day']}, remaining={activity['remaining_cycles_24h']}",
+        f"(total 24h={activity['claims_last_24h_total']}, future={activity['future_dated_claims']}), "
+        f"cap={cap if cap is not None else 'n/a'}, remaining={activity['remaining_cycles_24h']}",
         f"Totals: claims={activity['total_claims']}, training_starts={activity['total_training_starts']}, "
         f"outcomes={activity['total_outcomes']}",
         f"Attempts: {len(report['attempts'])} correlated, {len(report['unlinked_outcomes'])} unlinked outcomes",
         f"Candidates: {len(report['candidates'])} registered",
-        f"Registry: present={reg['present']}, active={reg['active_version']}, "
-        f"versions={reg['versions_count']}, rollbacks={reg['rollback_count']}",
-        f"Evaluation evidence: {len(report['evaluation_evidence'])} record(s)",
     ]
+    for cand in report["candidates"]:
+        sha = cand["adapter_sha256"][:12] if cand["adapter_sha256"] else cand["adapter_status"]
+        has_lin = "yes" if cand["lineage"] else "no"
+        lines.append(f"  - {cand['candidate_id']} [{cand['status']}] adapter={sha} lineage={has_lin}")
+    lines.append(
+        f"Registry: present={reg['present']}, active={reg['active_version']}, "
+        f"versions={reg['versions_count']}, rollbacks={reg['rollback_count']}"
+    )
+    lines.append(f"Evaluation evidence: {len(report['evaluation_evidence'])} record(s)")
+    for ev in report["evaluation_evidence"]:
+        acc = f"{ev['overall_accuracy'] * 100:.2f}%" if ev["overall_accuracy"] is not None else "n/a"
+        lines.append(
+            f"  - {ev['run_id']} split={ev['split']} base={ev['base_profile']} "
+            f"acc={acc} reverified={ev['scores_reverified']} linked={','.join(ev['linked_candidates']) or 'none'}"
+        )
     if report["issues"]:
         lines.append(f"Issues ({len(report['issues'])}):")
         for item in report["issues"]:

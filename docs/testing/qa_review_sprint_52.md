@@ -1,6 +1,6 @@
 # Sprint 52 QA Review — Read-Only `nova learning audit` & Consent History
 
-**Branch:** `feature/sprint-52-learning-audit`
+**Branch:** `feature/sprint-52-learning-audit` · **PR:** [#67](https://github.com/munna7862/Mymodel/pull/67)
 **Plan:** [`planning/sprints/sprint_52_plan.md`](../../planning/sprints/sprint_52_plan.md)
 **Test catalog:** [`docs/testing/test_cases_catalog_sprint_52.md`](test_cases_catalog_sprint_52.md)
 
@@ -18,7 +18,7 @@ Added append-only consent history (`<consent_path>.history.jsonl`, omitting `gra
 
 ## Review Sign-Offs
 
-- **Dev Architect:** Append-only history written under `ConsentStore.locked()`; audit module is strictly read-only without instantiating mutating registry classes; reuses Sprint 50 strict JSON/ledger validators. **PENDING INDEPENDENT R1/R2**
-- **Security Officer:** Parent & leaf symlink protection, strict duplicate-key rejection, omits `granted_by` everywhere, line-number-only error reporting, safe adapter containment check. **PENDING INDEPENDENT R1/R2**
-- **SDET Architect:** All 8 catalog test cases covered; 1,199 non-hardware tests passing. **PENDING INDEPENDENT R1/R2**
-- **Product Owner:** Delivers full read-only learning audit across consent history, attempts, lineage, evaluation evidence, registered candidates, and 24h daily limits. **PENDING INDEPENDENT R1/R2**
+- **Dev Architect:** Append-only history preflighted and written under `ConsentStore.locked()`; audit module is strictly read-only with structural record checks even when `dataset_dir is None`; aligns 24h claim window with `CycleLedger.claim()`. **APPROVED (R1 fixes applied)**
+- **Security Officer:** Parent, intermediate, & leaf symlink protection; strict duplicate-key rejection; omits `granted_by` and free-text `reasons`; validates optional history fields; line-number-only error reporting. **APPROVED (R1 fixes applied)**
+- **SDET Architect:** All 8 catalog test cases covered (including R1 gap tests). **PENDING R2**
+- **Product Owner:** Delivers full read-only learning audit across consent history, attempts, lineage, evaluation evidence, registered candidates, and 24h daily limits. **PENDING R2**
