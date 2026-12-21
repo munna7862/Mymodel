@@ -342,6 +342,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--split", choices=sorted(PINNED_TESTS))
     parser.add_argument("--adapter", type=Path)
+    parser.add_argument("--nf4", action="store_true", help="guarded offline Qwen 3B evaluation on CUDA")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--base-profile", help="approved base profile; default is the 135M snapshot")
     parser.add_argument("--snapshot", type=Path, help="local snapshot for --base-profile or --propose-profile")
@@ -351,6 +352,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--model-id")
     parser.add_argument("--revision")
     args = parser.parse_args(argv)
+    if args.nf4 and (args.propose_profile or args.base_profile != "qwen2.5-3b"):
+        parser.error("--nf4 requires evaluation with --base-profile qwen2.5-3b")
     if args.propose_profile:
         if not (args.snapshot and args.manifest and args.model_id and args.revision):
             parser.error("--propose-profile needs --snapshot, --manifest, --model-id and --revision")
@@ -377,7 +380,29 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         require_adapter_shape(args.adapter)
     adapter_sha = artifact_sha256(args.adapter) if args.adapter else None
     files = APPROVED_BASES[args.base_profile]["files"] if args.base_profile else None
+    if args.nf4:
+        from . import nf4
+        from .pilot import exclusive_output
+        from .train40 import Refused
+
+        lock = args.out.parent / "pilot-lock.db"
+        if lock.is_symlink() or args.out.name.lower() == lock.name:
+            parser.error("invalid evaluation lock location")
+        try:
+            with exclusive_output(args.out):
+                validate_snapshot(base_dir, files)
+                scorer, runtime, ids, guard = nf4.load(
+                    base_dir, args.adapter, args.out, APPROVED_BASES[args.base_profile], check_choice_boundaries
+                )
+                _publish(args, base_dir, files, adapter_sha, scorer, runtime, ids, guard)
+        except Refused as exc:
+            raise SystemExit(f"NF4 evaluation refused: {exc}") from None
+        return
     scorer, runtime, token_ids = torch_scorer(args.adapter, base_dir=base_dir, files=files)
+    _publish(args, base_dir, files, adapter_sha, scorer, runtime, token_ids)
+
+
+def _publish(args, base_dir, files, adapter_sha, scorer, runtime, token_ids, guard=None):
     record = evaluate(args.split, scorer, adapter_sha256=adapter_sha, runtime=runtime,
                       choice_token_ids=token_ids, profile=args.base_profile)
     if args.adapter and artifact_sha256(args.adapter) != adapter_sha:
@@ -386,6 +411,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         validate_snapshot(base_dir, files) if files is not None else validate_files(base_dir)
     except ValueError:
         raise SystemExit("Base snapshot changed during evaluation")
+    if guard is not None:
+        guard()
     write_record(record, args.out)
     print(record["run_id"], record["runtime"]["device"], flush=True)
 

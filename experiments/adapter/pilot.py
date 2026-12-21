@@ -117,7 +117,8 @@ def sample() -> Sample:
 
 
 @contextmanager
-def exclusive_run(target: Path) -> Iterator[Path]:
+def exclusive_output(target: Path) -> Iterator[None]:
+    """Serialize pilot and evaluation runs sharing an output directory."""
     target.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(target.parent / "pilot-lock.db", timeout=0)) as lock:
         try:
@@ -126,6 +127,12 @@ def exclusive_run(target: Path) -> Iterator[Path]:
             raise RuntimeError("Cannot acquire pilot lock") from exc
         if target.exists():
             raise FileExistsError(target)
+        yield
+
+
+@contextmanager
+def exclusive_run(target: Path) -> Iterator[Path]:
+    with exclusive_output(target):
         with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
             staged = Path(tmp) / "candidate"
             staged.mkdir()

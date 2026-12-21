@@ -189,10 +189,20 @@ def verify_record(record: Any, dataset_dir: Union[str, Path]) -> Dict[str, Any]:
             or not isinstance(evaluator.get("source_sha256"), str)
             or not _HEX64.match(evaluator["source_sha256"])):
         raise RunRecordError("Evaluator identity is invalid.")
-    base_profile(record["base"])
+    profile = base_profile(record["base"])
     runtime = record["runtime"]
     if type(runtime) is not dict or not isinstance(runtime.get("device"), str) or not runtime["device"].strip():
         raise RunRecordError("Runtime device is missing.")
+    if {"quantization", "nf4_source_sha256", "bitsandbytes"}.intersection(runtime):
+        if (profile != "qwen2.5-3b" or runtime.get("quantization") != "nf4_double_fp16"
+                or not runtime["device"].startswith("cuda:0 ")
+                or not all(isinstance(runtime.get(k), str) and runtime[k].strip()
+                           for k in ("torch", "cuda", "bitsandbytes"))
+                or type(runtime.get("batch_size")) is not int or runtime["batch_size"] != 1
+                or type(runtime.get("max_tokens")) is not int or runtime["max_tokens"] != 512
+                or not isinstance(runtime.get("nf4_source_sha256"), str)
+                or not _HEX64.fullmatch(runtime["nf4_source_sha256"])):
+            raise RunRecordError("Invalid NF4 runtime metadata.")
     benchmark = record["benchmark"]
     if (type(benchmark) is not dict or benchmark.get("name") != BENCHMARK
             or benchmark.get("version") != BENCHMARK_VERSION or benchmark.get("split") not in PINNED_SPLITS
