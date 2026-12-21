@@ -398,3 +398,14 @@ Track the [plan](planning/sprints/sprint_50_plan.md) and [QA review](docs/testin
 - [Reviewer R1] -> [Developer]: Medium. Expand test coverage for all catalog gaps (field mismatch, missing `champion_dir`, expired consent, `--json` exit `0`, symlinks, `outcome`, `training_start`, `PermissionError`, directory consent, bad `--dataset-dir`, non-echo of `granted_by`, `>5` truncation). RESOLVED.
 - [Reviewer R1] -> [Developer]: Medium/Low. Link PR #66 in `task.md`, log review loop, report `MAX_GRANT`/invalid duration consent as `problem`, and align QA wording. RESOLVED.
 - [Reviewer R2] -> [Developer]: Medium M-1 + Low L-1..L-4. Add `parent.is_symlink()` checks in `_locks()`, `_ledger()`, and `_consent()`; symlink-check `dataset_dir/*.json`; remove dead `ConsentStore` import; enforce non-negative `outcome` counts and `dropped_samples: dict[str, int]`; add naive-timestamp, overlong-consent, and parent-symlink tests. RESOLVED.
+
+## Sprint 52 — Read-only `nova learning audit` and consent history
+
+Track the [plan](planning/sprints/sprint_52_plan.md) and [QA review](docs/testing/qa_review_sprint_52.md) on `feature/sprint-52-learning-audit`.
+- [x] Author Sprint 52 plan and [test cases catalog](docs/testing/test_cases_catalog_sprint_52.md).
+- [x] Add append-only `<consent_path>.history.jsonl` event log (without `granted_by`) to `ConsentStore` under lock.
+- [x] Implement strictly read-only `src/nova/learning_audit.py` (consent history, 24h limits, attempts/outcomes, candidate lineage, evaluation evidence, strict candidate index reading, symlink & duplicate-key protection).
+- [x] Wire `nova learning audit` in `src/nova/cli/learning_cmd.py`.
+- [x] Add `tests/unit/test_sprint_52_learning_audit.py` using `tests.helpers.evaluation` (zero cross-test imports).
+- [x] Run full non-hardware suite (`1199 passed, 5 skipped, 8 deselected, 5 warnings, 35 subtests passed in 88.63s`) and live `nova learning audit --json` check.
+- [ ] Complete 2 rounds of independent PR review, resolve any issues, verify green CI, and merge.

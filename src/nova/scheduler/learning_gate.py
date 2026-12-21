@@ -113,6 +113,7 @@ class ConsentStore:
     def __init__(self, path: Union[str, Path], lock_timeout_s: float = 30.0) -> None:
         self.path = Path(path)
         self.lock_path = self.path.with_name(self.path.name + ".lock")
+        self.history_path = self.path.with_name(self.path.name + ".history.jsonl")
         self.lock_timeout_s = lock_timeout_s
 
     @contextmanager
@@ -176,6 +177,13 @@ class ConsentStore:
         with self.locked():
             return self._grant(granted_by, days, allowed_sources, allow_synthetic, max_cycles_per_day, now)
 
+    def _append_history(self, event: Dict[str, Any]) -> None:
+        self.history_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.history_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(event, sort_keys=True) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
     def _grant(self, granted_by, days, allowed_sources, allow_synthetic, max_cycles_per_day, now):
         now = now or _utc_now()
         previous, _ = self.read()
@@ -190,6 +198,16 @@ class ConsentStore:
             max_cycles_per_day=max_cycles_per_day,
         )
         self._write(consent)
+        self._append_history({
+            "event": "granted",
+            "at_utc": now.isoformat(),
+            "consent_id": consent.consent_id,
+            "version": consent.version,
+            "expires_at_utc": consent.expires_at_utc.isoformat(),
+            "allowed_sources": [s.value for s in consent.allowed_sources],
+            "allow_synthetic": consent.allow_synthetic,
+            "max_cycles_per_day": consent.max_cycles_per_day,
+        })
         return consent
 
     def revoke(self, now: Optional[datetime.datetime] = None) -> Optional[LearningConsent]:
@@ -202,10 +220,17 @@ class ConsentStore:
             if self.path.exists():
                 self.path.unlink()  # a malformed file grants nothing; removing it changes nothing either
             return None
+        revoked_at = now or _utc_now()
         revoked = previous.model_copy(update={
-            "version": previous.version + 1, "revoked": True, "revoked_at_utc": now or _utc_now(),
+            "version": previous.version + 1, "revoked": True, "revoked_at_utc": revoked_at,
         })
         self._write(revoked)
+        self._append_history({
+            "event": "revoked",
+            "at_utc": revoked_at.isoformat(),
+            "consent_id": revoked.consent_id,
+            "version": revoked.version,
+        })
         return revoked
 
 
