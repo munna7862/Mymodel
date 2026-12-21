@@ -293,7 +293,7 @@ def compare_candidates(
         if not isinstance(snapshot, dict) or not {"model_id", "revision", "files"}.issubset(snapshot):
             raise Refused("missing_snapshot_identity")
         quant = report.get("quantization")
-        if quant is not None and not isinstance(quant, str):
+        if quant is not None and (not isinstance(quant, str) or not quant.strip() or quant != quant.strip()):
             raise Refused("invalid_quantization")
         quantizations.append(quant)
         if reference_snapshot is None:
@@ -340,6 +340,7 @@ def compare_candidates(
             "model_id": reference_snapshot["model_id"],
             "revision": reference_snapshot["revision"],
         },
+        "quantization": next(iter(present_quants), None),
         "policy": asdict(policy),
         "baseline_validation": reference_baseline,
         "candidates": ranked,
@@ -369,6 +370,11 @@ def render_comparison_markdown(comparison: dict[str, Any]) -> str:
         "# Sprint 53 Validation Comparison",
         "",
         f"- **Model:** `{snap['model_id']}` (`{snap['revision']}`)",
+        *(
+            [f"- **Quantization:** `{comparison['quantization']}`"]
+            if comparison.get("quantization")
+            else []
+        ),
         f"- **Recommended candidate:** `{recommended}`" if recommended else "- **Recommended candidate:** `none` (no candidate passed all gates)",
         "- **Held-out splits used:** `False` (selection used full 384-row `validation` only)",
         "- **Promotion allowed:** `False` (manual held-out evaluation and review required)",

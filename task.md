@@ -1,4 +1,4 @@
-# Project NOVA — Consolidated Master Tracker (Sprints 00–54)
+# Project NOVA — Consolidated Master Tracker (Sprints 00–55)
 
 **Repository:** `munna7862/Mymodel` · **Base commit before Sprint 54:** `f962c19` (`main`)
 
@@ -16,7 +16,7 @@
 | Sprint 50 | Read-only `nova doctor check` (orphan pointer detection, direct schema validation, parent/leaf/lock symlink checks, full ledger validation, no content echo) | Merged ([PR #66](https://github.com/munna7862/Mymodel/pull/66), `5822cfc`) |
 | Sprint 52 | Read-only `nova learning audit` and append-only consent history (`<consent_path>.history.jsonl`, omitting `granted_by`) | Merged ([PR #67](https://github.com/munna7862/Mymodel/pull/67), `f962c19`) |
 | Sprint 54 | Final master tracker consolidation, `README.md` refresh, and end-to-end verification | Merged ([PR #68](https://github.com/munna7862/Mymodel/pull/68), `7b280e6`) |
-| Sprint 55 | Fail-fast NF4/baseline validation in `train53`/`train53_cuda`, Sprint 40 12-row data audit, corrected RTX 3050 runbook | In review (`feature/sprint-55-train53-hardening-and-runbook`) |
+| Sprint 55 | Fail-fast NF4/baseline validation in `train53`/`train53_cuda`, Sprint 40 12-row data audit, corrected RTX 3050 runbook | In review ([PR #69](https://github.com/munna7862/Mymodel/pull/69)) |
 
 ### Manual RTX 3050 Hardware Sweep Readiness (Sprint 53)
 
@@ -464,3 +464,21 @@ Track the [plan](planning/sprints/sprint_54_plan.md) on `feature/sprint-54-proje
 - [Reviewer R1] -> [Developer]: Medium. Split PR #53 (`52edfa5`) out of the Sprints 38–47 range (`dd93337–4e6be1e`), add `planning/sprints/sprint_54_plan.md`, link PR #68 in `task.md`, and log Sprint 54 refinement loop. RESOLVED.
 - [Reviewer R1] -> [Developer]: Low. Note `bitsandbytes` is absent from `experiments/adapter/pyproject.toml`, clarify `train53` live sweep pending and `train40.py` default preflight vs `--run`, align `nova doctor` order, and attribute `src/nova/evaluation/run_record.py`. RESOLVED.
 - [Reviewer R2] -> [Developer]: **APPROVED** (35/35 relative links valid, all PR/SHA/CLI facts verified, docs-only diff).
+
+## Sprint 55 — Sprint 53 baseline hardening, root-cause audit & RTX 3050 runbook
+
+Track the [plan](planning/sprints/sprint_55_plan.md) on `feature/sprint-55-train53-hardening-and-runbook` ([PR #69](https://github.com/munna7862/Mymodel/pull/69)).
+- [x] Author Sprint 55 plan (`planning/sprints/sprint_55_plan.md`).
+- [x] Harden `train53_cuda.py:_load_baseline_validation()` (snapshot, `nf4.MODE`, strict key presence, inner field types/ranges/choice sums) and `train53.py:compare_candidates()` (reject blank/padded/invalid/mismatched `quantization`, propagate `quantization` to comparison JSON/Markdown).
+- [x] Record Sprint 40 12-row data audit, measured NF4 eval timings, corrected `PYTHONPATH` runbook, and `replay.py` Python 3.11/3.12 `pydantic_core` ABI constraint in `docs/testing/qa_review_sprint_53.md`.
+- [x] Add unit tests in `tests/unit/test_sprint53_balanced_training.py` and refresh `task.md`.
+- [ ] Complete Round 2 independent review and verify green GitHub Actions CI on PR #69.
+
+## Sprint Review Comments & Refinement Loop
+
+- [Reviewer R1] -> [Developer]: Medium M-1. Use key presence (`"baseline_validation" in data`) instead of truthiness `or` so explicit empty/null `baseline_validation` never falls back to trained `validation`. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium M-2. Validate inner numeric/dict fields (`overall.accuracy`, `by_slice[k].accuracy`, `ab_skew`, `max_choice_share`, `choice_counts` summing to `384`) in `_load_baseline_validation()`. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium M-3. Reject empty, whitespace-only, or padded `quantization` strings in `compare_candidates()`. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium M-4. Update `task.md` header to `Sprints 00–55`, link PR #69, and add Sprint 55 checklist and review loop. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium M-5. Expand unit tests in `test_sprint53_balanced_training.py` for M-1–M-3 edge cases. RESOLVED.
+- [Reviewer R1] -> [Developer]: Low L-1..L-5. Propagate `quantization` into comparison output, reuse `nf4.MODE`, label pre-Sprint-55 test count and external local JSON provenance, and mention `BNB_DIR` in the `# 0.` `uv sync` comment. RESOLVED.

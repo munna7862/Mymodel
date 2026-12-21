@@ -12,13 +12,13 @@ Sprint 53 adds [`experiments/adapter/train53.py`](../../experiments/adapter/trai
 
 | Check | Result |
 | --- | --- |
-| `pytest tests/unit/test_sprint53_balanced_training.py tests/unit/test_sprint40_preflight.py tests/unit/test_nf4_evaluation.py tests/unit/test_sprint38_evidence.py tests/unit/test_sprint39_training.py tests/unit/test_sprint_46_base_profiles.py -q --tb=short` | `95 passed, 2 skipped, 35 subtests passed in 8.74s` (Windows skipped 2 symlink tests) |
+| `pytest tests/unit/test_sprint53_balanced_training.py tests/unit/test_sprint40_preflight.py tests/unit/test_nf4_evaluation.py tests/unit/test_sprint38_evidence.py tests/unit/test_sprint39_training.py tests/unit/test_sprint_46_base_profiles.py -q --tb=short` | `95 passed, 2 skipped, 35 subtests passed in 8.74s` *(Sprint 53 baseline; Windows skipped 2 symlink tests; Sprint 55 adds baseline/quantization checks in `test_sprint53_balanced_training.py`)* |
 | `python -m experiments.adapter.train53 plan --steps 48 --lr 1e-4` | Exit `0`; `all_families_paired: true`, `choice_counts: {"A": 48, "B": 48, "N": 48}`, `slice_steps: {"conflict": 12, "missing": 12, "prefix_distractor": 12, "property_switch": 12}`, `lr_start: 1e-05`, `lr_peak: 0.0001`, `lr_end: 1e-05`, `heldout_used: false`, `promotion_allowed: false`, `schedule_sha256: 90b9c00e56691dd1f213f84c85eaa83abcbe48b4e2ec1954171d3488e23ab245` |
 | Adapter compatibility with `nf4._check_adapter` | Verified offline against `evaluate.APPROVED_BASES["qwen2.5-3b"]` |
 
 ## Sprint 40 12-Row Data Audit & Root-Cause Findings
 
-Inspection of the exact 12 training rows used by Sprint 40 (`generate_partition("train")[:12]`, trained at batch size 1 with constant `lr=5e-4`) explains the held-out regression recorded in `qwen-nf4-comparison.json`:
+Inspection of the exact 12 training rows used by Sprint 40 (`generate_partition("train")[:12]`, trained at batch size 1 with constant `lr=5e-4`) explains the held-out regression recorded in the external local handover artifact `qwen-nf4-comparison.json`:
 
 | Metric | Sprint 40 (`train[:12]`) | Sprint 53 (`steps=48`, default) |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Inspection of the exact 12 training rows used by Sprint 40 (`generate_partition(
 | Answer label counts | `N: 6`, `A: 3`, `B: 3` (only `2` `missing` rows) | Exact `1:1:1` (`A: 48`, `B: 48`, `N: 48`) |
 | Unique families | `10` across `12` rows (unpaired individual rows) | `48` complete paired families with gradient accumulation |
 
-Held-out `test_ood` NF4 diagnostics (`qwen-nf4-adapter12-ood.json`, `384` rows) confirm positional/label bias rather than generalizable rule learning:
+Held-out `test_ood` NF4 diagnostics (from external local run artifact `qwen-nf4-adapter12-ood.json`, `384` rows) confirm positional/label bias rather than generalizable rule learning:
 - `missing`: `60/64` rows flipped from `N` to `A` (`accuracy: 6.25%`, `both_orders: 3.13%`).
 - `property_switch`: raw accuracy rose to `52.34%` (`A: 79`, `B: 20`, `N: 29`), but `both_orders` was only `18.75%` and `complete_groups` `9.38%`.
 - `prefix_distractor`: `both_orders: 0.00%`, `complete_groups: 0.00%`.
@@ -50,7 +50,7 @@ Ensure AC power is connected (`power_plugged=True`), GPU temperature is below `7
 $env:PYTHONPATH = "$PWD;$PWD\src;BNB_DIR"
 $PY = "$PWD\experiments\adapter\.venv\Scripts\python.exe"
 
-# 0. One-time offline provisioning if .venv is empty (reuse cached wheels)
+# 0. One-time offline provisioning if .venv is empty (reuse cached wheels; bitsandbytes is still supplied via BNB_DIR in PYTHONPATH)
 # uv sync --offline --locked --cache-dir CACHE_DIR --project experiments/adapter --python 3.12
 
 # 1. Inspect the 48-step balanced schedule (no GPU, no writes)
@@ -109,5 +109,5 @@ Keep the adapter inactive until human review. Do not promote automatically.
 
 - **Dev Architect:** Clean separation between pure-Python `train53.py` and CUDA `train53_cuda.py`; reuses Sprint 40 guards and `nf4`-compatible `LORA_CONFIG`; `train40_cuda.py` and `nf4.py` untouched. **APPROVED**
 - **Security Officer:** No network/cloud calls, no new dependencies, strict snapshot and output containment checks reused, no machine paths in `summary.md`, `heldout_used: false`, `promotion_allowed: false`, exclusive no-clobber writes. **APPROVED**
-- **SDET Architect:** All 13 catalog test cases covered; `95 passed, 2 skipped, 35 subtests passed` across Sprint 53 and related suites; `plan` CLI verified. **APPROVED**
+- **SDET Architect:** All 13 catalog test cases covered; `95 passed, 2 skipped, 35 subtests passed` across Sprint 53 and related suites (pre-Sprint-55 baseline); `plan` CLI verified. **APPROVED**
 - **Product Owner:** Directly addresses the 12-step `missing` regression (−93.75 pp) and `A`-selection bias with balanced schedules, full 384-row validation selection, regression gates, and automated learning curves. **APPROVED**
