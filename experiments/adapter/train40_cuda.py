@@ -119,6 +119,16 @@ def _check_reload(model, artifact: Path, predict, expected: list[int]) -> None:
         raise Refused("saved_adapter_predictions_changed")
 
 
+def _choice_logits(torch, model, tokens, token_ids):
+    # PEFT keeps norms in FP32 while Qwen's tied output head uses FP16.
+    with torch.autocast(device_type="cuda", dtype=torch.float16):
+        result = model(**tokens, use_cache=False, logits_to_keep=1).logits
+    values = result[:, -1, list(token_ids)].float()
+    if not torch.isfinite(values).all().item():
+        raise Refused("nonfinite_logits")
+    return values
+
+
 def trial(snapshot: Path, manifest: Path, verified: dict, output: Path) -> dict:
     output = _target(snapshot, manifest, output)
     uuid, _, _ = _gpu()
@@ -190,11 +200,7 @@ def trial(snapshot: Path, manifest: Path, verified: dict, output: Path) -> dict:
             tokens = tokenizer(row.prompt(), add_special_tokens=False, return_tensors="pt").to("cuda")
             if tokens.input_ids.shape[-1] > MAX_TOKENS:
                 raise Refused("token_budget_exceeded")
-            result = model(**tokens, use_cache=False, logits_to_keep=1).logits
-            values = result[:, -1, list(token_ids)].float()
-            if not torch.isfinite(values).all().item():
-                raise Refused("nonfinite_logits")
-            return values
+            return _choice_logits(torch, model, tokens, token_ids)
         model.train()
         for row in train:
             optimizer.zero_grad(set_to_none=True)

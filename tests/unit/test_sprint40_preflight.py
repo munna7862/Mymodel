@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from experiments.adapter import train40 as cli
 from experiments.adapter import train40_cuda as cuda
@@ -16,6 +16,50 @@ from nova.training.model_registry import artifact_sha256
 CONFIG = dict(model_type="qwen2", architectures=["Qwen2ForCausalLM"], hidden_size=2048,
               num_hidden_layers=36, intermediate_size=11008, num_attention_heads=16,
               num_key_value_heads=2, vocab_size=151936, tie_word_embeddings=True)
+
+
+class ChoiceLogitsTest(unittest.TestCase):
+    def test_only_forward_uses_cuda_fp16(self):
+        torch = MagicMock()
+        model = MagicMock()
+        logits = model.return_value.logits
+        active = False
+
+        @contextlib.contextmanager
+        def autocast(*, device_type, dtype):
+            nonlocal active
+            self.assertEqual(device_type, "cuda")
+            self.assertIs(dtype, torch.float16)
+            active = True
+            try:
+                yield
+            finally:
+                active = False
+
+        torch.autocast = autocast
+        def forward(**kwargs):
+            self.assertTrue(active)
+            return model.return_value
+
+        def check_finite(values):
+            self.assertFalse(active)
+            return torch.isfinite.return_value
+
+        model.side_effect = forward
+        values = logits.__getitem__.return_value.float.return_value
+        torch.isfinite.side_effect = check_finite
+        torch.isfinite.return_value.all.return_value.item.return_value = True
+        result = cuda._choice_logits(torch, model, {"input_ids": 42}, (3, 1, 2))
+        model.assert_called_once_with(input_ids=42, use_cache=False, logits_to_keep=1)
+        logits.__getitem__.assert_called_once_with((slice(None), -1, [3, 1, 2]))
+        self.assertIs(result, values)
+        torch.isfinite.assert_called_once_with(values)
+
+    def test_nonfinite_choice_logits_still_refused(self):
+        torch = MagicMock()
+        torch.isfinite.return_value.all.return_value.item.return_value = False
+        with self.assertRaisesRegex(cli.Refused, "nonfinite_logits"):
+            cuda._choice_logits(torch, MagicMock(), {}, (1, 2, 3))
 
 
 class Sprint40Test(unittest.TestCase):
