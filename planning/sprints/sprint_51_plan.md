@@ -5,3 +5,7 @@
 - Training data must retain UUIDs and redact dash-adjacent cards.
 - Dashboard telemetry must survive unavailable battery sensors. AC-required jobs must defer when power cannot be established.
 - Run the non-hardware suite and chat test. A separate CUDA trial requires local weights, manifest and a supported GPU. Never activate a trial adapter.
+
+## PR 58 follow-up
+
+Reject inconsistent activation journals before pointer or manifest writes. Preserve UUIDs across numeric prefixes. Apply configured battery limits when AC is optional and telemetry fails.
