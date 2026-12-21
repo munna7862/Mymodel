@@ -90,7 +90,7 @@ def test_invalid_inputs_refused_before_model_load(invoke, tmp_path, heldout_data
     code, result = call(record if problem == "digest" else reseal(record), dataset=dataset)
     assert code == 2 and result["status"] == "refused"
     if problem == "profile":
-        assert "135M" in result["reason"]
+        assert "approved" in result["reason"]
     loader.assert_not_called()
 
 
