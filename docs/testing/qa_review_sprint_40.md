@@ -20,7 +20,9 @@ A successful run saves exactly two adapter loader files under `NEW_RUN_DIR/adapt
 
 ## Verification boundary
 
-CPU-only tests exercise metadata, code/file restrictions, output placement, machine-independent adapter metadata, resource thresholds, and the no-GPU refusal. This change does not install or exercise a CUDA runtime and does not establish whether an RTX 3050 can fit the trial.
+The automated CPU-only tests cover metadata, file restrictions, output placement, resource thresholds, autocast scope and the no-GPU refusal. They use mocks for precision checks and never exercise CUDA. The manual laptop trial below measured GPU memory use.
+
+The 12-step smoke test uses FP16 autocast without gradient scaling. Gradient clipping rejects a nonfinite norm, which the CLI reports as `local_operation_failed`. Small gradients can still underflow to zero. Before extending training, evaluate gradient scaling and add a specific diagnostic for nonfinite gradients.
 
 ## RTX 3050 laptop smoke result
 
@@ -41,4 +43,4 @@ The offline trial on commit `52edfa5` with the inline autocast fix used `Qwen/Qw
 
 The snapshot passed repeat verification. The adapter stayed local and inactive. This smoke run did not measure the base model or use held-out examples. It provides no estimate of improvement over baseline.
 
-After extracting the forward helper for testing, a synthetic CUDA check reproduced the mixed-dtype error without autocast and verified FP32 choice logits, finite backward gradients and matching inference output with the helper.
+The full run above predates PR #58 (`29911af`) and the extraction of `_choice_logits` in `50d72c8`. PR #58 left the adapter code unchanged. A separate synthetic CUDA check of the extracted helper reproduced the mixed-dtype error without autocast and verified FP32 choice logits, finite backward gradients and matching inference output with the helper.

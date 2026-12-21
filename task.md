@@ -320,3 +320,5 @@ Implementation and safety review complete. The Linux run passed 1,125 non-hardwa
 - [Reviewer] -> [Developer] P1. Validate the recovery journal before restoring the champion.
 - [Reviewer] -> [Developer] P2. Exclude complete UUIDs before scanning for cards.
 - [Reviewer] -> [Developer] P3. Respect battery thresholds even with optional AC.
+- [Reviewer] -> [Developer] PR #60. Separate CPU test coverage from manual CUDA evidence and identify the revision used for each check.
+- [Reviewer] -> [Developer] PR #60. Document unscaled FP16 gradient risks and test that slicing and FP32 conversion happen after autocast exits.

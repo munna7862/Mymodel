@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, patch
 
 from experiments.adapter import train40 as cli
 from experiments.adapter import train40_cuda as cuda
@@ -37,21 +37,26 @@ class ChoiceLogitsTest(unittest.TestCase):
                 active = False
 
         torch.autocast = autocast
+
         def forward(**kwargs):
             self.assertTrue(active)
-            return model.return_value
+            return DEFAULT
 
-        def check_finite(values):
+        def outside_autocast(*args):
             self.assertFalse(active)
-            return torch.isfinite.return_value
+            return DEFAULT
 
         model.side_effect = forward
-        values = logits.__getitem__.return_value.float.return_value
-        torch.isfinite.side_effect = check_finite
+        logits.__getitem__.side_effect = outside_autocast
+        selected = logits.__getitem__.return_value
+        selected.float.side_effect = outside_autocast
+        values = selected.float.return_value
+        torch.isfinite.side_effect = outside_autocast
         torch.isfinite.return_value.all.return_value.item.return_value = True
         result = cuda._choice_logits(torch, model, {"input_ids": 42}, (3, 1, 2))
         model.assert_called_once_with(input_ids=42, use_cache=False, logits_to_keep=1)
         logits.__getitem__.assert_called_once_with((slice(None), -1, [3, 1, 2]))
+        selected.float.assert_called_once_with()
         self.assertIs(result, values)
         torch.isfinite.assert_called_once_with(values)
 
