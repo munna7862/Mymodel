@@ -36,6 +36,14 @@ def add_learning_parser(subparsers: Any) -> None:
     disable = sub.add_parser("disable", help="Withdraw consent; running training stops at its next step")
     disable.add_argument("--consent-path", default=DEFAULT_CONSENT)
 
+    audit = sub.add_parser("audit", help="Read-only audit of consent history, attempts, lineage, and evidence")
+    audit.add_argument("--consent-path", default=DEFAULT_CONSENT)
+    audit.add_argument("--ledger-path", default=DEFAULT_LEDGER)
+    audit.add_argument("--candidates-dir", default="models/candidates")
+    audit.add_argument("--registry-dir", default="models/registry")
+    audit.add_argument("--dataset-dir", help="Frozen Sprint 38 export; re-verifies evaluation record scores")
+    audit.add_argument("--json", action="store_true")
+
 
 def run_learning_command(args: argparse.Namespace) -> int:
     action = getattr(args, "learning_action", None)
@@ -88,5 +96,20 @@ def run_learning_command(args: argparse.Namespace) -> int:
         revoked = ConsentStore(args.consent_path).revoke()
         print("[OK] Learning disabled." if revoked else "[OK] Learning was already off.")
         return 0
-    print("Please specify a learning action: status, enable or disable", file=sys.stderr)
+    if action == "audit":
+        from nova.learning_audit import build_learning_audit, format_learning_audit
+
+        report = build_learning_audit(
+            consent_path=args.consent_path,
+            ledger_path=args.ledger_path,
+            candidates_dir=args.candidates_dir,
+            registry_dir=args.registry_dir,
+            dataset_dir=args.dataset_dir,
+        )
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            print(format_learning_audit(report))
+        return 1 if report["issues"] else 0
+    print("Please specify a learning action: status, enable, disable or audit", file=sys.stderr)
     return 1
