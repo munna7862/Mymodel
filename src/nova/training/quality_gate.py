@@ -71,8 +71,11 @@ class QualityGate:
     PII_PATTERNS = [
         ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b")),
         ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
-        # Not inside a longer word/dash run, so UUIDs such as chunk ids are not cards.
-        ("credit_card", re.compile(r"(?<![\w-])(?:\d{4}[-\s]?){3}\d{4}(?![\w-])")),
+        # Consume complete UUIDs before card matching, preserving adjacent punctuation.
+        ("credit_card", re.compile(
+            r"\b(?P<uuid>[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b"
+            r"|\b(?:\d{4}[-\s]?){3}\d{4}\b", re.IGNORECASE,
+        )),
     ]
 
     def __init__(
@@ -102,9 +105,9 @@ class QualityGate:
         """Detect personal identifiable information in text."""
         findings = []
         for name, pattern in cls.PII_PATTERNS:
-            matches = pattern.findall(text)
-            for m in matches:
-                findings.append((name, str(m)))
+            for match in pattern.finditer(text):
+                if match.lastgroup != "uuid":
+                    findings.append((name, match.group()))
         return findings
 
     @classmethod
@@ -114,7 +117,8 @@ class QualityGate:
         for name, pattern in cls.SECRET_PATTERNS:
             scrubbed = pattern.sub(f"[REDACTED_{name.upper()}]", scrubbed)
         for name, pattern in cls.PII_PATTERNS:
-            scrubbed = pattern.sub(f"[REDACTED_{name.upper()}]", scrubbed)
+            replacement = f"[REDACTED_{name.upper()}]"
+            scrubbed = pattern.sub(lambda m: m.group() if m.lastgroup == "uuid" else replacement, scrubbed)
         return scrubbed
 
     def _score_length(self, input_text: str, target_text: str) -> float:

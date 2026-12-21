@@ -19,3 +19,11 @@ def test_digit_only_uuid_groups_are_not_cards():
 
 def test_random_uuids_never_match():
     assert not any(QualityGate.detect_pii(str(uuid.uuid4())) for _ in range(20000))
+
+
+def test_dash_adjacent_card_and_uuid():
+    uid = "12345678-1234-4123-8123-123456789abc"
+    card = "4111-1111-1111-1111"
+    text = f"{uid} card-{card}-paid"
+    assert QualityGate.detect_pii(text) == [("credit_card", card)]
+    assert QualityGate.scrub_text(text) == f"{uid} card-[REDACTED_CREDIT_CARD]-paid"
