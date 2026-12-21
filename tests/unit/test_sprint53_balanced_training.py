@@ -303,6 +303,97 @@ class Sprint53BalancedTrainingTest(unittest.TestCase):
             self.assertEqual(json.loads(buf.getvalue())["reason"], "nvidia_telemetry_unavailable")
             self.assertFalse(out_dir.exists())
 
+    def test_load_baseline_validation_checks_snapshot_quantization_and_shape(self):
+        snap = {
+            "model_id": "Qwen/Qwen2.5-3B-Instruct",
+            "revision": "a" * 40,
+            "files": {"config.json": {"size": 10, "sha256": "0" * 64}},
+        }
+        valid_payload = _fake_report("base", 24, 1e-4, self.baseline, self.baseline, snapshot=snap)
+        valid_payload["quantization"] = "nf4_double_fp16"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.json"
+
+            # Valid NF4 report with baseline_validation succeeds.
+            path.write_text(json.dumps(valid_payload), encoding="utf-8")
+            loaded = train53_cuda._load_baseline_validation(path, snap)
+            self.assertEqual(loaded["overall"]["prompts"], 384)
+
+            # Valid NF4 report falling back to validation succeeds.
+            fallback_payload = dict(valid_payload)
+            fallback_payload.pop("baseline_validation")
+            path.write_text(json.dumps(fallback_payload), encoding="utf-8")
+            loaded_fb = train53_cuda._load_baseline_validation(path, snap)
+            self.assertEqual(loaded_fb["overall"]["prompts"], 384)
+
+            # Snapshot mismatch refused.
+            wrong_snap = dict(snap, revision="b" * 40)
+            with self.assertRaisesRegex(train40.Refused, "baseline_snapshot_mismatch"):
+                train53_cuda._load_baseline_validation(path, wrong_snap)
+
+            # Missing or mismatched quantization refused.
+            for bad_quant in (None, "fp16", "int8"):
+                with self.subTest(quantization=bad_quant):
+                    bad = dict(valid_payload)
+                    if bad_quant is None:
+                        bad.pop("quantization")
+                    else:
+                        bad["quantization"] = bad_quant
+                    path.write_text(json.dumps(bad), encoding="utf-8")
+                    with self.assertRaisesRegex(train40.Refused, "baseline_quantization_mismatch"):
+                        train53_cuda._load_baseline_validation(path, snap)
+
+            # Bool prompt count, wrong count, missing slice, and non-dict slice refused.
+            bool_prompts = json.loads(json.dumps(valid_payload))
+            bool_prompts["baseline_validation"]["overall"]["prompts"] = True
+            wrong_count = json.loads(json.dumps(valid_payload))
+            wrong_count["baseline_validation"]["overall"]["prompts"] = 12
+            missing_slice = json.loads(json.dumps(valid_payload))
+            missing_slice["baseline_validation"]["by_slice"].pop("missing")
+            nondict_slice = json.loads(json.dumps(valid_payload))
+            nondict_slice["baseline_validation"]["by_slice"]["missing"] = "bad"
+            for label, bad in (
+                ("bool_prompts", bool_prompts),
+                ("wrong_count", wrong_count),
+                ("missing_slice", missing_slice),
+                ("nondict_slice", nondict_slice),
+            ):
+                with self.subTest(case=label):
+                    path.write_text(json.dumps(bad), encoding="utf-8")
+                    with self.assertRaisesRegex(train40.Refused, "invalid_baseline_validation"):
+                        train53_cuda._load_baseline_validation(path, snap)
+
+    def test_compare_candidates_rejects_mismatched_or_invalid_quantization(self):
+        good = _make_validation(
+            {"property_switch": 0.90, "prefix_distractor": 0.85, "conflict": 0.95, "missing": 0.95},
+            {"A": 127, "B": 128, "N": 129},
+            both_orders=0.88,
+        )
+        r_nf4_a = _fake_report("a", 24, 1e-4, self.baseline, good)
+        r_nf4_a["quantization"] = "nf4_double_fp16"
+        r_nf4_b = _fake_report("b", 48, 1e-4, self.baseline, good)
+        r_nf4_b["quantization"] = "nf4_double_fp16"
+        r_fp16 = _fake_report("c", 96, 1e-4, self.baseline, good)
+        r_fp16["quantization"] = "fp16"
+        r_missing = _fake_report("d", 96, 1e-4, self.baseline, good)
+        r_bad = _fake_report("e", 96, 1e-4, self.baseline, good)
+        r_bad["quantization"] = 4
+
+        # Matching quantization succeeds.
+        comp = train53.compare_candidates([r_nf4_a, r_nf4_b])
+        self.assertEqual(comp["recommended_candidate"], "a")
+
+        # Mixed quantization or partially missing quantization refused.
+        with self.assertRaisesRegex(train40.Refused, "quantization_mismatch"):
+            train53.compare_candidates([r_nf4_a, r_fp16])
+        with self.assertRaisesRegex(train40.Refused, "quantization_mismatch"):
+            train53.compare_candidates([r_nf4_a, r_missing])
+
+        # Non-string quantization refused.
+        with self.assertRaisesRegex(train40.Refused, "invalid_quantization"):
+            train53.compare_candidates([r_bad])
+
     def test_adapter_config_matches_nf4_evaluator_contract(self):
         profile = evaluate.APPROVED_BASES["qwen2.5-3b"]
         with tempfile.TemporaryDirectory() as tmp:

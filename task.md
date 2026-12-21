@@ -15,16 +15,18 @@
 | Sprint 48 | Replay approved base profiles (`--snapshot`) and guarded NF4 records (`--nf4`) with `nf4_source_sha256` drift checks | Merged ([PR #65](https://github.com/munna7862/Mymodel/pull/65), `9283873`) |
 | Sprint 50 | Read-only `nova doctor check` (orphan pointer detection, direct schema validation, parent/leaf/lock symlink checks, full ledger validation, no content echo) | Merged ([PR #66](https://github.com/munna7862/Mymodel/pull/66), `5822cfc`) |
 | Sprint 52 | Read-only `nova learning audit` and append-only consent history (`<consent_path>.history.jsonl`, omitting `granted_by`) | Merged ([PR #67](https://github.com/munna7862/Mymodel/pull/67), `f962c19`) |
-| Sprint 54 | Final master tracker consolidation, `README.md` refresh, and end-to-end verification | Complete ([PR #68](https://github.com/munna7862/Mymodel/pull/68)) |
+| Sprint 54 | Final master tracker consolidation, `README.md` refresh, and end-to-end verification | Merged ([PR #68](https://github.com/munna7862/Mymodel/pull/68), `7b280e6`) |
+| Sprint 55 | Fail-fast NF4/baseline validation in `train53`/`train53_cuda`, Sprint 40 12-row data audit, corrected RTX 3050 runbook | In review (`feature/sprint-55-train53-hardening-and-runbook`) |
 
 ### Manual RTX 3050 Hardware Sweep Readiness (Sprint 53)
 
 - **Snapshot verification (`train40`):** `status: "snapshot_verified"` for `Qwen/Qwen2.5-3B-Instruct` (`aa8e72537993ba99e69dfaafa59ed015b17504d1`, `3,085,938,688` params)
-- **Live GPU telemetry observed:** `NVIDIA GeForce RTX 3050 6GB Laptop GPU`, driver `591.66`, `5,140 MiB` free VRAM of `6,144 MiB`, `38°C`, AC power connected (`76%` battery), `146,276 MiB` free disk
-- **Remaining local prerequisites before running `train53 run`:**
-  1. Free host RAM from `5,807 MiB` to `>= 6,144 MiB` (`MIN_RAM` guard threshold).
-  2. Provision Python 3.12 `experiments/adapter/.venv` with `torch==2.7.1+cu126`, `transformers`, `peft`, and `bitsandbytes` (note: `bitsandbytes` is required by the CUDA/NF4 runners but not yet declared in `experiments/adapter/pyproject.toml`, and offline `uv run` reported `torch-2.7.1+cu126` is not cached locally).
-- **Commands:** See [`docs/testing/qa_review_sprint_53.md`](docs/testing/qa_review_sprint_53.md) for the guarded 24 / 48 / 96-step sweep and `compare` commands. Only evaluate the single validation-selected winner on held-out `test_ood` / `test_iid`.
+- **Adapter CUDA environment (`experiments/adapter/.venv`):** Provisioned offline from local Codex `uv` cache (28 packages) and verified: `torch 2.7.1+cu126` (`cuda True`), `transformers 4.57.6`, `peft 0.18.1`, `bitsandbytes 0.48.2` (via `PYTHONPATH`), `safetensors 0.8.0`.
+- **Live GPU telemetry observed:** `NVIDIA GeForce RTX 3050 6GB Laptop GPU`, driver `591.66`, `5,077 MiB` free VRAM of `6,144 MiB`, `31°C`, `146,121 MiB` free disk
+- **Remaining local blockers before running `train53 run`:**
+  1. AC power connected (`power_plugged=False`, `68%` battery during power cut).
+  2. Free host RAM from `5,567 MiB` to `>= 6,144 MiB` (`MIN_RAM` guard threshold; target `>= 7,500 MiB`).
+- **Commands:** See [`docs/testing/qa_review_sprint_53.md`](docs/testing/qa_review_sprint_53.md) for the verified `PYTHONPATH` sweep, `compare`, and post-selection held-out `evaluate --nf4` + `replay --nf4` commands. Only evaluate the single validation-selected winner on held-out `test_ood` / `test_iid`.
 - **Workspace hygiene note:** Live `nova doctor check` flagged the pre-existing orphan `models/champion/active_champion.json` (no `models/registry/registry_manifest.json`), and live `nova learning audit --json` surfaced 4 legacy simulated candidates (2 with missing directories).
 
 ---

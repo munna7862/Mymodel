@@ -13,7 +13,7 @@ import time
 from typing import Any, Optional
 
 from .evaluate import check_choice_boundaries
-from .evidence import generate_partition
+from .evidence import SLICES, generate_partition
 from .pilot import exclusive_run
 from .train39 import CHOICES, use_split
 from .train40 import Refused, json_file, verify_snapshot
@@ -35,6 +35,7 @@ from .train53 import (
     DEFAULT_LR,
     DEFAULT_SEED,
     DEFAULT_STEPS,
+    EXPECTED_VALIDATION_PROMPTS,
     LORA_CONFIG,
     balanced_family_schedule,
     check_regression_gate,
@@ -54,9 +55,18 @@ def _load_baseline_validation(path: Path, verified: dict[str, Any]) -> dict[str,
     data = json_file(path)
     if data.get("snapshot") != verified:
         raise Refused("baseline_snapshot_mismatch")
+    if data.get("quantization") != "nf4_double_fp16":
+        raise Refused("baseline_quantization_mismatch")
     candidate = data.get("baseline_validation") or data.get("validation")
-    if (not isinstance(candidate, dict) or "overall" not in candidate or "by_slice" not in candidate
-            or candidate["overall"].get("prompts") != 384):
+    if (
+        not isinstance(candidate, dict)
+        or not isinstance(candidate.get("overall"), dict)
+        or not isinstance(candidate.get("by_slice"), dict)
+        or type(candidate["overall"].get("prompts")) is not int
+        or candidate["overall"]["prompts"] != EXPECTED_VALIDATION_PROMPTS
+        or set(candidate["by_slice"]) != set(SLICES)
+        or not all(isinstance(candidate["by_slice"][k], dict) for k in SLICES)
+    ):
         raise Refused("invalid_baseline_validation")
     return candidate
 

@@ -283,6 +283,7 @@ def compare_candidates(
 
     reference_snapshot: Optional[dict[str, Any]] = None
     reference_baseline: Optional[dict[str, Any]] = None
+    quantizations: list[Optional[str]] = []
     ranked: list[dict[str, Any]] = []
 
     for index, report in enumerate(reports):
@@ -291,6 +292,10 @@ def compare_candidates(
         snapshot = report.get("snapshot")
         if not isinstance(snapshot, dict) or not {"model_id", "revision", "files"}.issubset(snapshot):
             raise Refused("missing_snapshot_identity")
+        quant = report.get("quantization")
+        if quant is not None and not isinstance(quant, str):
+            raise Refused("invalid_quantization")
+        quantizations.append(quant)
         if reference_snapshot is None:
             reference_snapshot = snapshot
             reference_baseline = report["baseline_validation"]
@@ -311,6 +316,10 @@ def compare_candidates(
             "loss": _loss_summary(report),
             "peak_cuda_reserved_mib": report.get("peak_cuda_reserved_mib"),
         })
+
+    present_quants = {q for q in quantizations if q is not None}
+    if present_quants and (len(present_quants) > 1 or None in quantizations):
+        raise Refused("quantization_mismatch")
 
     ranked.sort(
         key=lambda item: (
