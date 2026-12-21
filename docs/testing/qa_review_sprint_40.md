@@ -20,4 +20,27 @@ A successful run saves exactly two adapter loader files under `NEW_RUN_DIR/adapt
 
 ## Verification boundary
 
-CPU-only tests exercise metadata, code/file restrictions, output placement, machine-independent adapter metadata, resource thresholds, and the no-GPU refusal. This change does not install or exercise a CUDA runtime and does not establish whether an RTX 3050 can fit the trial.
+The automated CPU-only tests cover metadata, file restrictions, output placement, resource thresholds, autocast scope and the no-GPU refusal. They use mocks for precision checks and never exercise CUDA. The manual laptop trial below measured GPU memory use.
+
+The 12-step smoke test uses FP16 autocast without gradient scaling. Gradient clipping rejects a nonfinite norm, which the CLI reports as `local_operation_failed`. Small gradients can still underflow to zero. Before extending training, evaluate gradient scaling and add a specific diagnostic for nonfinite gradients.
+
+## RTX 3050 laptop smoke result
+
+The original forward pass failed before the first update when FP32 hidden states reached the tied FP16 output head. CUDA FP16 autocast now covers only the forward pass. The runner converts selected logits to FP32 before checking finiteness and computing loss.
+
+The offline trial on commit `52edfa5` with the inline autocast fix used `Qwen/Qwen2.5-3B-Instruct` at `aa8e72537993ba99e69dfaafa59ed015b17504d1`. The runner used PyTorch 2.7.1+cu126, CUDA 12.6 and bitsandbytes 0.48.2 on an NVIDIA GeForce RTX 3050 6 GB Laptop GPU.
+
+| Measurement | Result |
+| --- | --- |
+| NF4 double-quantized training | 12 of 12 steps |
+| First and last training loss | 7.3445 and 0.5413 |
+| Validation | 5 of 12 correct |
+| Reload | All 12 validation predictions matched |
+| Peak CUDA reserved | 3,376 MiB |
+| Free VRAM at start and end | 5,285 and 3,020 MiB |
+| Free system RAM at start and end | 8,204 and 7,043 MiB |
+| GPU temperature at start and end | 41°C and 52°C |
+
+The snapshot passed repeat verification. The adapter stayed local and inactive. This smoke run did not measure the base model or use held-out examples. It provides no estimate of improvement over baseline.
+
+The full run above predates PR #58 (`29911af`) and the extraction of `_choice_logits` in `50d72c8`. PR #58 left the adapter code unchanged. A separate synthetic CUDA check of the extracted helper reproduced the mixed-dtype error without autocast and verified FP32 choice logits, finite backward gradients and matching inference output with the helper.
