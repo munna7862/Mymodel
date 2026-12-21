@@ -228,3 +228,48 @@ def test_corrupt_files_malformed_record_traversal_and_symlinks_without_echo(tmp_
         sym_report = build_learning_audit(**clean_p)
     assert any(i["area"] == "candidates" and "symlink" in i["detail"] for i in sym_report["issues"])
     assert any(i["area"] == "registry" and "symlink" in i["detail"] for i in sym_report["issues"])
+
+
+def test_adapter_symlinks_unc_duplicate_claims_and_reason_allowlist(tmp_path):
+    from nova.learning_audit import _extract_reason_codes, _safe_adapter_digest
+    from nova.training.model_registry import ArtifactIntegrityError
+
+    assert _extract_reason_codes(["BUSY: lock", "SECRET_TOKEN leaked"]) == ["BUSY", "OTHER"]
+
+    # UNC & traversal & relative symlink inside candidates_dir
+    cand_root = tmp_path / "cands"
+    cand_root.mkdir()
+    real_cand = cand_root / "real_cand"
+    real_cand.mkdir()
+    (real_cand / "adapter_model.safetensors").write_bytes(b"ok")
+    assert _safe_adapter_digest(cand_root, "//server/share/x") == (None, "outside_root")
+    assert _safe_adapter_digest(cand_root, "../escape") == (None, "outside_root")
+
+    real_is_symlink = Path.is_symlink
+
+    def fake_rel_link(self: Path) -> bool:
+        return True if self == cand_root.resolve() / "link_cand" else real_is_symlink(self)
+
+    with patch.object(Path, "is_symlink", fake_rel_link):
+        assert _safe_adapter_digest(cand_root, "link_cand") == (None, "symlink")
+
+    # Interior symlink ArtifactIntegrityError maps to "symlink" (M-2)
+    with patch("nova.training.model_registry.artifact_sha256", side_effect=ArtifactIntegrityError("Adapter artifact contains a symlink: x")):
+        assert _safe_adapter_digest(cand_root, str(real_cand)) == (None, "symlink")
+
+    # Duplicate attempt_id claims & cross-offset aware sorting
+    p = _paths(tmp_path / "dup")
+    p["ledger_path"].parent.mkdir(parents=True)
+    lines = [
+        json.dumps({"type": "claim", "attempt_id": "a1", "consent_id": "c1", "consent_version": 1,
+                    "at_utc": "2026-12-21T08:00:00+00:00"}),
+        json.dumps({"type": "claim", "attempt_id": "a1", "consent_id": "c1", "consent_version": 1,
+                    "at_utc": "2026-12-21T08:05:00+00:00"}),
+        json.dumps({"type": "claim", "attempt_id": "a2", "consent_id": "c1", "consent_version": 1,
+                    "at_utc": "2026-12-21T05:00:00-02:00"}),  # 07:00 UTC -> sorts before a1!
+    ]
+    p["ledger_path"].write_text("\n".join(lines) + "\n", encoding="utf-8")
+    now = datetime.datetime(2026, 12, 21, 9, 0, tzinfo=datetime.timezone.utc)
+    rep = build_learning_audit(**p, now=now)
+    assert any(i["area"] == "ledger" and "duplicate claim" in i["detail"] for i in rep["issues"])
+    assert [a["attempt_id"] for a in rep["attempts"]] == ["a2", "a1"]

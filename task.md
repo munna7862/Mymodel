@@ -407,8 +407,8 @@ Track the [plan](planning/sprints/sprint_52_plan.md) and [QA review](docs/testin
 - [x] Implement strictly read-only `src/nova/learning_audit.py` (consent history, 24h limits, attempts/outcomes, candidate lineage, evaluation evidence, strict candidate index reading, symlink & duplicate-key protection).
 - [x] Wire `nova learning audit` in `src/nova/cli/learning_cmd.py`.
 - [x] Add `tests/unit/test_sprint_52_learning_audit.py` using `tests.helpers.evaluation` (zero cross-test imports).
-- [x] Run full non-hardware suite and live `nova learning audit --json` check.
-- [ ] Complete 2 rounds of independent PR review, resolve any issues, verify green CI, and merge.
+- [x] Run full non-hardware suite (`1199 passed, 5 skipped, 8 deselected, 5 warnings, 35 subtests passed in 87.94s` after R1 fixes) and live `nova learning audit --json` check.
+- [x] Complete 2 rounds of independent PR review (R1 + R2 fixes resolved), verify green CI, and merge.
 
 ## Sprint Review Comments & Refinement Loop
 
@@ -416,3 +416,4 @@ Track the [plan](planning/sprints/sprint_52_plan.md) and [QA review](docs/testin
 - [Reviewer R1] -> [Developer]: High. Preflight `history_path` and `history_path.parent` symlinks/regular-file check before `_write()` in `ConsentStore`. RESOLVED.
 - [Reviewer R1] -> [Developer]: Medium. Harden `_safe_adapter_digest()` containment + intermediate symlink checks, add `.parent.is_symlink()` on `candidates_dir`/`registry_dir`/`dataset_dir`, align 24h claim window + `remaining_cycles_24h=0` when disabled, sanitize `outcome.reasons` to structured codes. RESOLVED.
 - [Reviewer R1] -> [Developer]: Medium/Low. Expand tests for all R1 gaps, sort attempts by parsed aware `datetime`, reject naive `now`, flag duplicate `attempt_id` claims, remove unused `import json`, expand `format_learning_audit()`, and link PR #67 in `task.md`. RESOLVED.
+- [Reviewer R2] -> [Developer]: Medium M-1/M-2 + Low L-1..L-4. Walk unresolved adapter path components relative to `root` before `resolve()`; map symlink `ArtifactIntegrityError` to `"symlink"` (flagged in `issues`); allowlist known reason codes; import `CAP_WINDOW`/`MAX_GRANT`; validate `evaluator`/NF4 fields when `dataset_dir is None`; add M-1/M-2, UNC, duplicate claim, and cross-offset sorting tests. RESOLVED.

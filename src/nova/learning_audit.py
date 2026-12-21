@@ -13,11 +13,16 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from nova.doctor_check import _RUN_ID_RE, _aware_iso_timestamp, _strict_json_loads, _valid_ledger_entry
+from nova.scheduler.learning_gate import CAP_WINDOW, MAX_GRANT
 
 SCHEMA = "nova.learning_audit/1"
-CAP_WINDOW = datetime.timedelta(hours=24)
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
-_REASON_CODE_RE = re.compile(r"^([A-Z][A-Z0-9_]{1,40})(?:\s|:|$)")
+_KNOWN_REASON_CODES = frozenset({
+    "BUSY", "PAUSED", "CAP", "DISABLED", "PROVENANCE", "NO_SAMPLES",
+    "INSUFFICIENT_SAMPLES", "QUALITY_GATE_REJECTION", "CONSENT_CHANGED",
+    "INTERRUPTED", "ERROR", "FAILED", "CANCELLED",
+})
+_REASON_PREFIX_RE = re.compile(r"^([A-Z][A-Z0-9_]{1,40})(?:\s|:|$)")
 _HISTORY_EVENTS = {"granted", "revoked"}
 
 
@@ -33,8 +38,9 @@ def _bad_lines_msg(label: str, bad: List[int]) -> str:
 def _extract_reason_codes(reasons: List[str]) -> List[str]:
     codes: List[str] = []
     for reason in reasons:
-        match = _REASON_CODE_RE.match(reason.strip())
-        codes.append(match.group(1) if match else "OTHER")
+        match = _REASON_PREFIX_RE.match(reason.strip())
+        token = match.group(1) if match else ""
+        codes.append(token if token in _KNOWN_REASON_CODES else "OTHER")
     return codes
 
 
@@ -90,6 +96,10 @@ def _valid_granted_extras(item: Dict[str, Any], valid_sources: set[str]) -> Opti
     extras: Dict[str, Any] = {}
     if "expires_at_utc" in item:
         if not _aware_iso_timestamp(item["expires_at_utc"]):
+            return None
+        granted_at = datetime.datetime.fromisoformat(item["at_utc"])
+        expires_at = datetime.datetime.fromisoformat(item["expires_at_utc"])
+        if not (expires_at > granted_at) or (expires_at - granted_at) > MAX_GRANT:
             return None
         extras["expires_at_utc"] = item["expires_at_utc"]
     if "allowed_sources" in item:
@@ -220,26 +230,48 @@ def _safe_adapter_digest(candidates_dir: Path, adapter_dir_str: Optional[str]) -
 
     try:
         root = candidates_dir.resolve(strict=True)
-        raw_path = Path(adapter_dir_str)
-        if raw_path.is_symlink():
-            return None, "symlink"
-        if not raw_path.is_absolute():
-            raw_path = root / raw_path
-        resolved = raw_path.resolve(strict=False)
-        if resolved == root or not resolved.is_relative_to(root):
-            return None, "outside_root"
-        # Check every directory component between root and resolved for symlinks before statting files.
-        current = root
-        for part in resolved.relative_to(root).parts:
-            current = current / part
-            if current.is_symlink():
+        raw_input = Path(adapter_dir_str)
+        if not raw_input.is_absolute():
+            if ".." in raw_input.parts:
+                return None, "outside_root"
+            candidate = root / raw_input
+            # Walk unresolved components relative to root before calling resolve().
+            current = root
+            for part in raw_input.parts:
+                if part in ("", "."):
+                    continue
+                current = current / part
+                if current.is_symlink():
+                    return None, "symlink"
+            resolved = candidate.resolve(strict=False)
+            if resolved == root or not resolved.is_relative_to(root):
+                return None, "outside_root"
+        else:
+            # Check raw absolute path components inside root before resolving symlinks.
+            if raw_input.is_symlink():
                 return None, "symlink"
+            if raw_input.is_relative_to(root):
+                if raw_input == root:
+                    return None, "outside_root"
+                current = root
+                for part in raw_input.relative_to(root).parts:
+                    if part == "..":
+                        return None, "outside_root"
+                    current = current / part
+                    if current.is_symlink():
+                        return None, "symlink"
+            resolved = raw_input.resolve(strict=False)
+            if resolved == root or not resolved.is_relative_to(root):
+                return None, "outside_root"
+            current = resolved
         if not current.exists():
             return None, "missing"
         if not current.is_dir():
             return None, "unreadable"
         return artifact_sha256(current), "ok"
-    except ArtifactIntegrityError:
+    except ArtifactIntegrityError as exc:
+        if "symlink" in str(exc).lower():
+            return None, "symlink"
         return None, "empty"
     except (OSError, RuntimeError):
         return None, "unreadable"
@@ -333,6 +365,14 @@ def _validate_record_structure(record: Dict[str, Any]) -> Tuple[int, int, int, i
     adapter_sha = record.get("adapter_sha256")
     if adapter_sha is not None and (not isinstance(adapter_sha, str) or not _HEX64_RE.fullmatch(adapter_sha)):
         raise RunRecordError("Adapter digest is invalid.")
+    evaluator = record.get("evaluator")
+    if (
+        type(evaluator) is not dict
+        or evaluator.get("name") != "experiments.adapter.evaluate"
+        or not isinstance(evaluator.get("source_sha256"), str)
+        or not _HEX64_RE.fullmatch(evaluator["source_sha256"])
+    ):
+        raise RunRecordError("Evaluator identity is invalid.")
     benchmark = record.get("benchmark")
     if (
         type(benchmark) is not dict
@@ -347,8 +387,19 @@ def _validate_record_structure(record: Dict[str, Any]) -> Tuple[int, int, int, i
     if type(runtime) is not dict or not isinstance(runtime.get("device"), str) or not runtime["device"].strip():
         raise RunRecordError("Runtime metadata is invalid.")
     quant = runtime.get("quantization")
-    if quant is not None and not isinstance(quant, str):
+    if quant is not None and quant != "nf4_double_fp16":
         raise RunRecordError("Runtime quantization metadata is invalid.")
+    if {"quantization", "nf4_source_sha256", "bitsandbytes"}.intersection(runtime):
+        if (
+            quant != "nf4_double_fp16"
+            or not runtime["device"].startswith("cuda:0 ")
+            or not all(isinstance(runtime.get(k), str) and runtime[k].strip() for k in ("torch", "cuda", "bitsandbytes"))
+            or type(runtime.get("batch_size")) is not int or runtime["batch_size"] != 1
+            or type(runtime.get("max_tokens")) is not int or runtime["max_tokens"] != 512
+            or not isinstance(runtime.get("nf4_source_sha256"), str)
+            or not _HEX64_RE.fullmatch(runtime["nf4_source_sha256"])
+        ):
+            raise RunRecordError("Invalid NF4 runtime metadata.")
     if not _aware_iso_timestamp(record.get("started_utc")) or not _aware_iso_timestamp(record.get("finished_utc")):
         raise RunRecordError("Run timestamps are invalid.")
     if not datetime.datetime.fromisoformat(record["finished_utc"]) > datetime.datetime.fromisoformat(record["started_utc"]):

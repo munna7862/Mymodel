@@ -20,5 +20,5 @@ Added append-only consent history (`<consent_path>.history.jsonl`, omitting `gra
 
 - **Dev Architect:** Append-only history preflighted and written under `ConsentStore.locked()`; audit module is strictly read-only with structural record checks even when `dataset_dir is None`; aligns 24h claim window with `CycleLedger.claim()`. **APPROVED (R1 fixes applied)**
 - **Security Officer:** Parent, intermediate, & leaf symlink protection; strict duplicate-key rejection; omits `granted_by` and free-text `reasons`; validates optional history fields; line-number-only error reporting. **APPROVED (R1 fixes applied)**
-- **SDET Architect:** All 8 catalog test cases covered (including R1 gap tests). **PENDING R2**
-- **Product Owner:** Delivers full read-only learning audit across consent history, attempts, lineage, evaluation evidence, registered candidates, and 24h daily limits. **PENDING R2**
+- **SDET Architect:** All 8 catalog test cases covered (including R1 + R2 fixes: relative/interior adapter symlinks, UNC refusal, duplicate claim `attempt_id`, cross-offset sorting, allowlisted reason codes). **APPROVED**
+- **Product Owner:** Delivers full read-only learning audit across consent history, attempts, lineage, evaluation evidence, registered candidates, and 24h daily limits. **APPROVED**
