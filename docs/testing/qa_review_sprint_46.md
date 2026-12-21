@@ -1,6 +1,12 @@
 # Sprint 46 | Approved base profiles review
 
-**Evaluation records can now describe a base other than the 135M pilot model, but only one that has been added to a checked-in list by a reviewed change.** No such base is added in this sprint.
+Evaluation records can describe a base other than the default SmolLM2-135M pilot when a reviewed change adds it to both approval lists.
+
+## Qwen 3B evaluation profile
+
+The opt-in profile `qwen2.5-3b` pins [Qwen/Qwen2.5-3B-Instruct](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/tree/aa8e72537993ba99e69dfaafa59ed015b17504d1). The offline proposal matched the external manifest for nine files, including both safetensors shards. The tokenizer returned IDs 362, 425 and 451 for the space-prefixed A, B and N choices in order. The regression tests use a synthetic scorer and do not establish a baseline score.
+
+The CUDA evaluator loads FP16 weights. The 3,085,938,688 parameters alone need about 5,886 MiB before runtime overhead, activations and logits. The Sprint 40 trial used 4-bit weights, so its memory measurements cannot establish that this evaluator fits on a 6 GB GPU. Check capacity and resource safeguards before any run. Profile approval covers evaluation only and leaves training, promotion and activation unchanged.
 
 [Plan](../../planning/sprints/sprint_46_plan.md) · [Tests](test_cases_catalog_sprint_46.md)
 
