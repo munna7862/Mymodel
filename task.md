@@ -380,10 +380,20 @@ Track the [plan](planning/sprints/sprint_48_plan.md) and [QA review](docs/testin
 
 ## Sprint 50 — Read-only `nova doctor check`
 
-Track the [plan](planning/sprints/sprint_50_plan.md) and [QA review](docs/testing/qa_review_sprint_50.md) on `feature/sprint-50-doctor-check-final`.
+Track the [plan](planning/sprints/sprint_50_plan.md) and [QA review](docs/testing/qa_review_sprint_50.md) on `feature/sprint-50-doctor-check-final` ([PR #66](https://github.com/munna7862/Mymodel/pull/66)).
 - [x] Author Sprint 50 plan and [test cases catalog](docs/testing/test_cases_catalog_sprint_50.md).
 - [x] Implement strictly read-only `src/nova/doctor_check.py` (orphan pointer detection, direct manifest/pointer validation, symlink checks, ledger required-field & aware-timestamp checks, single consent read).
 - [x] Wire `nova doctor check` in `src/nova/cli/doctor_cmd.py`.
 - [x] Add `tests/unit/test_sprint_50_doctor_check.py` using `tests.helpers.evaluation` (zero cross-test imports).
-- [x] Run full non-hardware suite (`1193 passed, 4 skipped, 8 deselected, 5 warnings, 35 subtests passed in 86.21s`) and verify live workspace check (`EXIT=1`, orphan pointer detected).
+- [x] Run full non-hardware suite and verify live workspace check (`EXIT=1`, orphan pointer detected).
 - [ ] Complete 2 rounds of independent PR review, resolve any issues, verify green CI, and merge.
+
+## Sprint Review Comments & Refinement Loop
+
+- [Reviewer R1] -> [Developer]: Medium. Add symlink checks on `registry_dir`, `champion_dir`, `dataset_dir`, and lock files before `inspect_lock()`. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium. Drop `granted_by` echo, avoid echoing unvalidated `active`, and catch `RunRecordError` separately from `ValueError`. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium. Handle `OSError` on `records_dir.iterdir()`, check `consent_path.is_file()`, and handle concurrent deletion cleanly. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium. Validate `training_start.consent_version` + string list elements, `outcome` fields from `TrainingScheduler._audit()`, duplicate JSON keys, and `utcoffset() is not None`. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium. Check `version.version == active`, `version.status == ACTIVE`, `run_id` 24-hex prefix without `--dataset-dir`, and validate `--dataset-dir` even when `evaluations/` is empty. RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium. Expand test coverage for all catalog gaps (field mismatch, missing `champion_dir`, expired consent, `--json` exit `0`, symlinks, `outcome`, `training_start`, `PermissionError`, directory consent, bad `--dataset-dir`, non-echo of `granted_by`, `>5` truncation). RESOLVED.
+- [Reviewer R1] -> [Developer]: Medium/Low. Link PR #66 in `task.md`, log review loop, report `MAX_GRANT`/invalid duration consent as `problem`, and align QA wording. RESOLVED.

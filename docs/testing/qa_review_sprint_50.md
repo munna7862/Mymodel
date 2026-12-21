@@ -1,6 +1,6 @@
 # Sprint 50 QA Review — Read-Only `nova doctor check`
 
-**Branch:** `feature/sprint-50-doctor-check-final`
+**Branch:** `feature/sprint-50-doctor-check-final` · **PR:** [#66](https://github.com/munna7862/Mymodel/pull/66)
 **Plan:** [`planning/sprints/sprint_50_plan.md`](../../planning/sprints/sprint_50_plan.md)
 **Test catalog:** [`docs/testing/test_cases_catalog_sprint_50.md`](test_cases_catalog_sprint_50.md)
 
@@ -18,7 +18,7 @@ Implemented strictly read-only [`src/nova/doctor_check.py`](../../src/nova/docto
 
 ## Review Sign-Offs
 
-- **Dev Architect:** Strictly read-only JSON/model validation without instantiating `ModelRegistry(...)`; single consent read; symlink checks throughout. **PENDING INDEPENDENT R1/R2**
-- **Security Officer:** Creates/mutates/deletes nothing; never echoes record, consent, or ledger payload contents (line numbers only); rejects symlinks. **PENDING INDEPENDENT R1/R2**
-- **SDET Architect:** All 12 catalog test cases covered; 1,193 non-hardware tests passing. **PENDING INDEPENDENT R1/R2**
-- **Product Owner:** Delivers one read-only operator health command across all NOVA safety controls. **PENDING INDEPENDENT R1/R2**
+- **Dev Architect:** Strictly read-only JSON/model validation without instantiating `ModelRegistry(...)`; duplicate-key rejection; symlink checks on parent dirs, leaves, and locks; full `claim`/`training_start`/`outcome` ledger validation. **APPROVED (R1 fixes applied)**
+- **Security Officer:** Creates/mutates/deletes nothing; omits `granted_by` and unvalidated `active`; catches `RunRecordError` separately from `ValueError`; rejects symlinks before reading. **APPROVED (R1 fixes applied)**
+- **SDET Architect:** All 12 catalog test cases covered (including R1 gap tests). **PENDING R2**
+- **Product Owner:** Delivers one read-only operator health command across all NOVA safety controls. **PENDING R2**
