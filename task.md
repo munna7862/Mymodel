@@ -303,3 +303,10 @@ Independent technical and security reviews approved `8c94955`. The [QA report](d
 ### Sprint 37 review outcome
 
 Independent technical and security reviews approved `d6324f2`. The [QA report](docs/testing/qa_review_sprint_37.md) records the GPU comparison, additional transfer probes, 845 passing tests and limitations. [PR #45](https://github.com/munna7862/Mymodel/pull/45) awaits human merge.
+
+## Sprint 51 — Recovery and training safeguards
+
+Track the [plan](planning/sprints/sprint_51_plan.md) on `bugfix/stabilize-recovery`.
+- [ ] Test and correct lock cleanup, registry repair and rollback.
+- [ ] Check card redaction and unavailable battery telemetry.
+- [ ] Run regression suite and check GPU prerequisites.
