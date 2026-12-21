@@ -27,3 +27,15 @@ def test_dash_adjacent_card_and_uuid():
     text = f"{uid} card-{card}-paid"
     assert QualityGate.detect_pii(text) == [("credit_card", card)]
     assert QualityGate.scrub_text(text) == f"{uid} card-[REDACTED_CREDIT_CARD]-paid"
+
+
+def test_card_cannot_start_before_a_uuid_and_consume_its_prefix():
+    uid = "12345678-1234-4123-8123-123456789abc"
+    card = "4111-1111-1111-1111"
+    for separator in (" ", "-", "\n"):
+        citation = f"2026{separator}{uid}"
+        assert QualityGate.detect_pii(citation) == []
+        assert QualityGate.scrub_text(citation) == citation
+        text = f"{citation}-{card}-{uid}"
+        assert QualityGate.detect_pii(text) == [("credit_card", card)]
+        assert QualityGate.scrub_text(text) == f"{citation}-[REDACTED_CREDIT_CARD]-{uid}"
