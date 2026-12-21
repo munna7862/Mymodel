@@ -6,12 +6,13 @@ Python package: `nova` **2.0.0**. Private repository.
 
 ## Status
 
-Sprint 37 extends the [isolated LoRA pilot](experiments/adapter/README.md). The 135M adapter learned to select sources by identifier, but struggled when sources described different properties of the same subject. See the [measured results and limitations](docs/testing/qa_review_sprint_37.md). Production training remains simulated. The [engineering review](docs/reviews/nova-review-0d70ed6.md) contains the original roadmap.
+Project NOVA has completed Sprints 00–53 across local research, memory, safety controls, verified offline evaluation, and guarded 3B QLoRA experimentation. See [`task.md`](task.md) for the consolidated master tracker and merged PR links.
 
-Be aware of what is real and what is simulated today:
+- **Real**: inference through Ollama, SQLite memory, the knowledge graph, web ingestion and search, the ReAct tool planner, the FastAPI/WebSocket server, the dashboard, opt-in learning consent with append-only history and read-only audit (`nova learning status|enable|disable|audit`, PRs #51, #67), safe lock recovery and read-only health checks (`nova doctor locks|repair-pointer|check`, PRs #54, #58, #66), and independent evaluation verification / replay (`experiments/adapter/evaluate.py`, `nf4.py`, `replay.py`, PRs #49, #56, #57, #61, #62, #65).
+- **Experimental (isolated & inactive)**: guarded local QLoRA experiments under [`experiments/adapter/`](experiments/adapter/README.md) — `train40` (12-step Qwen2.5-3B smoke trial, PRs #52, #60), pinned `qwen2.5-3b` profile and NF4 double-FP16 evaluation for 6 GB RTX 3050 GPUs (PRs #61, #62), and `train53` balanced paired-family QLoRA training with full 384-row validation selection and per-slice regression gates (PR #63). These adapters stay isolated and inactive and are never auto-promoted.
+- **Simulated**: the production scheduler trainers (`src/nova/training/qlora.py`, `dpo_trainer.py`) still generate synthetic loss curves and write adapter manifests. They do not yet run GPU fine-tuning with Transformers/PEFT, and those libraries are not root package dependencies.
 
-- **Real**: inference through Ollama, SQLite memory, the knowledge graph, web ingestion and search, the ReAct tool planner, the FastAPI/WebSocket server and the dashboard.
-- **Simulated**: the QLoRA and DPO trainers (`src/nova/training/qlora.py`, `dpo_trainer.py`) generate synthetic loss curves and write adapter manifests. They do not yet run GPU fine-tuning with Transformers/PEFT, and those libraries are not dependencies.
+The [engineering review](docs/reviews/nova-review-0d70ed6.md) contains the original reliability roadmap.
 
 ## What it does
 
@@ -190,8 +191,10 @@ Only verified conclusions enter semantic memory with evidence and mission proven
 | `nova memory graph\|reconcile\|export` | Knowledge graph queries, belief reconciliation, JSON/GraphML export |
 | `nova training dpo` | Preference-pair mining and DPO run |
 | `nova model hot-reload\|canary` | Adapter hot reload and canary rollback |
+| `nova learning status\|enable\|disable\|audit` | Opt-in learning consent, append-only history, and read-only audit of attempts, lineage, evidence, and 24h limits |
+| `nova doctor check\|locks\|repair-pointer` | Read-only system health report, safe stale-lock inspection/cleanup, and champion pointer repair |
 
-Training scripts: `scripts/curate_dataset.py`, `scripts/train.py` (or `scripts/train.ps1`), `scripts/export_model.py`, `scripts/benchmark_inference.py`, `scripts/verify_env.py`.
+Training scripts: `scripts/curate_dataset.py`, `scripts/train.py` (or `scripts/train.ps1`), `scripts/export_model.py`, `scripts/benchmark_inference.py`, `scripts/verify_env.py`. Guarded offline adapter experiments: `experiments/adapter/train40.py` (12-step smoke check), `experiments/adapter/train53.py` (balanced paired-family QLoRA runner, `plan`/`compare`/`run`), `experiments/adapter/evaluate.py` (`--base-profile qwen2.5-3b --nf4`), and `experiments/adapter/replay.py` (`--snapshot`/`--nf4`).
 
 ## Tests
 

@@ -1,3 +1,33 @@
+# Project NOVA — Consolidated Master Tracker (Sprints 00–54)
+
+**Repository:** `munna7862/Mymodel` · **Base commit before Sprint 54:** `f962c19` (`main`)
+
+| Range / Sprint | Summary | PR / Status |
+| --- | --- | --- |
+| Sprints 00–27 | Core agent, identity, API, SQLite/vector memory, knowledge graph, verification, thoughts/dreams, multi-agent roles, curation, simulated QLoRA/DPO, resource governor, registry, sandboxed tools, web research, ReAct planner, web dashboard | Merged (through [PR #33](https://github.com/munna7862/Mymodel/pull/33)) |
+| Sprints 28–37 | Reliability fixes, evidence-based research, live autonomous research, verified/semantic recall, knowledge refresh, maintenance scheduler, online gap discovery, 135M LoRA pilot & source-order bias diagnostics | Merged ([PR #36](https://github.com/munna7862/Mymodel/pull/36)–[PR #45](https://github.com/munna7862/Mymodel/pull/45)) |
+| Sprints 38–47 | Frozen evidence benchmark ([#47](https://github.com/munna7862/Mymodel/pull/47)), controlled LoRA ([#50](https://github.com/munna7862/Mymodel/pull/50)), guarded 3B QLoRA preflight/runner ([#52](https://github.com/munna7862/Mymodel/pull/52)), independent eval records ([#49](https://github.com/munna7862/Mymodel/pull/49)), promotion controls ([#48](https://github.com/munna7862/Mymodel/pull/48)), opt-in learning consent & ledger ([#51](https://github.com/munna7862/Mymodel/pull/51)), lock doctor ([#54](https://github.com/munna7862/Mymodel/pull/54)), 135M replay ([#57](https://github.com/munna7862/Mymodel/pull/57)), approved base profiles ([#56](https://github.com/munna7862/Mymodel/pull/56)), offline learning dry run ([#55](https://github.com/munna7862/Mymodel/pull/55)) | Merged (`dd93337`–`52edfa5`) |
+| Sprint 51 | Recovery stabilization (lock cleanup, registry repair, rollback journal, UUID/card redaction, unavailable battery telemetry) | Merged ([PR #58](https://github.com/munna7862/Mymodel/pull/58), `29911af`) |
+| Qwen 3B GPU enablement | FP16 autocast fix ([#60](https://github.com/munna7862/Mymodel/pull/60), `bc9207b`), pinned `qwen2.5-3b` profile ([#61](https://github.com/munna7862/Mymodel/pull/61), `62a5d81`), guarded NF4 evaluation ([#62](https://github.com/munna7862/Mymodel/pull/62), `584f419`) | Merged |
+| Sprint 53 | Balanced paired-family 3B QLoRA runner, full 384-row validation selection, per-slice regression gates, learning curves & comparison reports (`train53.py`, `train53_cuda.py`) | Merged ([PR #63](https://github.com/munna7862/Mymodel/pull/63), `0af89bd`) |
+| Sprint 49 | Shared test helpers (`tests/helpers/`) & AST-based cross-test-module isolation guard | Merged ([PR #64](https://github.com/munna7862/Mymodel/pull/64), `59fb2b9`) |
+| Sprint 48 | Replay approved base profiles (`--snapshot`) and guarded NF4 records (`--nf4`) with `nf4_source_sha256` drift checks | Merged ([PR #65](https://github.com/munna7862/Mymodel/pull/65), `9283873`) |
+| Sprint 50 | Read-only `nova doctor check` (orphan pointer detection, direct schema validation, parent/leaf/lock symlink checks, full ledger validation, no content echo) | Merged ([PR #66](https://github.com/munna7862/Mymodel/pull/66), `5822cfc`) |
+| Sprint 52 | Read-only `nova learning audit` and append-only consent history (`<consent_path>.history.jsonl`, omitting `granted_by`) | Merged ([PR #67](https://github.com/munna7862/Mymodel/pull/67), `f962c19`) |
+| Sprint 54 | Final master tracker consolidation, `README.md` refresh, and end-to-end verification | In progress (`feature/sprint-54-project-consolidation`) |
+
+### Manual RTX 3050 Hardware Sweep Readiness (Sprint 53)
+
+- **Snapshot verification (`train40`):** `status: "snapshot_verified"` for `Qwen/Qwen2.5-3B-Instruct` (`aa8e72537993ba99e69dfaafa59ed015b17504d1`, `3,085,938,688` params)
+- **Live GPU telemetry observed:** `NVIDIA GeForce RTX 3050 6GB Laptop GPU`, driver `591.66`, `5,140 MiB` free VRAM of `6,144 MiB`, `38°C`, AC power connected (`76%` battery), `146,276 MiB` free disk
+- **Remaining local prerequisites before running `train53 run`:**
+  1. Free host RAM from `5,807 MiB` to `>= 6,144 MiB` (`MIN_RAM` guard threshold).
+  2. Provision Python 3.12 `experiments/adapter/.venv` with `torch==2.7.1+cu126`, `transformers`, `peft`, and `bitsandbytes` (offline `uv run` reported `torch-2.7.1+cu126` is not cached locally).
+- **Commands:** See [`docs/testing/qa_review_sprint_53.md`](docs/testing/qa_review_sprint_53.md) for the guarded 24 / 48 / 96-step sweep and `compare` commands. Only evaluate the single validation-selected winner on held-out `test_ood` / `test_iid`.
+- **Workspace hygiene note:** Live `nova doctor check` flagged the pre-existing orphan `models/champion/active_champion.json` (no `models/registry/registry_manifest.json`), and live `nova learning audit --json` surfaced 4 legacy simulated candidates (2 with missing directories).
+
+---
+
 # Sprint 27: Modern Web GUI Dashboard, Live Cognitive Graph & Mission Command Center
 
 ## Sprint Metadata
@@ -417,3 +447,10 @@ Track the [plan](planning/sprints/sprint_52_plan.md) and [QA review](docs/testin
 - [Reviewer R1] -> [Developer]: Medium. Harden `_safe_adapter_digest()` containment + intermediate symlink checks, add `.parent.is_symlink()` on `candidates_dir`/`registry_dir`/`dataset_dir`, align 24h claim window + `remaining_cycles_24h=0` when disabled, sanitize `outcome.reasons` to structured codes. RESOLVED.
 - [Reviewer R1] -> [Developer]: Medium/Low. Expand tests for all R1 gaps, sort attempts by parsed aware `datetime`, reject naive `now`, flag duplicate `attempt_id` claims, remove unused `import json`, expand `format_learning_audit()`, and link PR #67 in `task.md`. RESOLVED.
 - [Reviewer R2] -> [Developer]: Medium M-1/M-2 + Low L-1..L-4. Walk unresolved adapter path components relative to `root` before `resolve()`; map symlink `ArtifactIntegrityError` to `"symlink"` (flagged in `issues`); allowlist known reason codes; import `CAP_WINDOW`/`MAX_GRANT`; validate `evaluator`/NF4 fields when `dataset_dir is None`; add M-1/M-2, UNC, duplicate claim, and cross-offset sorting tests. RESOLVED.
+
+## Sprint 54 — Project consolidation & documentation refresh
+
+Branch: `feature/sprint-54-project-consolidation`
+- [x] Prepend consolidated master tracker table (Sprints 00–54) with merged PR links and live RTX 3050 preflight note in `task.md`.
+- [x] Refresh `README.md` status and CLI table for Sprints 38–53 (`nova learning`, `nova doctor`, `train40`, `train53`, `nf4`, `replay`).
+- [ ] Run final end-to-end verification, complete 2 rounds of independent PR review, verify green CI, and merge.
