@@ -68,11 +68,12 @@ class QualityGate:
         ("password_literal", re.compile(r"password\s*[:=]\s*['\"][^'\"]{6,}['\"]", re.IGNORECASE)),
     ]
 
+    # Capturing the UUID keeps it in the odd positions of split() for reassembly.
+    _UUID = re.compile(r"\b([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b", re.IGNORECASE)
+    _CARD = re.compile(r"\b(?:\d{4}[-\s]?){3}\d{4}\b")
     PII_PATTERNS = [
         ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b")),
         ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
-        # Not inside a longer word/dash run, so UUIDs such as chunk ids are not cards.
-        ("credit_card", re.compile(r"(?<![\w-])(?:\d{4}[-\s]?){3}\d{4}(?![\w-])")),
     ]
 
     def __init__(
@@ -102,9 +103,9 @@ class QualityGate:
         """Detect personal identifiable information in text."""
         findings = []
         for name, pattern in cls.PII_PATTERNS:
-            matches = pattern.findall(text)
-            for m in matches:
-                findings.append((name, str(m)))
+            findings.extend((name, match.group()) for match in pattern.finditer(text))
+        for segment in cls._UUID.split(text)[::2]:
+            findings.extend(("credit_card", match.group()) for match in cls._CARD.finditer(segment))
         return findings
 
     @classmethod
@@ -115,7 +116,10 @@ class QualityGate:
             scrubbed = pattern.sub(f"[REDACTED_{name.upper()}]", scrubbed)
         for name, pattern in cls.PII_PATTERNS:
             scrubbed = pattern.sub(f"[REDACTED_{name.upper()}]", scrubbed)
-        return scrubbed
+        parts = cls._UUID.split(scrubbed)
+        for index in range(0, len(parts), 2):
+            parts[index] = cls._CARD.sub("[REDACTED_CREDIT_CARD]", parts[index])
+        return "".join(parts)
 
     def _score_length(self, input_text: str, target_text: str) -> float:
         """Score based on length suitability."""

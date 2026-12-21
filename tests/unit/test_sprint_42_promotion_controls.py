@@ -439,7 +439,7 @@ async def test_crash_after_pointer_write_fails_closed_then_repairs_to_previous(t
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method,call", [("_update_pointer_file", 1), ("_save_manifest", 2)])
+@pytest.mark.parametrize("method,call", [("_update_pointer_file", 1), ("_save_manifest", 1), ("_save_manifest", 2)])
 async def test_interrupted_rollback_keeps_current_champion(tmp_path, monkeypatch, method, call):
     reg = registry(tmp_path)
     await promote(reg, tmp_path)
@@ -526,3 +526,60 @@ def test_initial_champion_only_once(tmp_path):
     reg = registry(tmp_path)
     with pytest.raises(ModelRegistryError, match="only be registered once"):
         reg.register_initial_champion(model_id="again", base_model_name_or_path="base", overall_score=0.5)
+
+
+@pytest.mark.asyncio
+async def test_interrupted_candidate_never_a_rollback_target(tmp_path, monkeypatch):
+    reg = registry(tmp_path)
+    _fail_on(monkeypatch, reg, "_save_manifest", 3)
+    with pytest.raises(Boom):
+        await promote(reg, tmp_path)
+    reopened = _reopen(tmp_path)
+    with pytest.raises(ModelRegistryError):
+        reopened.rollback(to_version="v2", allow_rolled_back=True)
+    assert _pointer(tmp_path) == "v1"
+
+
+@pytest.mark.asyncio
+async def test_rollback_has_no_post_commit_write(tmp_path, monkeypatch):
+    reg = registry(tmp_path)
+    await promote(reg, tmp_path)
+    _fail_on(monkeypatch, reg, "_save_manifest", 3)
+    assert reg.rollback().version == "v1"
+    event = _reopen(tmp_path).get_rollback_history()[-1]
+    assert event.success and "activation_pending" not in event.metadata
+
+
+@pytest.mark.parametrize("damage", [
+    {"from": None}, {"from": "missing"}, {"to": "missing"}, {"to": "v2"},
+    {"kind": "unexpected"}, {"to_status": "ACTIVE"}, {"to_status": None}, None,
+])
+@pytest.mark.asyncio
+async def test_repair_rejects_damaged_journal_without_writes(tmp_path, damage):
+    reg = registry(tmp_path)
+    await promote(reg, tmp_path)
+    data = json.loads(reg.manifest_file.read_bytes())
+    if damage is None:
+        data = {"pending_activation": {"kind": "promotion", "from": "v1", "to": "v2"}}
+    else:
+        data["pending_activation"] = {
+            "kind": "rollback", "from": "v2", "to": "v1", "to_status": "PREVIOUS", **damage,
+        }
+    reg.manifest_file.write_text(json.dumps(data), encoding="utf-8")
+    before = (reg.manifest_file.read_bytes(), reg.pointer_file.read_bytes())
+    with pytest.raises(RegistryCorruptionError):
+        ModelRegistry(reg.registry_dir, reg.champion_dir, repair=True).repair_pointer()
+    assert (reg.manifest_file.read_bytes(), reg.pointer_file.read_bytes()) == before
+
+
+@pytest.mark.asyncio
+async def test_repair_restores_interrupted_rollback(tmp_path, monkeypatch):
+    reg = registry(tmp_path)
+    await promote(reg, tmp_path)
+    _fail_on(monkeypatch, reg, "_save_manifest", 2)
+    monkeypatch.setattr(reg, "_revert_activation", lambda *args: None)
+    with pytest.raises(Boom):
+        reg.rollback()
+    assert _pointer(tmp_path) == "v1"
+    ModelRegistry(reg.registry_dir, reg.champion_dir, repair=True).repair_pointer()
+    assert _pointer(tmp_path) == _reopen(tmp_path).get_active_champion().version == "v2"

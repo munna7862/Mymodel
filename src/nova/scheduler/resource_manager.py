@@ -47,6 +47,7 @@ class BlockReason(str, Enum):
 
     USER_ACTIVE = "USER_ACTIVE"
     IDLE_PENDING = "IDLE_PENDING"
+    POWER_STATUS_UNKNOWN = "POWER_STATUS_UNKNOWN"
     AC_POWER_DISCONNECTED = "AC_POWER_DISCONNECTED"
     BATTERY_BELOW_MINIMUM = "BATTERY_BELOW_MINIMUM"
     BATTERY_BELOW_PAUSE = "BATTERY_BELOW_PAUSE"
@@ -141,6 +142,7 @@ class HardwareSnapshot(BaseModel):
     ac_connected: bool = True
     battery_percent: float = 100.0
     has_battery: bool = False
+    power_status_known: bool = True
     free_ram_gb: float = 8.0
     total_ram_gb: float = 16.0
     ram_percent: float = 50.0
@@ -240,14 +242,19 @@ class HardwareTelemetryCollector:
         ram_percent = float(vm.percent)
 
         # Battery / AC
-        battery_sensor = self._psutil.sensors_battery()
+        power_status_known = True
+        try:
+            battery_sensor = self._psutil.sensors_battery()
+        except (OSError, AttributeError, NotImplementedError, psutil.Error):
+            power_status_known = False
+            battery_sensor = None
         if battery_sensor is not None:
             ac_connected = bool(battery_sensor.power_plugged)
             battery_percent = float(battery_sensor.percent)
             has_battery = True
         else:
             # Desktop machine without battery
-            ac_connected = True
+            ac_connected = power_status_known
             battery_percent = 100.0
             has_battery = False
 
@@ -262,6 +269,7 @@ class HardwareTelemetryCollector:
             ac_connected=ac_connected,
             battery_percent=battery_percent,
             has_battery=has_battery,
+            power_status_known=power_status_known,
             free_ram_gb=free_ram_gb,
             total_ram_gb=total_ram_gb,
             ram_percent=ram_percent,
@@ -349,7 +357,11 @@ class ResourceGovernor:
 
         # 4. Hardware Policy Evaluation with Hysteresis
         # A. AC Power Requirement
-        if self.policy.require_ac and not snapshot.ac_connected:
+        # Optional AC still requires a reading to enforce a positive battery floor.
+        floor = self.policy.battery_pause_percent if current_job_running else self.policy.battery_min_percent
+        if not snapshot.power_status_known and (self.policy.require_ac or floor > 0):
+            reasons.append(BlockReason.POWER_STATUS_UNKNOWN.value)
+        elif self.policy.require_ac and not snapshot.ac_connected:
             reasons.append(BlockReason.AC_POWER_DISCONNECTED.value)
 
         # B. Battery Floor
@@ -428,6 +440,7 @@ class ResourceGovernor:
         metrics_dict = {
             "idle_seconds": round(snapshot.idle_seconds, 2),
             "user_activity_state": snapshot.user_activity_state.value,
+            "power_status_known": snapshot.power_status_known,
             "ac_connected": snapshot.ac_connected,
             "has_battery": snapshot.has_battery,
             "battery_percent": round(snapshot.battery_percent, 1),

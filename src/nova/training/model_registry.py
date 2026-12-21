@@ -264,10 +264,12 @@ class ModelRegistry:
         # Sprint 41 replaces this default with verification against imported run records.
         self.evidence_verifier = evidence_verifier or activation_disabled
 
+        if repair and not self.manifest_file.is_file():
+            raise RegistryCorruptionError("Repair requires an existing registry manifest.")
         self.registry_dir.mkdir(parents=True, exist_ok=True)
         self.champion_dir.mkdir(parents=True, exist_ok=True)
 
-        self._manifest = self._load_manifest()
+        self._manifest = self._load_manifest(create=not repair)
         if not repair:
             self._verify_pointer(self._manifest)
 
@@ -337,13 +339,15 @@ class ModelRegistry:
         except (FileExistsError, PermissionError):  # Windows: a lock being deleted raises EACCES
             raise RegistryLockedError(f"Registry is locked by another operation ('{self.lock_file}').")
         try:
-            manifest = self._load_manifest()
+            manifest = self._load_manifest(create=False)
             self._manifest = manifest
             if manifest.pending_activation is not None:
                 self._revert_activation(manifest, "interrupted activation reverted by repair_pointer()")
+                return self._read_pointer()
             active = manifest.active_champion_version
             if active is None:
-                self.pointer_file.unlink(missing_ok=True)
+                if self.pointer_file.exists():
+                    raise RegistryCorruptionError("No active champion in registry. Existing pointer preserved.")
                 return None
             if active not in manifest.versions:
                 raise RegistryCorruptionError(f"Manifest names active champion '{active}' which is not registered.")
@@ -415,7 +419,6 @@ class ModelRegistry:
             "kind": kind, "from": from_version, "to": to_version,
             "to_status": manifest.versions[to_version].status.value,
         }
-        journal = dict(manifest.pending_activation)
         self._save_manifest(manifest)
         try:
             self._update_pointer_file(to_version)
@@ -423,9 +426,10 @@ class ModelRegistry:
             manifest.pending_activation = None
             self._save_manifest(manifest)
         except Exception:
-            manifest.pending_activation = journal
             try:
-                self._revert_activation(manifest, "activation failed while writing; previous champion kept")
+                # Recover from the persisted intent, never a partially finalized object.
+                self._manifest = self._load_manifest(create=False)
+                self._revert_activation(self._manifest, "activation failed while writing; previous champion kept")
             except Exception:
                 pass  # The journal on disk still records the intent; repair_pointer() completes the revert.
             raise
@@ -433,32 +437,35 @@ class ModelRegistry:
     def _revert_activation(self, manifest: ModelRegistryManifest, reason: str) -> None:
         pending = manifest.pending_activation or {}
         from_version, to_version = pending.get("from"), pending.get("to")
-        if from_version is not None and from_version in manifest.versions:
-            manifest.active_champion_version = from_version
-            manifest.versions[from_version].status = ChampionStatus.ACTIVE
-        target = manifest.versions.get(to_version) if to_version else None
-        if target is not None and to_version != from_version:
-            if pending.get("kind") == "promotion":
-                target.status = ChampionStatus.ARCHIVED
-                target.metadata["interrupted_activation"] = reason
-            else:
-                target.status = ChampionStatus(pending.get("to_status") or ChampionStatus.PREVIOUS.value)
-        # An in-memory success record from the interrupted switch did not take effect.
-        for event in manifest.rollback_history:
-            if (event.success and event.from_version == from_version and event.to_version == to_version
-                    and event.metadata.get("activation_pending")):
-                event.success = False
-                event.metadata["reverted"] = reason
+        kind = pending.get("kind")
+        if (set(pending) != {"kind", "from", "to", "to_status"}
+                or not from_version or not to_version or from_version == to_version
+                or from_version != manifest.active_champion_version
+                or from_version not in manifest.versions or to_version not in manifest.versions):
+            raise RegistryCorruptionError("Incomplete or inconsistent activation journal. Repair stopped.")
+
+        previous, target = manifest.versions[from_version], manifest.versions[to_version]
+        valid_target = (
+            (kind == "promotion" and target.status == ChampionStatus.CANARY
+             and target.previous_champion_version == from_version)
+            or (kind == "rollback" and target.status in (ChampionStatus.PREVIOUS, ChampionStatus.ROLLED_BACK))
+        )
+        if (previous.version != from_version or previous.status != ChampionStatus.ACTIVE
+                or target.version != to_version or pending["to_status"] != target.status.value
+                or not valid_target):
+            raise RegistryCorruptionError("Activation journal conflicts with registry versions. Repair stopped.")
+
+        self._verify_artifact(previous.adapter_path, previous.adapter_hash)
+        if kind == "promotion":
+            target.status = ChampionStatus.ARCHIVED
+            target.metadata["interrupted_activation"] = reason
         manifest.rollback_history.append(RollbackEvent(
             from_version=str(to_version), to_version=str(from_version), reason=reason,
             triggered_by="registry_recovery", success=False, metadata={"pending": pending},
         ))
         manifest.pending_activation = None
         manifest.canary_version = None
-        if from_version is not None and from_version in manifest.versions:
-            self._update_pointer_file(from_version)
-        else:
-            self.pointer_file.unlink(missing_ok=True)
+        self._update_pointer_file(from_version)
         self._save_manifest(manifest)
 
     @staticmethod
@@ -487,9 +494,9 @@ class ModelRegistry:
     # Persistence & Atomic I/O
     # ------------------------------------------------------------------------
 
-    def _load_manifest(self) -> ModelRegistryManifest:
+    def _load_manifest(self, *, create: bool = True) -> ModelRegistryManifest:
         """Load manifest from disk with schema validation and corruption fallback."""
-        if not self.manifest_file.exists():
+        if create and not self.manifest_file.exists():
             manifest = ModelRegistryManifest()
             self._save_manifest(manifest)
             return manifest
@@ -843,7 +850,9 @@ class ModelRegistry:
 
         target = manifest.versions[target_version]
         refusal: Optional[ModelRegistryError] = None
-        if target.status == ChampionStatus.ROLLED_BACK and not allow_rolled_back:
+        if target.status not in (ChampionStatus.PREVIOUS, ChampionStatus.ROLLED_BACK):
+            refusal = ModelRegistryError(f"Version '{target_version}' is not a former champion.")
+        elif target.status == ChampionStatus.ROLLED_BACK and not allow_rolled_back:
             refusal = ModelRegistryError(
                 f"Target version '{target_version}' was rolled back earlier; pass allow_rolled_back=True to restore it."
             )
@@ -865,14 +874,12 @@ class ModelRegistry:
             m.versions[target_version].status = ChampionStatus.ACTIVE
             m.rollback_history.append(RollbackEvent(
                 from_version=current_active, to_version=target_version, reason=reason,
-                triggered_by=triggered_by, success=True, metadata={"activation_pending": True},
+                triggered_by=triggered_by, success=True,
             ))
             m.active_champion_version = target_version
             m.canary_version = None
 
         self._commit_activation(manifest, current_active, target_version, finalize, "rollback")
-        manifest.rollback_history[-1].metadata.pop("activation_pending", None)
-        self._save_manifest(manifest)
         return manifest.versions[target_version]
 
     def rollback_champion(
