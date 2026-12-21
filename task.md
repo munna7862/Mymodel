@@ -322,3 +322,20 @@ Implementation and safety review complete. The Linux run passed 1,125 non-hardwa
 - [Reviewer] -> [Developer] P3. Respect battery thresholds even with optional AC.
 - [Reviewer] -> [Developer] PR #60. Separate CPU test coverage from manual CUDA evidence and identify the revision used for each check.
 - [Reviewer] -> [Developer] PR #60. Document unscaled FP16 gradient risks and test that slicing and FP32 conversion happen after autocast exits.
+
+## Sprint 53 — Balanced 3B QLoRA training and regression prevention
+
+Track the [plan](planning/sprints/sprint_53_plan.md) and [QA review](docs/testing/qa_review_sprint_53.md) on `feature/sprint-53-balanced-3b-training` ([PR #63](https://github.com/munna7862/Mymodel/pull/63)).
+- [x] Author Sprint 53 plan and [test cases catalog](docs/testing/test_cases_catalog_sprint_53.md).
+- [x] Implement pure-Python `experiments/adapter/train53.py` (paired 4-slice balanced schedules, warmup+cosine LR, full 384-row validation, regression gates, ranking, Markdown reporting, `plan`/`compare`/`run` CLI).
+- [x] Implement guarded CUDA runner `experiments/adapter/train53_cuda.py` (`GradScaler`, family gradient accumulation, optional `--baseline-validation` reuse, 32-row stratified reload check).
+- [x] Keep `train40_cuda.py` and `nf4.py` untouched; verify `LORA_CONFIG` passes `nf4._check_adapter`.
+- [x] Pass offline CPU tests (`95 passed, 2 skipped, 35 subtests passed in 8.74s`) and `train53 plan --steps 48 --lr 1e-4`.
+- [ ] Run guarded 24 / 48 / 96-step sweep and `compare` manually on the RTX 3050 laptop.
+
+## Sprint Review Comments & Refinement Loop
+
+- [Dev Architect] -> [Senior SDE]: Pure-Python/CUDA split is clean, reuses Sprint 40 guards and `nf4`-compatible `LORA_CONFIG`, leaves `train40_cuda.py` and `nf4.py` untouched. **APPROVED**
+- [Security Officer] -> [Senior SDE]: No network/cloud calls, no new dependencies, snapshot/output containment reused, path-free Markdown output, no-clobber writes, `heldout_used: false`, `promotion_allowed: false`. **APPROVED**
+- [SDET Architect] -> [Senior SDE]: All 13 test cases covered; `95 passed, 2 skipped, 35 subtests passed`; `plan` CLI confirmed exact 1:1:1 `A:B:N` and slice balance. **APPROVED**
+- [Product Owner] -> [Senior SDE]: Directly targets the 12-step `missing` regression (−93.75 pp) and `A`-bias with validation-only selection and per-slice regression gates. **APPROVED**
