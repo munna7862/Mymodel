@@ -18,53 +18,26 @@ from nova.evaluation import run_record as rr
 from nova.evaluation.evaluator import CandidateComparisonReport, EvaluationVerdict
 from nova.training.model_registry import ModelRegistry, PromotionControlError, artifact_sha256
 from nova.training.promotion import PromotionEngine, PromotionVerdict
-
-GPU = {"device": "cuda:0 NVIDIA GeForce RTX 3050", "torch": "fake", "cuda": "12.6"}
-ROWS = ev.generate()
-BY_PROMPT = {row.prompt(): row for rows in ROWS.values() for row in rows}
-
-
-def oracle(prompts):
-    return [[1.0 if c == BY_PROMPT[p].choice else 0.0 for c in "ABN"] for p in prompts]
-
-
-def always_a(prompts):
-    return [[1.0, 0.0, 0.0] for _ in prompts]
-
-
-def ticking_clock():
-    moments = iter([datetime.datetime(2026, 12, 20, 18, 0, tzinfo=datetime.timezone.utc),
-                    datetime.datetime(2026, 12, 20, 18, 0, 5, tzinfo=datetime.timezone.utc)])
-    return lambda: next(moments)
-
-
-TOKENS = [330, 389, 442]
-
-
-def run(split="test_ood", scorer=oracle, adapter=None, runtime=GPU, tokens=TOKENS):
-    return harness.evaluate(split, scorer, adapter_sha256=adapter, runtime=runtime,
-                            choice_token_ids=tokens, clock=ticking_clock())
-
-
-def reseal(record):
-    """Re-digest a tampered record, as an attacker editing the file would."""
-    body = {k: v for k, v in record.items() if k not in ("run_id", "record_sha256")}
-    digest = hashlib.sha256(rr.canonical(body)).hexdigest()
-    return {**body, "run_id": digest[:24], "record_sha256": digest}
+from tests.helpers.evaluation import (
+    BY_PROMPT,
+    GPU,
+    ROWS,
+    TOKENS,
+    adapter_dir,
+    always_a,
+    compare,
+    oracle,
+    report,
+    reseal,
+    run,
+    ticking_clock,
+)
 
 
 @pytest.fixture(scope="module")
 def dataset(tmp_path_factory):
     folder = tmp_path_factory.mktemp("ds") / "evidence"
     ev.export(folder)
-    return folder
-
-
-def adapter_dir(tmp_path, name="cand", payload=b"weights"):
-    folder = tmp_path / name
-    folder.mkdir()
-    (folder / "adapter_model.safetensors").write_bytes(payload)
-    (folder / "adapter_config.json").write_text('{"r": 8}', encoding="utf-8")
     return folder
 
 
@@ -248,7 +221,6 @@ def test_report_must_equal_its_record(tmp_path, dataset, field, value):
 @pytest.mark.asyncio
 async def test_hand_built_controlled_reports_cannot_promote(tmp_path, dataset):
     """Claiming evidence_source='controlled_evaluation' is not enough; activation stays disabled."""
-    from tests.unit.test_sprint_42_promotion_controls import compare, report
     reg = _registry(tmp_path)
     folder = adapter_dir(tmp_path)
     cmp = compare(report("base", 0.80), report("cand", 0.90))
@@ -268,7 +240,6 @@ async def test_hand_built_controlled_reports_cannot_promote(tmp_path, dataset):
 async def test_resealed_fabricated_record_still_cannot_activate(tmp_path, dataset):
     """Anyone who can write a record can recompute its digest: a fabricated, perfectly scoring record
     imports as reproducible-looking evidence but never activates a candidate."""
-    from tests.unit.test_sprint_42_promotion_controls import compare, report
     reg = _registry(tmp_path)
     folder = adapter_dir(tmp_path)
     fabricated = reseal(json.loads(json.dumps(run(scorer=oracle, adapter=artifact_sha256(folder)))))

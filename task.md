@@ -339,3 +339,13 @@ Track the [plan](planning/sprints/sprint_53_plan.md) and [QA review](docs/testin
 - [Security Officer] -> [Senior SDE]: No network/cloud calls, no new dependencies, snapshot/output containment reused, path-free Markdown output, no-clobber writes, `heldout_used: false`, `promotion_allowed: false`. **APPROVED**
 - [SDET Architect] -> [Senior SDE]: All 13 test cases covered; `95 passed, 2 skipped, 35 subtests passed`; `plan` CLI confirmed exact 1:1:1 `A:B:N` and slice balance. **APPROVED**
 - [Product Owner] -> [Senior SDE]: Directly targets the 12-step `missing` regression (−93.75 pp) and `A`-bias with validation-only selection and per-slice regression gates. **APPROVED**
+
+## Sprint 49 — Shared test fixtures and test isolation
+
+Track the [plan](planning/sprints/sprint_49_plan.md) and [QA review](docs/testing/qa_review_sprint_49.md) on `feature/sprint-49-shared-test-fixtures`.
+- [x] Author Sprint 49 plan and [test cases catalog](docs/testing/test_cases_catalog_sprint_49.md).
+- [x] Create shared helper package `tests/helpers/` (`__init__.py`, `evaluation.py`, `training.py`).
+- [x] Refactor all 7 test modules to remove cross-test-module imports.
+- [x] Add AST-based isolation guard `tests/unit/test_sprint_49_test_isolation.py`.
+- [x] Run full non-hardware suite (`1159 passed, 4 skipped, 8 deselected, 5 warnings, 35 subtests passed in 84.74s`).
+- [ ] Complete 2 rounds of independent PR review, resolve any issues, verify green CI, and merge.

@@ -21,9 +21,8 @@ from nova.training.model_registry import (
     artifact_sha256,
 )
 from nova.training.promotion import PromotionEngine
-from tests.unit.test_sprint_41_independent_evaluation import ROWS, adapter_dir, run
-from tests.unit.test_sprint_42_promotion_controls import compare, report
-from tests.unit.test_training_scheduler import create_sample
+from tests.helpers.evaluation import ROWS, adapter_dir, compare, report, run
+from tests.helpers.training import create_sample
 
 BASE = "HuggingFaceTB/SmolLM2-135M-Instruct"
 
