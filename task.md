@@ -377,3 +377,13 @@ Track the [plan](planning/sprints/sprint_48_plan.md) and [QA review](docs/testin
 - [Reviewer R1] -> [Developer]: Medium. Link PR #65 in `task.md`, log Sprint 48 review loop, and align sign-offs in `qa_review_sprint_48.md`. RESOLVED.
 - [Reviewer R1] -> [Developer]: Low. Document `--snapshot`/`--nf4` examples, no-lock concurrency, `os.environ` behavior, and disk-check quirk in `docs/testing/sprint_45_replay.md`. RESOLVED.
 - [Reviewer R2] -> [Developer]: **APPROVED** (0 Critical/High/Medium; 4 Low non-blocking notes logged on PR #65).
+
+## Sprint 50 — Read-only `nova doctor check`
+
+Track the [plan](planning/sprints/sprint_50_plan.md) and [QA review](docs/testing/qa_review_sprint_50.md) on `feature/sprint-50-doctor-check-final`.
+- [x] Author Sprint 50 plan and [test cases catalog](docs/testing/test_cases_catalog_sprint_50.md).
+- [x] Implement strictly read-only `src/nova/doctor_check.py` (orphan pointer detection, direct manifest/pointer validation, symlink checks, ledger required-field & aware-timestamp checks, single consent read).
+- [x] Wire `nova doctor check` in `src/nova/cli/doctor_cmd.py`.
+- [x] Add `tests/unit/test_sprint_50_doctor_check.py` using `tests.helpers.evaluation` (zero cross-test imports).
+- [x] Run full non-hardware suite (`1193 passed, 4 skipped, 8 deselected, 5 warnings, 35 subtests passed in 86.21s`) and verify live workspace check (`EXIT=1`, orphan pointer detected).
+- [ ] Complete 2 rounds of independent PR review, resolve any issues, verify green CI, and merge.
