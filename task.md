@@ -358,3 +358,13 @@ Track the [plan](planning/sprints/sprint_49_plan.md) and [QA review](docs/testin
 - [Reviewer R1] -> [Developer]: Medium. Link PR #64 in `task.md` and record Security/PO sign-offs in QA doc (`AGENTS.md` §4/§5). RESOLVED.
 - [Reviewer R1] -> [Developer]: Low. Directly test `clock=` override and use `pytest.approx(0.1)` in `test_sprint_49_test_isolation.py`. RESOLVED.
 - [Reviewer R2] -> [Developer]: **APPROVED** (0 Critical/High/Medium; 4 Low non-blocking notes logged on PR #64).
+
+## Sprint 48 — Base-profile and NF4 evaluation replay
+
+Track the [plan](planning/sprints/sprint_48_plan.md) and [QA review](docs/testing/qa_review_sprint_48.md) on `feature/sprint-48-profile-replay-nf4`.
+- [x] Author Sprint 48 plan and [test cases catalog](docs/testing/test_cases_catalog_sprint_48.md).
+- [x] Extend `experiments/adapter/replay.py` with `--snapshot DIR` (approved profiles) and `--nf4` (strictly matched guarded NF4 replay).
+- [x] Update `docs/testing/sprint_45_replay.md` and `tests/unit/test_sprint_45_replay.py`.
+- [x] Add `tests/unit/test_sprint_48_profile_replay.py` using `tests.helpers.evaluation` (zero cross-test imports).
+- [x] Run full non-hardware suite (`1175 passed, 4 skipped, 8 deselected, 5 warnings, 35 subtests passed in 85.00s`).
+- [ ] Complete 2 rounds of independent PR review, resolve any issues, verify green CI, and merge.
