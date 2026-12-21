@@ -16,7 +16,7 @@ from nova.training.model_registry import ModelRegistry
 ROWS = ev.generate()
 BY_PROMPT = {row.prompt(): row for rows in ROWS.values() for row in rows}
 GPU = {"device": "cuda:0 NVIDIA GeForce RTX 3050", "torch": "fake", "cuda": "12.6"}
-# A made-up second base for tests only. No real 3B revision, digest or token id is pinned anywhere.
+# Synthetic profile for tests that need fixture files or a removable approval.
 FAKE_FILES = {"config.json": b'{"model_type": "qwen2"}', "model.safetensors": b"weights",
               "tokenizer.json": b'{"model": {}}'}
 FAKE = {
@@ -386,5 +386,27 @@ def test_the_profile_name_is_in_the_record_digest(fake_profile):
     assert rr.record_digest(renamed) != record["record_sha256"]
 
 
-def test_shipped_profiles_are_only_the_135m_base():
-    assert set(rr.APPROVED_BASES) == {rr.LEGACY_PROFILE} == set(harness.APPROVED_BASES)
+def test_shipped_profiles_pin_the_verified_qwen_proposal_and_keep_legacy_default():
+    assert set(rr.APPROVED_BASES) == {rr.LEGACY_PROFILE, "qwen2.5-3b"} == set(harness.APPROVED_BASES)
+    assert harness.DEFAULT_PROFILE == "smollm2-135m"
+    base = harness.profile_base("qwen2.5-3b")
+    assert base["model_id"] == "Qwen/Qwen2.5-3B-Instruct"
+    assert base["revision"] == "aa8e72537993ba99e69dfaafa59ed015b17504d1"
+    assert base["choice_token_ids"] == [362, 425, 451]
+    # Pin the complete offline proposal's filename-to-SHA256 map independently of both tables.
+    files = json.dumps(base["files"], sort_keys=True, separators=(",", ":")).encode()
+    assert hashlib.sha256(files).hexdigest() == "515cc4186a7431ffd2ae609f4d03157ebe3c23eb952d1a8e03cc835201d6620e"
+
+
+def test_qwen_record_rejects_resealed_shard_substitution(heldout_dataset):
+    record = run(profile="qwen2.5-3b", tokens=(362, 425, 451))
+    assert rr.verify_record(record, heldout_dataset) is record
+    files = record["base"]["files"]
+    files["model-00002-of-00002.safetensors"] = files["model-00001-of-00002.safetensors"]
+    with pytest.raises(rr.RunRecordError, match="approved profile"):
+        rr.verify_record(reseal(record), heldout_dataset)
+
+
+def test_qwen_refuses_legacy_choice_ids():
+    with pytest.raises(ValueError, match="profile"):
+        run(profile="qwen2.5-3b", tokens=(330, 389, 442))
