@@ -44,8 +44,8 @@ def run(
     split: str = "test_ood",
     scorer: harness.Scorer = oracle,
     adapter: Optional[str] = None,
-    runtime: dict = GPU,
-    tokens: Sequence[int] = TOKENS,
+    runtime: Optional[dict] = None,
+    tokens: Optional[Sequence[int]] = None,
     profile: Optional[str] = None,
     clock: Optional[Callable[[], datetime.datetime]] = None,
 ) -> dict:
@@ -53,8 +53,8 @@ def run(
         split,
         scorer,
         adapter_sha256=adapter,
-        runtime=runtime,
-        choice_token_ids=list(tokens),
+        runtime=dict(GPU if runtime is None else runtime),
+        choice_token_ids=list(TOKENS if tokens is None else tokens),
         clock=ticking_clock() if clock is None else clock,
         profile=profile,
     )
@@ -90,10 +90,10 @@ FAKE = {
 }
 
 
-def snapshot(tmp_path: Path, files: dict[str, bytes] = FAKE_FILES, name: str = "snap") -> Path:
+def snapshot(tmp_path: Path, files: Optional[dict[str, bytes]] = None, name: str = "snap") -> Path:
     folder = tmp_path / name
     folder.mkdir()
-    for fname, data in files.items():
+    for fname, data in (FAKE_FILES if files is None else files).items():
         (folder / fname).write_bytes(data)
     return folder
 

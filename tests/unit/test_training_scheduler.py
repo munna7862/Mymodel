@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from nova.learning.schemas import EvidenceReference, SourceType, VerificationState
+from nova.learning.schemas import VerificationState
 from nova.scheduler.idle_detector import UserActivityState
 from nova.scheduler.interrupt_handler import TrainingInterruptHandler
 from nova.scheduler.resource_manager import (

@@ -7,12 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from nova.evaluation.benchmark import EvaluationDimension
 from nova.evaluation.evaluator import (
     CandidateComparisonReport,
-    DimensionScore,
     EvaluationReport,
-    EvaluationVerdict,
 )
 from nova.training.model_registry import (
     ArtifactIntegrityError,
@@ -34,7 +31,6 @@ from nova.training.promotion import (
 from tests.helpers.evaluation import (
     CRITICAL_DIMENSIONS as CRITICAL,
     PROMO_BENCH as BENCH,
-    PROMO_GPU as GPU,
     compare,
     report,
 )

@@ -8,16 +8,13 @@ from pathlib import Path
 import pytest
 
 from experiments.adapter import evaluate as harness
-from experiments.adapter import evidence as ev
 from experiments.adapter import pilot
 from nova.evaluation import run_record as rr
 from nova.training.model_registry import ModelRegistry
 from tests.helpers.evaluation import (
-    BY_PROMPT,
     FAKE,
     FAKE_FILES,
     GPU,
-    ROWS,
     oracle,
     reseal,
     run as _shared_run,

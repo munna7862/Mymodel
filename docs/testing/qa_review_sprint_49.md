@@ -18,5 +18,7 @@ Extracted shared evaluation, base-profile, promotion, and training test helpers 
 
 ## Review Sign-Offs
 
-- **Dev Architect:** Clean helper module boundaries under `tests/helpers/`; zero production changes; default helper signatures preserved with optional `profile`/`clock` extensions. **PENDING INDEPENDENT R1/R2**
-- **SDET Architect:** All 5 catalog test cases covered; 1,159 non-hardware tests passing with 0 failures. **PENDING INDEPENDENT R1/R2**
+- **Dev Architect:** Clean helper module boundaries under `tests/helpers/`; zero production changes; `None` sentinel defaults with defensive copies; 13 newly unused imports removed. **APPROVED (R1 fixes applied)**
+- **Security Officer:** Test-only refactor; zero production code, credential, network, or permission surface changes; AST guard scans all `tests/**/*.py` including dynamic literal imports. **APPROVED**
+- **SDET Architect:** All 5 catalog test cases covered; targeted and full non-hardware suites green after R1 fixes. **PENDING R2**
+- **Product Owner:** Eliminates cross-test-module coupling ahead of Sprints 48, 50, and 52 without altering test behavior. **APPROVED**

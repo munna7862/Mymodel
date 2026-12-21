@@ -4,8 +4,6 @@ A fake scorer stands in for the model, so the whole path runs offline without to
 """
 
 import ast
-import datetime
-import hashlib
 import json
 import random
 from pathlib import Path
@@ -19,7 +17,6 @@ from nova.evaluation.evaluator import CandidateComparisonReport, EvaluationVerdi
 from nova.training.model_registry import ModelRegistry, PromotionControlError, artifact_sha256
 from nova.training.promotion import PromotionEngine, PromotionVerdict
 from tests.helpers.evaluation import (
-    BY_PROMPT,
     GPU,
     ROWS,
     TOKENS,
@@ -30,7 +27,6 @@ from tests.helpers.evaluation import (
     report,
     reseal,
     run,
-    ticking_clock,
 )
 
 
