@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from experiments.adapter import evaluate, replay
-from tests.unit.test_sprint_41_independent_evaluation import (
+from tests.helpers.evaluation import (
     TOKENS, adapter_dir, always_a, oracle, reseal, run,
 )
 

@@ -23,7 +23,7 @@ from nova.scheduler.resource_manager import ResourceDecision, ResourceGovernor, 
 from nova.scheduler.training_scheduler import TrainingScheduler, TrainingSchedulerConfig, TrainingSchedulerState
 from nova.training.adapter_registry import CandidateAdapterRegistry
 from nova.training.candidate_collector import EligibleSource
-from tests.unit.test_training_scheduler import create_sample
+from tests.helpers.training import create_sample
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
 

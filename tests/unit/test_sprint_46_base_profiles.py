@@ -8,38 +8,24 @@ from pathlib import Path
 import pytest
 
 from experiments.adapter import evaluate as harness
-from experiments.adapter import evidence as ev
 from experiments.adapter import pilot
 from nova.evaluation import run_record as rr
 from nova.training.model_registry import ModelRegistry
-
-ROWS = ev.generate()
-BY_PROMPT = {row.prompt(): row for rows in ROWS.values() for row in rows}
-GPU = {"device": "cuda:0 NVIDIA GeForce RTX 3050", "torch": "fake", "cuda": "12.6"}
-# Synthetic profile for tests that need fixture files or a removable approval.
-FAKE_FILES = {"config.json": b'{"model_type": "qwen2"}', "model.safetensors": b"weights",
-              "tokenizer.json": b'{"model": {}}'}
-FAKE = {
-    "model_id": "Example/Fake-3B", "revision": "a" * 40,
-    "files": {n: hashlib.sha256(b).hexdigest() for n, b in sorted(FAKE_FILES.items())},
-    "choice_token_ids": [362, 425, 451],
-}
-
-
-def oracle(prompts):
-    return [[1.0 if c == BY_PROMPT[p].choice else 0.0 for c in "ABN"] for p in prompts]
+from tests.helpers.evaluation import (
+    FAKE,
+    FAKE_FILES,
+    GPU,
+    oracle,
+    reseal,
+    run as _shared_run,
+    snapshot,
+)
 
 
 def clock():
     moments = iter([datetime.datetime(2026, 12, 21, 3, 0, tzinfo=datetime.timezone.utc),
                     datetime.datetime(2026, 12, 21, 3, 0, 9, tzinfo=datetime.timezone.utc)])
     return lambda: next(moments)
-
-
-def reseal(record):
-    body = {k: v for k, v in record.items() if k not in ("run_id", "record_sha256")}
-    digest = hashlib.sha256(rr.canonical(body)).hexdigest()
-    return {**body, "run_id": digest[:24], "record_sha256": digest}
 
 
 @pytest.fixture
@@ -50,22 +36,14 @@ def fake_profile(monkeypatch):
 
 
 def run(profile=None, tokens=(330, 389, 442), split="test_ood"):
-    return harness.evaluate(split, oracle, adapter_sha256=None, runtime=GPU, choice_token_ids=list(tokens),
-                            clock=clock(), profile=profile)
+    return _shared_run(split=split, scorer=oracle, adapter=None, runtime=GPU, tokens=tokens,
+                       profile=profile, clock=clock())
 
 
 def registry(tmp_path):
     reg = ModelRegistry(registry_dir=tmp_path / "registry", champion_dir=tmp_path / "champion")
     reg.register_initial_champion(model_id="base", base_model_name_or_path="base", overall_score=0.5)
     return reg
-
-
-def snapshot(tmp_path, files=FAKE_FILES, name="snap"):
-    folder = tmp_path / name
-    folder.mkdir()
-    for name, data in files.items():
-        (folder / name).write_bytes(data)
-    return folder
 
 
 # ----------------------------------------------------------- definitions agree

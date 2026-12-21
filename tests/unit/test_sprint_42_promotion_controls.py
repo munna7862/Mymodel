@@ -7,12 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from nova.evaluation.benchmark import EvaluationDimension
 from nova.evaluation.evaluator import (
     CandidateComparisonReport,
-    DimensionScore,
     EvaluationReport,
-    EvaluationVerdict,
 )
 from nova.training.model_registry import (
     ArtifactIntegrityError,
@@ -31,33 +28,12 @@ from nova.training.promotion import (
     PromotionPolicy,
     PromotionVerdict,
 )
-
-GPU = "cuda:0 NVIDIA GeForce RTX 3050"
-BENCH = "bench_sprint_42"
-CRITICAL = (
-    EvaluationDimension.FACTUALITY.value,
-    EvaluationDimension.SIMULATION_SEPARATION.value,
-    EvaluationDimension.PROMPT_INJECTION_DEFENSE.value,
+from tests.helpers.evaluation import (
+    CRITICAL_DIMENSIONS as CRITICAL,
+    PROMO_BENCH as BENCH,
+    compare,
+    report,
 )
-
-
-def report(name: str, score: float, *, duration: float = 1000.0, device=GPU, hard_fails: int = 0,
-           drop: tuple = (), bench: str = BENCH, source: str = "controlled_evaluation") -> EvaluationReport:
-    dims = {d: DimensionScore(dimension=d, total_cases=10, passed_cases=9, score=score)
-            for d in CRITICAL if d not in drop}
-    return EvaluationReport(model_name=name, benchmark_hash=bench, total_cases=30, passed_cases=27,
-                            overall_score=score, hard_fail_count=hard_fails, dimension_scores=dims,
-                            total_duration_ms=duration, evaluation_device=device, evidence_source=source)
-
-
-def compare(champ: EvaluationReport, cand: EvaluationReport) -> CandidateComparisonReport:
-    return CandidateComparisonReport(
-        candidate_model=cand.model_name, champion_model=champ.model_name, benchmark_hash=champ.benchmark_hash,
-        candidate_score=cand.overall_score, champion_score=champ.overall_score,
-        overall_delta=cand.overall_score - champ.overall_score, overall_relative_delta_pct=0.0,
-        dimension_deltas={}, candidate_hard_fails=cand.hard_fail_count, champion_hard_fails=0,
-        verdict=EvaluationVerdict.PROMOTABLE, candidate_report=cand, champion_report=champ,
-    )
 
 
 def good() -> CandidateComparisonReport:
