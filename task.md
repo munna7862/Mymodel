@@ -307,6 +307,8 @@ Independent technical and security reviews approved `d6324f2`. The [QA report](d
 ## Sprint 51 — Recovery and training safeguards
 
 Track the [plan](planning/sprints/sprint_51_plan.md) on `bugfix/stabilize-recovery`.
-- [ ] Test and correct lock cleanup, registry repair and rollback.
-- [ ] Check card redaction and unavailable battery telemetry.
-- [ ] Run regression suite and check GPU prerequisites.
+- [x] Test and correct lock cleanup, registry repair and rollback.
+- [x] Check card redaction and unavailable battery telemetry.
+- [x] Run regression suite and check GPU prerequisites.
+
+Implementation and safety review complete. The Linux run passed 1,125 non-hardware tests and the chat UI test. Eight hardware tests were excluded. CUDA training remains pending on the laptop. The cloud host lacks NVIDIA telemetry and a verified local 3B snapshot.
