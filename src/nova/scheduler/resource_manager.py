@@ -357,7 +357,9 @@ class ResourceGovernor:
 
         # 4. Hardware Policy Evaluation with Hysteresis
         # A. AC Power Requirement
-        if self.policy.require_ac and not snapshot.power_status_known:
+        # Optional AC still requires a reading to enforce a positive battery floor.
+        floor = self.policy.battery_pause_percent if current_job_running else self.policy.battery_min_percent
+        if not snapshot.power_status_known and (self.policy.require_ac or floor > 0):
             reasons.append(BlockReason.POWER_STATUS_UNKNOWN.value)
         elif self.policy.require_ac and not snapshot.ac_connected:
             reasons.append(BlockReason.AC_POWER_DISCONNECTED.value)
