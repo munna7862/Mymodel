@@ -2,7 +2,7 @@
 
 A local, offline-first research agent built around a small open model (`Dolphin3.0-Qwen2.5-3b`) served by Ollama. NOVA wraps the model with persistent identity, layered memory, verification, a multi-step tool planner, a web research pipeline, a training-data and model-promotion pipeline, and a web dashboard. It targets one laptop (RTX 3050, 6 GB VRAM, 16 GB RAM) with no paid APIs and no cloud GPUs.
 
-Python package: `nova` **2.0.0**. Private repository.
+Python package: `nova` **2.0.0**.
 
 ## Status
 
@@ -226,3 +226,7 @@ planning/                master plan, phase plans, sprint files
 ```
 
 User guides: `docs/overview.html`, `docs/gui_user_guide.html`, `docs/self_learning_guide.html`, `docs/training_guide.html`.
+
+## License
+
+[MIT](LICENSE)
